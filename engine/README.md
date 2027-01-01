@@ -191,3 +191,29 @@ The network can be wrong. A person must check every alarm.
   for us.
 - Hassi Messaoud, our first site, was in its training data, so a hit there
   proves little.
+
+## Test on past leaks
+
+`ch4se/past_leaks.py` tests the engine on past days: how often does it find a
+leak that was there, and how often does it raise a false alarm?
+
+The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
+`test.csv` in the same
+[dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
+Their licence does not allow them in this repository, so keep the lists and
+everything made from them in a folder outside it. The tool refuses to save
+inside any git folder. Inside this folder:
+
+    python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
+
+`pick` takes the places in `test.csv` that are not in the two lists the
+network was made with, and not within 5 km of a place in them. Of each place
+with a leak it takes one leak day and, if there is one, one no-leak day. The
+draw is fixed (seed 2027), so everybody gets the same days. Cloudy days stay
+in. It prints a SHA-256, a fingerprint of the file. It never replaces a file
+that has other content.
+
+To try the tool without touching the real test, add `--practice 6` to `pick`. It
+then takes 6 places from `train.csv`, more than 20 km from every place of the
+real test. The network learned from those places, so the result says nothing
+about how good it is.
