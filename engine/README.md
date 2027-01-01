@@ -57,6 +57,18 @@ So a person must look at the pictures before anyone says there is a leak or that
 one is fixed. The limits were set by hand, mostly on one site. They are not an
 accuracy claim.
 
+## Check a place
+
+Compare a day with a day that had no leak. Inside this folder:
+
+    python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/
+
+It saves a photo and a methane picture in `data/images/` and adds the result to
+`data/leaks.json`. A day with no usable signal is saved as `unclear`. Checking a
+day again replaces it, and `checked_by_person` stays true only if the pictures
+and every stored value are the same. Use `--data` for another folder and
+`--tile` to pick a satellite tile.
+
 ## Run the tests
 
     pytest              # quick tests, no internet
