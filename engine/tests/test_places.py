@@ -1,14 +1,19 @@
 import csv
 import random
+import sys
+import types
 
+import numpy as np
 import pytest
 
 from ch4se import places
-from ch4se.places import Plume, Spot, find_spots, read_plumes, recent
+from ch4se.places import (KINDS, Place, Plume, Site, Spot, choose_places, find_spots, make_site,
+                          places_csv, read_plumes, recent, sites_near)
 
 HEAD = ",date,time_UTC,lat,lon,source_rate_t/h,uncertainty_t/h\n"
 ROW = "0,20241227,12:45:54,31.58,6.05,21,11\n"
 KM = 1 / 111.19  # degrees of latitude in one km
+COMPRESSOR, PLANT, FLARE = KINDS.values()
 
 
 @pytest.fixture(autouse=True)
@@ -25,6 +30,14 @@ def plumes(lat, lon, days, rate=10, month="2026-11"):
 
 def spot(lat=0.0, lon=0.0, days=10, last="2026-12-01", rate=10.0):
     return Spot(lat, lon, days, last, rate)
+
+
+def site(ogim_id, north=0.0, east=0.0, kind=FLARE, name="Field, Country"):
+    return Site(ogim_id, kind, name, north * KM, east * KM)
+
+
+def ids(found):
+    return [(p.site if isinstance(p, Place) else p[0]).ogim_id for p in found]
 
 
 # Reading the weekly files
@@ -107,6 +120,12 @@ def test_rules_of_the_list():
     assert find_spots(plumes(30, 50, 3) + plumes(30 + 12.1 * KM, 50, 6)[3:]) == []
     assert find_spots(plumes(30, 50, 5)) == []
     assert find_spots(plumes(30, 50, 6))[0].days == 6
+    one = spot()
+    found, cut = choose_places([one], {one: [site(i, 2.5 * i) for i in range(5)]})
+    assert (len(found), cut) == (3, 0)
+    many = [spot(lat) for lat in range(61)]
+    found, cut = choose_places(many, {s: [Site(i, FLARE, "x", s.lat, 0)] for i, s in enumerate(many)})
+    assert (len(found), cut) == (60, 1)
 
 
 def test_a_spot_takes_its_plumes_from_the_neighbours():
@@ -163,9 +182,15 @@ def test_order_of_the_input_does_not_matter():
                    round(50 + rng.random() / 2, 2), rng.randint(5, 50)) for i in range(150)]
     spots = find_spots(cloud, min_days=3)
     assert len(spots) > 5
+    sites = [site(i, rng.uniform(-9, 9), rng.uniform(-9, 9), rng.choice(list(KINDS.values())))
+             for i in range(60)]
+    at = [spot(days=9), spot(4 * KM, days=9), spot(rate=12.0)]
+    expected = choose_places(at, {s: sites for s in at})
     for _ in range(10):
-        rng.shuffle(cloud)
+        for values in (cloud, sites, at):
+            rng.shuffle(values)
         assert find_spots(cloud + cloud[:5], min_days=3) == spots
+        assert choose_places(at, {s: sites for s in at}) == expected
 
 
 def test_recent_counts_back_from_the_newest_plume():
@@ -173,6 +198,150 @@ def test_recent_counts_back_from_the_newest_plume():
     assert recent([first, spot(last="2026-06-17")], "2026-12-18") == [first]
 
 
+# Sites and places
+
+def test_sites_near_keeps_to_the_search_distance():
+    inside, outside = places.SEARCH_KM - 0.1, places.SEARCH_KM + 0.1
+    assert ids(sites_near(spot(), [site(1, inside), site(2, outside)])) == [1]
+
+
+def test_sites_near_order():
+    alone, crowd = site(1, 1), [site(2, 5), site(3, 5.5)]
+    compressor, plant = site(4, 9, kind=COMPRESSOR), site(5, 8, kind=PLANT)
+    tie = site(6, -1)
+    found = sites_near(spot(), [tie, alone, *crowd, plant, compressor])
+    assert ids(found) == [4, 5, 2, 3, 1, 6]
+    assert [round(km) for _, km in found] == [9, 8, 5, 6, 1, 1]
+
+
+def test_sites_near_across_the_180_line():
+    found = sites_near(spot(0, 179.99), [Site(1, FLARE, "x", 0, -179.99), Site(2, FLARE, "x", 0, 0)])
+    assert [(s.ogim_id, km) for s, km in found] == [(1, pytest.approx(2.2, abs=0.05))]
+
+
+@pytest.mark.parametrize("north, east, listed", [
+    (0.9, 0.9, [1]),  # in the same 2 km square
+    (1.1, 0, [1, 2]),
+    (0, -1.1, [1, 2]),
+])
+def test_sites_in_one_square_are_merged(north, east, listed):
+    pair = [site(1, kind=COMPRESSOR), site(2, north, east)]
+    assert ids(choose_places([spot()], {spot(): pair})[0]) == listed
+
+
+def test_two_spots_do_not_list_the_same_site():
+    big, small = spot(days=20), spot(3 * KM, days=8)
+    found, _ = choose_places([small, big], {big: [site(1)], small: [site(1)]})
+    assert [(p.site.ogim_id, p.spot) for p in found] == [(1, big)]
+
+
+def test_the_far_side_of_the_earth_is_another_square():
+    a, b = spot(0, 0), spot(0, 180, days=8)
+    found, _ = choose_places([a, b], {a: [site(1)], b: [Site(2, FLARE, "x", 0, 180)]})
+    assert ids(found) == [1, 2]
+
+
+def test_every_spot_gets_one_place_before_any_gets_two():
+    big, strong, weak = spot(days=20), spot(1, days=8, rate=30.0), spot(2, days=8, rate=20.0)
+    sites_of = {big: [site(1), site(2, 3), site(3, 6), site(4, 9)],
+                weak: [Site(5, FLARE, "x", 2, 0)], strong: [Site(6, FLARE, "x", 1, 0)]}
+    found, cut = choose_places([weak, strong, big], sites_of, per_spot=3)
+    assert ids(found) == [1, 6, 5, 2, 3]
+    assert cut == 0
+    found, cut = choose_places([weak, strong, big], sites_of, per_spot=3, limit=4)
+    assert ids(found) == [1, 6, 5, 2]
+    assert cut == 1
+
+
 def test_nothing_found():
     assert read_plumes([HEAD]) == ([], 0)
     assert find_spots([]) == []
+    assert sites_near(spot(), []) == []
+    assert choose_places([], {}) == ([], 0)
+    assert choose_places([spot()], {}) == ([], 0)
+    assert places_csv([]) == ",".join(places.COLUMNS) + "\n"
+
+
+def test_make_site():
+    row = 7, FLARE, "KOTUR  TEPE", "UNITED STATES OF AMERICA", "N/A", 39.5156011, 53.7660736
+    assert make_site(*row) == Site(7, FLARE, "Kotur Tepe, United States of America", 39.5156, 53.76607)
+    assert make_site(7, FLARE, "GAZLI (UGS)", "A", "", 1, 2).name == "Gazli (UGS), A"
+    assert make_site(7, FLARE, "N/A", None, "", 1, 2).name == "Unnamed gas flare, unknown country"
+
+
+@pytest.mark.parametrize("status, lat", [
+    ("ABANDONED", 1), ("INACTIVE", 1), ("PERMITTING", 1), ("UNDER CONSTRUCTION", 1),
+    ("OPERATIONAL", float("nan")), ("OPERATIONAL", -999), ("OPERATIONAL", None),
+])
+def test_make_site_skips(status, lat):
+    assert make_site(7, FLARE, "A", "B", status, lat, 2) is None
+
+
+@pytest.mark.parametrize("ogim_id", [float("nan"), None])
+def test_make_site_skips_a_site_without_id(ogim_id):
+    assert make_site(ogim_id, FLARE, "A", "B", "", 1, 2) is None
+
+
+@pytest.mark.parametrize("name, safe", [
+    ("=1+1", "1+1"), ("+A", "A"), ("-A", "A"), ("@A", "A"), (" =-@ A-1", "A-1"), ("-", "Unnamed gas flare"),
+])
+def test_a_name_is_never_a_formula(name, safe):
+    assert make_site(7, FLARE, name, "B", "", 1, 2).name == f"{safe}, B"
+
+
+def test_places_csv():
+    place = Place(Site(7, FLARE, 'A, "B", Cote D\'Ivoire', 1.5, -2), spot(rate=9.25), 3.14)
+    assert places_csv([place]) == (
+        "id,name,lat,lon,kind,distance_km,plume_days,last_plume,median_rate_t_h,ogim_id\n"
+        'cote-d-ivoire-7,"A, ""B"", Cote D\'Ivoire",1.50000,-2.00000,gas flare,3.1,10,2026-12-01,9.2,7\n')
+
+
+def fake_pyogrio(monkeypatch, broken=None, empty=None, without=None):
+    """Returns what the fake was given: the settings, and the sources it was asked to read."""
+    options, sources = {}, []
+    rows = {"OGIM_ID": [1, 2], "FAC_NAME": ["A", "B"], "COUNTRY": ["C", "C"],
+            "OGIM_STATUS": ["N/A", "ABANDONED"], "LATITUDE": [1.0, 2.0], "LONGITUDE": [1.0, 2.0]}
+
+    def read(source, layer, columns, read_geometry):
+        sources.append(source)
+        if layer == broken:
+            raise RuntimeError("database disk image is malformed")
+        fields = sorted(set(columns) - {without})
+        count = 0 if layer == empty else 2
+        return {"fields": fields}, None, None, [np.array(rows[f][:count], object) for f in fields]
+
+    fake = types.SimpleNamespace(
+        set_gdal_config_options=options.update, raw=types.SimpleNamespace(read=read))
+    monkeypatch.setitem(sys.modules, "pyogrio", fake)
+    return options, sources
+
+
+def test_read_sites(monkeypatch):
+    fake_pyogrio(monkeypatch)
+    found = places.read_sites("sites.gpkg")
+    assert [(s.ogim_id, s.kind) for s in found] == [(1, kind) for kind in KINDS.values()]
+
+
+def test_read_sites_reads_the_default_map_in_parts(monkeypatch):
+    _, sources = fake_pyogrio(monkeypatch)
+    places.read_sites()
+    assert sources == [f"/vsicurl/{places.SITES}"] * len(KINDS)
+
+
+def test_read_sites_tries_again_when_refused(monkeypatch):
+    options, _ = fake_pyogrio(monkeypatch)
+    places.read_sites()
+    assert options["GDAL_HTTP_MAX_RETRY"] > 0
+    assert "403" in options["GDAL_HTTP_RETRY_CODES"].split(",")  # Zenodo's answer to many requests
+
+
+def test_read_sites_that_stops_halfway_is_an_error(monkeypatch):
+    fake_pyogrio(monkeypatch, broken="Natural_Gas_Flaring_Detections")
+    with pytest.raises(RuntimeError, match="could not read all of Natural_Gas_Flaring_Detections"):
+        places.read_sites("sites.gpkg")
+
+
+def test_read_sites_without_pyogrio(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyogrio", None)
+    with pytest.raises(RuntimeError, match="requirements-places.txt"):
+        places.read_sites()
