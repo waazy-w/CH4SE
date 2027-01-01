@@ -20,6 +20,12 @@ moment, from the Open-Meteo historical archive. No key is needed.
 
 [Weather data by Open-Meteo.com](https://open-meteo.com/)
 
+## Methane signal
+
+`methane_signal(day, clean)` in `ch4se/methane.py` compares a scene with one
+from a clean day. Low values can mean methane. Ground that changed between the
+two days can look the same. Missing, cloudy or very dark pixels are left empty.
+
 ## Run the tests
 
     pytest              # quick tests, no internet
