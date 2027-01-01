@@ -177,13 +177,15 @@ def leak_size(signal, mask, wind_speed, satellite, sun_zenith,
 def _converter(satellite, sun_zenith, view_zenith):
     """marss2l's ratio to methane (ppb above normal), and the strongest signal
     its table covers. Past that it makes numbers up. Optional: LGPL-3.0."""
+    needs = ("leak size needs marss2l (Python 3.12 or newer): "
+             "pip install -r requirements-size.txt")
     try:
         from marss2l.mars_sentinel2 import transmittance_to_ch4
+        table = transmittance_to_ch4.TransmittanceCH4InterpolationFromDict()
     except ImportError as e:
-        raise ImportError(
-            "leak size needs marss2l (Python 3.12 or newer): "
-            f"pip install -r requirements-size.txt ({e})") from e
-    table = transmittance_to_ch4.TransmittanceCH4InterpolationFromDict()
+        raise ImportError(f"{needs} ({e})") from e
+    except Exception:  # a damaged install can raise anything, with local paths in its text
+        raise ImportError(needs) from None
     path = table.air_mass_factor(sun_zenith, view_zenith)
     most = table.f_ch4_mr(path).max() - table.background_concentration
     b12, b11 = table.transmittance_B12_B11(

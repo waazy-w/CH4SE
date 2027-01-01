@@ -33,7 +33,7 @@ mistake. Every size says so in `caution`: always show it next to the number.
 
 The angles are in the image catalogue: `sun_zenith` is 90 minus
 `view:sun_elevation` and `view_zenith` is `view:incidence_angle`. `load_scene`
-does not return them yet.
+returns both, or `None` for one the catalogue does not give.
 
 It uses the integrated mass enhancement method of
 [Varon et al. 2021](https://amt.copernicus.org/articles/14/2771/2021/):
@@ -142,6 +142,16 @@ day again replaces it, and `checked_by_person` stays true only if the pictures
 and every stored value are the same. Use `--data` for another folder and
 `--tile` to pick a satellite tile. If `leaks.json` has two checks for that
 place and day, nothing changes until you keep only one.
+
+When the result is `leaking`, it also looks up the wind and saves the leak size:
+
+- `tonnes_low`, `tonnes_per_hour` and `tonnes_high`: the range and its middle
+- `size_note`: the warning to show next to the size. If there is no size, it
+  says why, and the three numbers are `null`.
+
+For any other result all four are `null`. The size needs the packages in
+`requirements-size.txt` (see "Leak size"). Without them the scan still works, but
+saves no size.
 
 Run one scan at a time; scans that finish at the same moment can damage
 `leaks.json`. If a scan stops with an error while saving, run it again, because
