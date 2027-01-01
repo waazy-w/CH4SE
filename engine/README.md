@@ -130,6 +130,28 @@ So a person must look at the pictures before anyone says there is a leak or that
 one is fixed. The limits were set by hand, mostly on one site. They are not an
 accuracy claim.
 
+## Pick the days
+
+Find the newest usable day of a place, and an earlier day to compare it with.
+Inside this folder:
+
+    python -m ch4se.days 31.6585 5.9053 --before 2019-11-20
+
+It prints both days, the satellite tile, how much of each day is hidden, and the
+`ch4se.scan` command to run next. `--before` is the last day it may pick.
+Without it, that is today. In Python, use `pick_days(lat, lon)` in
+`ch4se/days.py`.
+
+- The day to check is the newest one of the last 90 days on which the 2 km square
+  around the place is fully inside the image and at most 30% of it is hidden by
+  cloud, shadow, snow or missing data.
+- The day to compare with is the one with the least hidden in that square, up to
+  90 days earlier, in the same tile and orbit. If days tie, the nearest wins.
+
+**The day to compare with is only the clearest earlier day. Nobody has checked it
+for a leak.** It may hold one too, and then a steady leak can be missed. It can
+also still be partly hidden, so look at the share that is printed.
+
 ## Check a place
 
 Compare a day with a day that had no leak. Inside this folder:
@@ -209,3 +231,29 @@ The network can be wrong. A person must check every alarm.
   for us.
 - Hassi Messaoud, our first site, was in its training data, so a hit there
   proves little.
+
+## Test on past leaks
+
+`ch4se/past_leaks.py` tests the engine on past days: how often does it find a
+leak that was there, and how often does it raise a false alarm?
+
+The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
+`test.csv` in the same
+[dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
+Their licence does not allow them in this repository, so keep the lists and
+everything made from them in a folder outside it. The tool refuses to save
+inside any git folder. Inside this folder:
+
+    python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
+
+`pick` takes the places in `test.csv` that are not in the two lists the
+network was made with, and not within 5 km of a place in them. Of each place
+with a leak it takes one leak day and, if there is one, one no-leak day. The
+draw is fixed (seed 2027), so everybody gets the same days. Cloudy days stay
+in. It prints a SHA-256, a fingerprint of the file. It never replaces a file
+that has other content.
+
+To try the tool without touching the real test, add `--practice 6` to `pick`. It
+then takes 6 places from `train.csv`, more than 20 km from every place of the
+real test. The network learned from those places, so the result says nothing
+about how good it is.
