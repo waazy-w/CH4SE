@@ -378,24 +378,56 @@ async function load() {
   $('#message').hidden = true;
   setupSearch(sites);
   setupDirectory(sites);
+  let previousView;
+  let navigation = 0;
+  const currentSite = () => sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
+
   function route() {
     if ($('#directory').open) $('#directory').close();
     stop();
     frame++;
-    const site = sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
+    const site = currentSite();
     loadReport(site);
     $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
     document.title = 'CH₄SE · ' + (site?.name || 'Methane sightings');
     if (site) openSite(site);
-    else if (map) map.resize();
+    else if (map) {
+      map.resize();
+      if (previousView) map.jumpTo(previousView);
+      previousView = null;
+    }
     else buildMap(sites);
     window.scrollTo(0, 0);
   }
-  window.onhashchange = () => {
+  window.onhashchange = async () => {
+    const token = ++navigation;
+    const site = currentSite();
+    const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('#results').hidden = true;
     $('#query').value = '';
-    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    map?.stop();
+    if (motion && site && map?.getStyle()?.layers?.length && !$('#home').hidden) {
+      previousView ??= { center: map.getCenter(), zoom: map.getZoom() };
+      // Start fetching the selected pair while the camera is moving.
+      const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
+      const check = ordered.find(item => item.status === 'leaking') || ordered[0];
+      for (const path of [check.photo, check.methane]) {
+        if (path) new Image().src = '../data/' + path;
+      }
+      $('#home').classList.add('approaching');
+      await new Promise(resolve => {
+        map.once('moveend', resolve);
+        map.flyTo({
+          center: [site.lon, site.lat],
+          zoom: Math.min(map.getMaxZoom(), Math.max(6, map.getZoom() + 2)),
+          duration: 1050, curve: 1.2
+        });
+      });
+      if (token !== navigation) return;
+    }
+    $('#home').classList.remove('approaching');
+    if (document.startViewTransition && motion) {
       document.startViewTransition(route);
     } else {
       route();

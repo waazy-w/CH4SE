@@ -153,3 +153,8 @@ html:has(#directory[open]) { overflow: hidden }
 #sightings a { border-top: 1px solid #ddd; padding: 16px 6px; text-decoration: none; font-weight: 600 }
 #sightings a::after { content: '→'; color: #666 }
 #sightings a:hover, #sightings a:focus-visible { background: #eee; outline-offset: -2px }
+
+.approaching :is(#search, #reset, .maplibregl-ctrl-top-right, .pin span) {
+  opacity: 0; transition: opacity 180ms ease;
+}
+.approaching .map-frame { pointer-events: none }
