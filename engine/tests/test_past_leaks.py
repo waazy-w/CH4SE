@@ -1,14 +1,24 @@
 """Offline tests of the test on past days. Every list, picture and answer in here is made up."""
 
 import csv
+import datetime as dt
 import json
 import os
 import random
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from ch4se import past_leaks as pl
+from ch4se.detector import UnusableImageError
+from ch4se.images import NoImageError, Scene
+from ch4se.wind import NoWindError
 
 COLUMNS = ("isplume", "satellite", "tile", "tile_date", "id_location", "lat", "lon", "country",
            "percentage_clear", "observability", "ch4_fluxrate", "offshore")
@@ -156,6 +166,9 @@ def test_nothing_of_the_list_is_saved_in_the_repository(tmp_path):
     inside = pl.REPO / "engine" / "pick.json"
     with pytest.raises(ValueError, match="outside the repository"):
         pl.pick(lists, inside)
+    _, sha256 = pl.pick(lists, tmp_path / "pick.json")
+    with pytest.raises(ValueError, match="outside the repository"):
+        pl.run(tmp_path / "pick.json", sha256, inside)
     assert not inside.exists()
 
 
@@ -244,9 +257,526 @@ def test_a_save_that_fails_leaves_the_old_file(tmp_path):
     assert (path.read_text(), link.read_text()) == ("new", "old")  # replaced, not written over
 
 
-def test_the_commands(tmp_path, capsys):
+# --- a made-up catalogue ------------------------------------------------------------------
+
+def item(day, tile="31SGR", orbit=8, name=None):
+    name = name or f"{tile}-{day}-R{orbit}"
+    return {"id": name, "assets": {"scl": {"href": name}}, "properties": {
+        "datetime": f"{day}T10:00:00Z", "grid:code": f"MGRS-{tile}",
+        "s2:processing_baseline": "05.09",
+        "s2:product_uri": f"S2A_MSIL2A_X_N0509_R{orbit:03}_T{tile}_X.SAFE"}}
+
+
+class World:
+    """Stands in for everything outside the tool and records what it was asked."""
+
+    def __init__(self, monkeypatch):
+        self.items, self.hidden, self.fail, self.calls = [], {}, {}, []
+        self.loads = {}  # {("scene" or "bands", day): the id to load instead}
+        self.alarm, self.wind = True, SimpleNamespace(u=1.5, v=-2.5)
+        monkeypatch.setattr(pl.images, "_search", self.search)
+        monkeypatch.setattr(pl.images, "_read", self.read)
+        monkeypatch.setattr(pl, "load_scene", self.scene)
+        monkeypatch.setattr(pl, "load_bands", self.bands)
+        monkeypatch.setattr(pl, "wind_at", self.wind_at)
+        monkeypatch.setattr(pl.detector, "load_network", lambda: self.calls.append("network"))
+        monkeypatch.setattr(pl.detector, "detect", self.detect)
+        monkeypatch.setattr(pl.clock, "sleep", lambda s: self.calls.append(("sleep", s)))
+
+    def search(self, lat, lon, start, end):
+        self.calls.append(("search", lat, lon, start, end))
+        trouble = self.fail.get(end)
+        if trouble:
+            raise trouble.pop(0) if isinstance(trouble, list) else trouble
+        return [i for i in self.items if start <= i["properties"]["datetime"][:10] <= end]
+
+    def read(self, href, lat, lon, size):
+        self.calls.append(("read", href))
+        classes = np.full((size, size), 4, "uint8")
+        hidden = self.hidden.get(href, 0)
+        if isinstance(hidden, np.ndarray):
+            return hidden
+        classes.ravel()[:size * size if hidden == "outside" else hidden] = (
+            0 if hidden == "outside" else 9)
+        return classes
+
+    def scene(self, lat, lon, day, tile):
+        self.calls.append(("scene", lat, lon, day, tile))
+        found = next(i for i in self.items if i["properties"]["datetime"][:10] == day
+                     and i["properties"]["grid:code"] == f"MGRS-{tile}")
+        rng = np.random.default_rng(int(day.replace("-", "")))
+        b12 = (0.3 + rng.normal(0, 0.001, (50, 50))).astype("float32")
+        return Scene(day, f"{day}T10:00:00Z", self.loads.get(("scene", day), found["id"]), tile, 8,
+                     np.full((50, 50), 0.4, "float32"), b12, np.zeros((50, 50), bool), None)
+
+    def bands(self, lat, lon, day, tile):
+        self.calls.append(("bands", lat, lon, day, tile))
+        name = next(i["id"] for i in self.items if i["properties"]["datetime"][:10] == day
+                    and i["properties"]["grid:code"] == f"MGRS-{tile}")
+        return SimpleNamespace(day=day, time=f"{day}T10:00:00Z",
+                               item_id=self.loads.get(("bands", day), name))
+
+    def wind_at(self, lat, lon, time):
+        self.calls.append(("wind", lat, lon, time))
+        if isinstance(self.wind, Exception):
+            raise self.wind
+        return self.wind
+
+    def detect(self, day, reference, u, v):
+        self.calls.append(("detect", day.day, reference.day, u, v))
+        if isinstance(self.alarm, Exception):
+            raise self.alarm
+        return SimpleNamespace(alarm=self.alarm, score=0.7)
+
+
+@pytest.fixture
+def world(monkeypatch):
+    return World(monkeypatch)
+
+
+TARGET = pl.Target(10.0, 20.0, "2024-06-30", "31SGR", 8)
+
+
+def before(days, **changes):
+    return item(str(dt.date(2024, 6, 30) - dt.timedelta(days=days)), **changes)
+
+
+def reference_day(world, items):
+    world.items = [item("2024-06-30"), *items]
+    return pl.fetch(TARGET).reference.day
+
+
+@pytest.mark.parametrize("hidden, best", [
+    ({10: 0, 20: 0}, 10),         # a tie: the nearest
+    ({10: 5, 20: 5, 30: 9}, 10),
+    ({10: 3, 20: 2, 30: 4}, 20),  # the fewest
+    ({10: 1, 90: 0}, 90),         # the last day of the window
+    ({10: 1, 91: 0}, 10),         # too long ago
+    ({10: "outside", 20: 50}, 20),
+])
+def test_the_rule_for_the_reference(world, hidden, best):
+    items = [before(days) for days in hidden]
+    world.hidden = {i["id"]: h for i, h in zip(items, hidden.values())}
+    random.Random(1).shuffle(items)
+    assert reference_day(world, items) == before(best)["properties"]["datetime"][:10]
+
+
+def ground(rows, columns, value):
+    """The 2 km square around a place: clear, but for one patch."""
+    classes = np.full((100, 100), 4, "uint8")
+    classes[rows, columns] = value
+    return classes
+
+
+@pytest.mark.parametrize("rows, columns, reaches", [
+    (slice(50, None), slice(None), False), (slice(None), slice(50, None), False), (50, 50, False),
+    (slice(51, None), slice(None), True), (slice(None), slice(51, None), True),
+    (slice(49), slice(None), True), (49, 49, True)])
+def test_a_picture_must_reach_the_place_itself(world, rows, columns, reaches):
+    edge, cloudy = before(10), before(20)
+    world.hidden = {edge["id"]: ground(rows, columns, 0),  # 0: outside the picture
+                    cloudy["id"]: ground(slice(60), slice(None), 9)}
+    assert reference_day(world, [edge, cloudy]) == ("2024-06-20" if reaches else "2024-06-10")
+
+
+@pytest.mark.parametrize("value", range(12))
+def test_every_kind_of_hidden_pixel_counts(world, value):
+    near, far = before(10), before(20)
+    world.hidden = {near["id"]: ground(0, slice(5), value), far["id"]: ground(0, slice(3), 9)}
+    hidden = value in (0, 1, 3, 8, 9, 10, 11)
+    assert reference_day(world, [near, far]) == ("2024-06-10" if hidden else "2024-06-20")
+
+
+@pytest.mark.parametrize("other_day", [5, 20])
+@pytest.mark.parametrize("new, old, best", [
+    (ground(0, slice(8), 9), ground(0, slice(0), 9), False),  # the newest version counts,
+    (ground(0, slice(1), 9), ground(0, slice(9), 9), True),   # better or worse,
+    (ground(0, slice(3), 0), ground(0, slice(8), 9), False),  # unless it is cut off
+])
+def test_of_two_pictures_of_a_day_the_one_that_is_loaded_counts(world, new, old, best, other_day):
+    first, second, other = before(10, name="new"), before(10, name="old"), before(other_day)
+    first["properties"]["s2:processing_baseline"] = "05.10"
+    world.hidden = {"new": new, "old": old, other["id"]: ground(0, slice(5), 9)}
+    for items in ([first, second, other], [second, first, other]):
+        assert (reference_day(world, items) == "2024-06-20") == best
+
+
+def test_the_reference_has_the_same_tile_and_orbit_and_is_earlier(world):
+    right = before(50)
+    world.hidden = {right["id"]: 999, "31SGR-2024-06-30-R8": 0}
+    assert reference_day(world, [before(5, tile="31SGS"), before(6, orbit=9), before(-5),
+                                 right]) == "2024-05-11"
+
+
+def test_days_without_a_reference_or_a_picture(world):
+    for items, why in (([item("2024-06-30")], "no earlier picture"),
+                       ([before(5)], "lacks the picture"),
+                       ([item("2024-06-30", orbit=9), before(5)], "lacks the picture"),
+                       ([item("2024-06-30", tile="31SGS"), before(5)], "lacks the picture")):
+        world.items = items
+        with pytest.raises(NoImageError, match=why):
+            pl.fetch(TARGET)
+
+
+@pytest.mark.parametrize("day, why", [("2024-06-30", "this day is from another orbit"),
+                                      ("2024-06-25", "compare with is from another orbit")])
+@pytest.mark.parametrize("kind", ["scene", "bands"])
+def test_a_picture_from_another_orbit_is_not_used(world, kind, day, why):
+    world.items = [item("2024-06-30"), before(5), item(day, orbit=9)]
+    pl.fetch(TARGET)
+    world.loads[kind, day] = f"31SGR-{day}-R9"
+    with pytest.raises(NoImageError, match=why):
+        pl.fetch(TARGET)
+
+
+def test_the_wind_is_that_of_the_day_itself(world):
+    world.items = [item("2024-06-30"), before(5)]
+    pictures = pl.fetch(TARGET)
+    assert (pictures.day.day, pictures.day_bands.day) == ("2024-06-30", "2024-06-30")
+    assert [c for c in world.calls if c[0] == "wind"] == [
+        ("wind", 10.0, 20.0, "2024-06-30T10:00:00Z")]
+
+
+def test_only_hidden_pixels_within_2_km_count(world, monkeypatch):
+    cloudy_outside, one_cloud = before(5), before(10)
+    ground = {i["id"]: np.full((500, 500), 4, "uint8") for i in (cloudy_outside, one_cloud)}
+    ground[cloudy_outside["id"]][:] = 9
+    ground[cloudy_outside["id"]][200:300, 200:300] = 4  # 2 km at 20 m
+    ground[one_cloud["id"]][200, 299] = 9               # its corner
+
+    def read(href, lat, lon, size):
+        start = 250 - size // 2
+        return ground[href][start:start + size, start:start + size]
+    monkeypatch.setattr(pl.images, "_read", read)
+    assert reference_day(world, [cloudy_outside, one_cloud]) == "2024-06-25"
+    ground[cloudy_outside["id"]][200, 200:202] = 9
+    assert reference_day(world, [cloudy_outside, one_cloud]) == "2024-06-20"
+
+
+def test_every_picture_is_loaded_once(world):
+    world.items = [item("2024-06-30"), before(5), before(10)]
+    pl.fetch(TARGET)
+    bands = [c[3] for c in world.calls if c[0] == "bands"]
+    scenes = [c[3] for c in world.calls if c[0] == "scene"]
+    assert bands == ["2024-06-30", "2024-06-25"] and len(scenes) == 2
+    assert [c for c in world.calls if c[0] == "read"] == [("read", "31SGR-2024-06-25-R8")]
+
+
+# --- the two answers ----------------------------------------------------------------------
+
+def test_the_network_gets_the_day_the_reference_and_the_wind(world):
+    world.items = [item("2024-06-30"), before(5)]
+    pictures = pl.fetch(TARGET)
+    assert pl.ask_network(pictures)[0] == pl.LEAK
+    assert world.calls[-1] == ("detect", "2024-06-30", "2024-06-25", 1.5, -2.5)
+    world.alarm = False
+    assert pl.ask_network(pictures)[0] == pl.NO_LEAK
+    world.alarm = UnusableImageError("cloud")
+    assert pl.ask_network(pictures)[0] == pl.CANT_TELL
+    world.wind, world.alarm = NoWindError("none"), True
+    assert pl.ask_network(pl.fetch(TARGET))[0] == pl.CANT_TELL
+
+
+@pytest.mark.parametrize("verdict, answer", [
+    ("leaking", pl.LEAK), ("no_leak_seen", pl.NO_LEAK), ("unclear", pl.CANT_TELL)])
+def test_the_words_of_our_maths(world, monkeypatch, verdict, answer):
+    world.items = [item("2024-06-30"), before(5)]
+    monkeypatch.setattr(pl, "judge", lambda plume: verdict)
+    assert pl.ask_maths(pl.fetch(TARGET))[0] == answer
+
+
+def test_our_maths_on_a_plume_a_swapped_pair_and_cloud(world):
+    world.items = [item("2024-06-30"), before(5)]
+    p = pl.fetch(TARGET)
+    p.day.b12[18:33, 22:37] *= 0.9
+    assert pl.ask_maths(p)[0] == pl.LEAK
+    p.day, p.reference = p.reference, p.day
+    assert pl.ask_maths(p)[0] != pl.LEAK
+    p.day.bad[:] = True
+    assert pl.ask_maths(p)[0] == pl.CANT_TELL
+
+
+def test_our_maths_looks_for_a_plume_at_the_place(world, monkeypatch):
+    world.items = [item("2024-06-30"), before(5)]
+    p = pl.fetch(TARGET)
+    for scene in (p.day, p.reference):  # not square, so that rows and columns cannot be swapped
+        scene.b11, scene.b12, scene.bad = scene.b11[:40], scene.b12[:40], scene.bad[:40]
+    find, asked = pl.find_plume, []
+    monkeypatch.setattr(pl, "find_plume", lambda signal, pixel_m, source: (
+        asked.append((signal.shape, pixel_m, source)), find(signal, pixel_m, source))[1])
+    pl.ask_maths(p)
+    assert asked == [((40, 50), 20, (20, 25))]
+
+
+# --- run ----------------------------------------------------------------------------------
+
+def make_pick(folder, days, **changes):
+    """A pick of one case per day, every second one a leak."""
+    cases = [{"case": f"{n:03}", "place": f"p{n}", "lat": 10.0 + n, "lon": 20.0, "day": day,
+              "tile": "31SGR", "orbit": 8, "country": "Nowhere", "leak": n % 2 == 0,
+              "tonnes_per_hour": 3.0, **changes} for n, day in enumerate(days)]
+    path = folder / "pick.json"
+    path.write_text(json.dumps({"practice": False, "seed": 1, "cases": cases}))
+    return path, pl.read_pick(path)[1]
+
+
+DAYS = ["2024-06-10", "2024-06-15", "2024-06-20", "2024-06-25"]
+
+
+@pytest.fixture
+def ready(world, tmp_path):
+    world.items = [item(d) for d in ("2024-06-05", *DAYS)]
+    return world, *make_pick(tmp_path, DAYS), tmp_path / "results.json"
+
+
+def results(path):
+    return json.loads(path.read_text())["results"]
+
+
+def searched(world):
+    return [c[4] for c in world.calls if c[0] == "search"]
+
+
+def test_a_label_never_reaches_the_engine(ready, tmp_path):
+    """With every label turned around, the engine is asked the same and answers the same."""
+    world, path, sha256, out = ready
+    asked = []
+    for name, changes in (("one", {"leak": True, "tonnes_per_hour": 50.0, "country": "A"}),
+                          ("two", {"leak": False, "tonnes_per_hour": 0.0, "country": "B"})):
+        world.calls.clear()
+        path, sha256 = make_pick(tmp_path, DAYS, **changes)
+        out = tmp_path / name
+        pl.run(path, sha256, out)
+        asked.append((sorted(map(str, world.calls)), results(out)))
+    assert asked[0] == asked[1] and len(asked[0][1]) == 4
+    assert set(pl.Target.__dataclass_fields__) == {"lat", "lon", "day", "tile", "orbit"}
+    assert not any(word in out.read_text() for word in ("lat", "tonnes", "country"))
+
+
+def test_only_the_locked_pick_is_run(ready):
+    world, path, sha256, out = ready
+    path.write_text(path.read_text().replace("2024-06-10", "2024-06-15"))
+    with pytest.raises(ValueError, match="not the locked pick"):
+        pl.run(path, sha256, out)
+    assert not world.calls and not out.exists()
+
+
+def test_a_stopped_run_goes_on_where_it_was(ready, monkeypatch):
+    world, path, sha256, out = ready
+    assert pl.run(path, sha256, out, limit=1) == 3
+    assert searched(world) == DAYS[:1]
+    first = results(out)
+
+    save, saves = pl.write, []
+    def stop_after_one(*given):
+        if saves:
+            raise KeyboardInterrupt
+        saves.append(save(*given))
+    monkeypatch.setattr(pl, "write", stop_after_one)
+    with pytest.raises(KeyboardInterrupt):
+        pl.run(path, sha256, out)
+    assert len(results(out)) == 2 and results(out).items() >= first.items()
+
+    monkeypatch.setattr(pl, "write", save)
+    world.calls.clear()
+    assert pl.run(path, sha256, out) == 0
+    assert len(searched(world)) == 2 and world.calls.count("network") == 1
+    assert len(results(out)) == 4 and results(out).items() >= first.items()
+    world.calls.clear()
+    assert pl.run(path, sha256, out) == 0 and world.calls == []
+
+
+def test_a_stop_starts_no_new_downloads(ready, monkeypatch):
+    world, path, sha256, out = ready
+    asked, stopped, fetch = [], threading.Event(), pl.fetch_patiently
+
+    class Pool(pl.ThreadPoolExecutor):
+        def shutdown(self, wait=True, **options):
+            super().shutdown(wait=False, **options)
+            stopped.set()
+            super().shutdown(wait=wait)
+
+    def fetch_slowly(target):
+        asked.append(target.day)
+        if len(asked) > 1:  # still at work when the stop comes
+            assert stopped.wait(60)
+        return fetch(target)
+
+    def stop(*given):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(pl, "ThreadPoolExecutor", Pool)
+    monkeypatch.setattr(pl, "DOWNLOADS", 1)
+    monkeypatch.setattr(pl, "fetch_patiently", fetch_slowly)
+    monkeypatch.setattr(pl, "write", stop)
+    with pytest.raises(KeyboardInterrupt):
+        pl.run(path, sha256, out)
+    assert asked in (DAYS[:1], DAYS[:2])
+
+
+@pytest.mark.parametrize("key, word", [("pick", "another pick"), ("engine", "another version")])
+def test_results_are_never_mixed(ready, key, word):
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit=1)
+    saved = json.loads(out.read_text())
+    out.write_text(json.dumps({**saved, key: "x"}))
+    with pytest.raises(ValueError, match=word):
+        pl.run(path, sha256, out)
+
+
+def test_answers_are_never_saved_in_a_git_folder(ready, git_folder):
+    world, path, sha256, _ = ready
+    for out in paths_into(git_folder):
+        with pytest.raises(ValueError, match="outside the repository"):
+            pl.run(path, sha256, out)
+    assert not world.calls and len(list(git_folder.rglob("*.json*"))) == 0
+
+
+DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
+           *(f'{{"pick": P, "engine": E, "results": {r}}}' for r in (
+               "null", "[]", '{"000": null}', '{"000": []}', '{"000": {"maths": "leak"}}',
+               '{"000": {"maths": [], "network": "leak"}}'))]
+
+
+@pytest.mark.parametrize("text", DAMAGED)
+def test_damaged_answers_are_an_error_and_are_kept(ready, text):
+    world, path, sha256, out = ready
+    text = text.replace("P", f'"{sha256}"').replace("E", f'"{pl.engine_version()}"')
+    out.write_text(text)
+    with pytest.raises(SystemExit, match="results.json is damaged or is not a file of answers"):
+        pl.main(["run", "--sha256", sha256, "--out", str(out), "--pick", str(path)])
+    assert out.read_text() == text and not world.calls
+
+
+ONE, TWO = ('{"maths": "leak", "network": "leak", "why": ""}',
+            '{"maths": "no leak", "network": "no leak", "why": ""}')
+TWICE = [(f'{{"pick": P, "engine": E, "results": {{{r}}}}}', name) for r, name in (
+    (f'"000": {ONE}, "000": {TWO}', "000"), (f'"000": {ONE}, "000": {ONE}', "000"),
+    (f'"000": {ONE}, "001": {ONE}, "\\u0030\\u0030\\u0030": {TWO}', "000"),
+    ('"000": {"error": "down"}, "000": ' + ONE, "000"),
+    ('"000": {"maths": "leak", "maths": "no leak", "network": "leak"}', "maths"))]
+TWICE += [(f'{{"pick": P, "engine": E, "results": {{"000": {ONE}}}, "results": {{}}}}', "results")]
+
+
+@pytest.mark.parametrize("text, name", TWICE)
+def test_two_answers_to_one_case_are_an_error(ready, text, name):
+    world, path, sha256, out = ready
+    text = text.replace("P", f'"{sha256}"').replace("E", f'"{pl.engine_version()}"')
+    out.write_text(text)
+    with pytest.raises(SystemExit, match=f'results.json has "{name}" twice'):
+        pl.main(["run", "--sha256", sha256, "--out", str(out), "--pick", str(path)])
+    assert out.read_text() == text and not world.calls
+
+
+def test_a_run_never_changes_a_file_that_is_not_its_answers(ready, tmp_path):
+    world, path, sha256, out = ready
+    lock = out.with_name("results.json.lock")
+    for other, data in ((path, path.read_bytes()), (tmp_path / "test.csv", b"a,b\n1,2\n"),
+                        (tmp_path / "raw", b"\xff\x00"), (lock, b"mine")):
+        other.write_bytes(data)
+        with pytest.raises(SystemExit, match="is not a file of answers"):
+            pl.main(["run", "--sha256", sha256, "--out", str(other), "--pick", str(path)])
+        assert other.read_bytes() == data
+    assert pl.run(path, sha256, out) == 0 and lock.read_bytes() == b"mine"
+
+
+def test_a_second_run_at_the_same_time_is_refused(ready, monkeypatch):
+    world, path, sha256, out = ready
+    refused = []
+
+    def start_another():
+        if not refused:
+            refused.append("no")
+            with pytest.raises(ValueError, match="another run is using results.json"):
+                pl.run(path, sha256, out)
+            refused.append("yes")
+    monkeypatch.setattr(pl.detector, "load_network", start_another)
+    assert pl.run(path, sha256, out) == 0
+    assert refused == ["no", "yes"] and len(searched(world)) == 4
+
+
+def test_a_killed_run_does_not_lock_the_answers(ready):
+    world, path, sha256, out = ready
+    code = ("import pathlib, sys, time\nfrom ch4se import past_leaks as pl\n"
+            "with pl.only_run(pathlib.Path(sys.argv[1])):\n"
+            "    print('locked', flush=True)\n    time.sleep(60)")
+    other = subprocess.Popen([sys.executable, "-B", "-c", code, str(out)], text=True,
+                             stdout=subprocess.PIPE, cwd=pl.REPO / "engine")
+    try:
+        assert other.stdout.readline() == "locked\n"
+        with pytest.raises(ValueError, match="another run"):
+            pl.run(path, sha256, out)
+    finally:
+        other.kill()
+        other.communicate()
+    assert pl.run(path, sha256, out) == 0
+
+
+def test_days_that_fail_do_not_hold_up_the_others(ready):
+    world, path, sha256, out = ready
+    world.fail = {DAYS[0]: KeyError("scl"), DAYS[1]: KeyError("scl")}
+    assert [pl.run(path, sha256, out, limit=2) for _ in range(2)] == [4, 2]
+    world.fail.clear()
+    assert pl.run(path, sha256, out, limit=2) == 0  # and then they are tried again
+
+
+def test_a_change_in_any_file_is_another_version_of_the_engine(tmp_path, monkeypatch):
+    for file in Path(pl.__file__).parent.glob("*.py"):
+        shutil.copy(file, tmp_path)
+    monkeypatch.setattr(pl, "__file__", str(tmp_path / "past_leaks.py"))
+    versions = [pl.engine_version()]
+    files = sorted(tmp_path.glob("*.py"))
+    for file in files:
+        file.write_bytes(file.read_bytes() + b"# changed\n")
+        versions.append(pl.engine_version())
+    assert len(files) > 5 and len(set(versions)) == len(files) + 1
+
+
+def test_internet_trouble_is_tried_again(ready):
+    world, path, sha256, out = ready
+    world.fail[DAYS[0]] = [RuntimeError("down"), OSError("reset")]
+    assert pl.run(path, sha256, out, limit=1) == 3
+    assert results(out)["000"]["network"] == pl.LEAK
+    assert [c for c in world.calls if c[0] == "sleep"] == [("sleep", 5), ("sleep", 15)]
+
+
+@pytest.mark.parametrize("trouble", [RuntimeError("down"), KeyError("scl"), OSError("reset")])
+def test_lasting_trouble_is_an_error_and_not_an_answer(ready, trouble):
+    world, path, sha256, out = ready
+    world.fail[DAYS[1]] = trouble
+    assert pl.run(path, sha256, out) == 1
+    assert set(results(out)["001"]) == {"error"}
+
+    world.fail.clear()
+    world.calls.clear()
+    assert pl.run(path, sha256, out) == 0
+    assert searched(world) == [DAYS[1]]
+
+
+def test_trouble_with_an_answer_is_an_error_too(ready):
+    world, path, sha256, out = ready
+    world.alarm = ValueError("odd picture")
+    assert pl.run(path, sha256, out) == 4
+    assert all(set(r) == {"error"} for r in results(out).values())
+
+
+def test_a_missing_picture_is_not_an_error(ready):
+    world, path, sha256, out = ready
+    world.items = world.items[:-1]
+    assert pl.run(path, sha256, out) == 0
+    last = results(out)["003"]
+    assert last["maths"] == last["network"] == pl.NO_PICTURE
+    assert not any(c[0] == "sleep" for c in world.calls)
+
+
+def test_the_commands(ready, tmp_path, capsys):
+    world, path, sha256, out = ready
     lists = save_lists(tmp_path / "lists", test=many_rows())
     pl.main(["pick", "--lists", str(lists), "--out", str(tmp_path / "new.json")])
     text = capsys.readouterr().out
     assert "6 leak days and 6 no-leak days at 6 places in 1 countries" in text
     assert pl.read_pick(tmp_path / "new.json")[1] in text
+    pl.main(["run", "--pick", str(path), "--sha256", sha256.upper(), "--out", str(out),
+             "--limit", "3"])
+    assert "1 days have no answer yet" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="not the locked pick"):
+        pl.main(["run", "--pick", str(path), "--sha256", "0", "--out", str(out)])

@@ -202,18 +202,37 @@ The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
 [dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
 Their licence does not allow them in this repository, so keep the lists and
 everything made from them in a folder outside it. The tool refuses to save
-inside any git folder. Inside this folder:
+inside any git folder. Inside this folder, with the AI packages installed:
 
     python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
+    python -m ch4se.past_leaks run --pick FOLDER/pick.json --sha256 HASH --out FOLDER/answers.json
 
-`pick` takes the places in `test.csv` that are not in the two lists the
-network was made with, and not within 5 km of a place in them. Of each place
-with a leak it takes one leak day and, if there is one, one no-leak day. The
-draw is fixed (seed 2027), so everybody gets the same days. Cloudy days stay
-in. It prints a SHA-256, a fingerprint of the file. It never replaces a file
-that has other content.
+1. `pick` takes the places in `test.csv` that are not in the two lists the
+   network was made with, and not within 5 km of a place in them. Of each place
+   with a leak it takes one leak day and, if there is one, one no-leak day. The
+   draw is fixed (seed 2027), so everybody gets the same days. Cloudy days stay
+   in. It prints a SHA-256, a fingerprint of the file. It never replaces a file
+   that has other content.
+2. `run` only accepts the file with that fingerprint. It asks our own maths and
+   the UN's network about each day, and never tells them what the UN saw. It
+   saves after every day, so after a stop the same command goes on where it was.
+   Days that failed, for example because the internet was down, are tried again
+   after the days that were never asked. `--limit 10` stops after ten days. Only
+   one run at a time can use a file of answers; the empty `.lock` file beside it
+   is for that. This step needs a Mac or Linux.
+
+Both answers need an earlier day to compare with. The tool chooses it from the
+pictures alone: 1 to 90 days earlier, same satellite tile and orbit, and the
+fewest hidden pixels in the 2 km square around the place. If days tie, it takes
+the latest. Without a usable earlier picture, the day counts as "no picture".
 
 To try the tool without touching the real test, add `--practice 6` to `pick`. It
 then takes 6 places from `train.csv`, more than 20 km from every place of the
 real test. The network learned from those places, so the result says nothing
 about how good it is.
+
+Limits:
+
+- The day to compare with may have a leak too. That can hide a leak.
+- The network learned from L1C images and we give it L2A images.
+- Our free picture catalogue lacks some days. They count as "no picture".
