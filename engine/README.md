@@ -246,7 +246,8 @@ inside any git folder. Inside this folder, with the AI packages installed:
 3. `score` compares the answers with the UN's labels. "Both" is an alarm if both
    say leak, "either" if at least one does. Every percentage has its 95% Wilson
    interval. `--json` makes a new file or replaces an earlier score, and nothing
-   else.
+   else. If any file in `ch4se/` has changed since `run`, it prints a note: the
+   table then says how the older version did, not the code you have now.
 
 The main figure is the alarms out of all days with a picture. "Can't tell" counts
 as a day without an alarm. Errors, days not run and days without a picture stand
@@ -261,6 +262,11 @@ pictures alone: 1 to 90 days earlier, same satellite tile and orbit, and the
 fewest hidden pixels in the 2 km square around the place. If days tie, it takes
 the latest. If a day has more than one picture, both checks get the same one.
 Without a usable earlier picture, the day counts as "no picture".
+
+Our saved real run was made with an older version of the engine, before commit
+`19c46b4`. In that version each check looked up its own picture of a day. We
+later compared the two lookups for all 65 days, and they chose the same picture
+every time, so the results stand.
 
 To try the tool without touching the real test, add `--practice 6` to `pick`. It
 then takes 6 places from `train.csv`, more than 20 km from every place of the

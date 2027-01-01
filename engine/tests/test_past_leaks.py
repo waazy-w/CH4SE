@@ -139,6 +139,26 @@ def test_the_size_is_in_tonnes(tmp_path):
     assert cases[0]["tonnes_per_hour"] == 2.5
 
 
+NO_SIZES = ["", "0", "-2500", "nan", "inf", "-inf", "1e-323"]  # the last is 0 in tonnes
+
+
+@pytest.mark.parametrize("kg", NO_SIZES)
+@pytest.mark.parametrize("name", ["train", "val", "test"])
+def test_a_leak_without_a_usable_size_is_refused(tmp_path, name, kg):
+    lists = save_lists(tmp_path / "lists", **{
+        "test": [row("a", "2024-03-01", leak=True)],
+        name: [row("b", "2024-03-01", lat=30), row("b", "2024-03-02", leak=True, lat=30, kg=kg)]})
+    with pytest.raises(SystemExit, match=f"{name}.csv has a leak without a usable size"):
+        pl.main(["pick", "--lists", str(lists), "--out", str(tmp_path / "pick.json")])
+    assert not (tmp_path / "pick.json").exists()
+
+
+def test_a_day_without_a_leak_needs_no_size(tmp_path):
+    cases = picked(tmp_path, test=[row("a", "2024-03-01", leak=True),
+                                   row("a", "2024-03-02", kg="")])
+    assert {c["leak"]: c["tonnes_per_hour"] for c in cases} == {True: 3.0, False: 0.0}
+
+
 def test_hard_days_stay_and_a_leak_day_is_never_a_no_leak_day(tmp_path):
     cases = picked(tmp_path, test=[
         row("a", "2024-03-01", leak=True, observability="cloudy"),
@@ -706,6 +726,8 @@ DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
                '{"000": {"maths": "not a verdict", "network": "invalid"}}',
                '{"000": {"maths": "leak", "network": "invalid"}}',
                '{"000": {"maths": "Leak", "network": "leak"}}',
+               '{"000": {"maths": "no picture", "network": "leak"}}',
+               '{"000": {"maths": "can\'t tell", "network": "no picture"}}',
                '{"000": {"maths": "error", "network": "error"}}'))]
 
 
@@ -1063,6 +1085,85 @@ def test_the_score_refuses_results_that_do_not_fit(scored):
         out.write_text(json.dumps({**saved, **change}))
         with pytest.raises(ValueError, match=word):
             pl.score(path, out)
+
+
+def change_case(scored, number, **changes):
+    """Change one case of the pick and lock it again. "missing" takes a value away."""
+    path, out = scored
+    pick, saved = json.loads(path.read_text()), json.loads(out.read_text())
+    case = {**pick["cases"][number], **changes}
+    pick["cases"][number] = {k: v for k, v in case.items() if v != "missing"}
+    path.write_text(json.dumps(pick))
+    out.write_text(json.dumps({**saved, "pick": pl.read_pick(path)[1]}))
+    return ["score", "--pick", str(path), "--results", str(out)]
+
+
+@pytest.mark.parametrize("size", ["missing", None, "3.0", "", True, [3.0], 0, -1.5,
+                                  float("nan"), float("inf"), float("-inf")])
+def test_the_score_refuses_a_leak_without_a_usable_size(scored, capsys, size):
+    command = change_case(scored, 2, tonnes_per_hour=size)
+    with pytest.raises(SystemExit, match="case 2 of the pick is a leak without a usable size"):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("size", ["missing", None])
+def test_the_score_needs_no_size_of_a_day_without_a_leak(scored, size):
+    methods = pl.score(*scored)["methods"]
+    change_case(scored, 8, tonnes_per_hour=size)
+    assert pl.score(*scored)["methods"] == methods
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"case": "3"}, "the pick has a case twice"),
+    *(({"leak": leak}, "the leak label of case 2 in the pick is not true or false")
+      for leak in (None, 1, 0, "True", "false", "")),
+])
+def test_the_score_refuses_a_damaged_pick(scored, changes, message):
+    command = change_case(scored, 2, **changes)
+    saved = json.loads(scored[1].read_text())
+    del saved["results"]["2"]  # so that only the pick is wrong
+    scored[1].write_text(json.dumps(saved))
+    with pytest.raises(SystemExit, match=message):
+        pl.main(command)
+
+
+def test_the_score_refuses_an_empty_file_name(scored, tmp_path, monkeypatch, capsys):
+    (tmp_path / "here").mkdir()
+    monkeypatch.chdir(tmp_path / "here")
+    with pytest.raises(SystemExit, match="choose a new name"):
+        save_score(scored, "")
+    assert capsys.readouterr().out == "" and not list(Path().iterdir())
+
+
+def test_the_score_says_when_another_version_gave_the_answers(scored, tmp_path, capsys):
+    """And it saves the version that gave them, not the one that counts them."""
+    path, answers = scored
+    saved, notes = json.loads(answers.read_text()), []
+    for engine in ("e", pl.engine_version()):
+        answers.write_text(json.dumps({**saved, "engine": engine}))
+        save_score(scored, tmp_path / "total.json")
+        assert json.loads((tmp_path / "total.json").read_text())["engine_sha256"] == engine
+        notes.append([line for line in capsys.readouterr().out.splitlines() if "version" in line])
+    assert notes == [["NOTE: another version of the engine gave these answers. The table says how "
+                      "that version did, not the code here now."], []]
+
+
+def test_an_earlier_score_is_replaced_in_one_step(scored, tmp_path):
+    out, link = tmp_path / "total.json", tmp_path / "link.json"
+    old = json.dumps({**pl.score(*scored), "pick_sha256": "other"})
+    out.write_text(old)
+    os.link(out, link)
+    save_score(scored, out)
+    assert json.loads(out.read_text()) == pl.score(*scored)
+    assert link.read_text() == old  # replaced, not written over
+
+
+def test_every_size_table_names_its_method(scored):
+    titles = [line.split("  ")[0] for line in pl.table(pl.score(*scored)).splitlines()
+              if line.startswith("LEAKS FOUND, ")]
+    assert titles == ["LEAKS FOUND, our maths", "LEAKS FOUND, UN network",
+                      "LEAKS FOUND, both say leak", "LEAKS FOUND, either says leak"]
 
 
 def test_nothing_judged_is_said_in_words():

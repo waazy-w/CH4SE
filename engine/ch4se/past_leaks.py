@@ -16,6 +16,7 @@ before, with the same tile and the same orbit, and whose picture reaches the pla
 with the fewest hidden pixels (images.BAD_SCL) in the 2 km square around the place. If days
 tie, the latest. If a day has more than one picture (two satellites, or two versions), the one
 that covers the most of that square counts, then the newest version. Both checks get that one.
+(The saved real run was made before the code did this. The README says why its results stand.)
 
 How the days are counted, fixed before the real test was run: the main figure is alarms out of
 all days with a picture, "can't tell" included. The share of only the days that a method
@@ -67,6 +68,11 @@ SIZES = (("under 2 t/h", 0, 2), ("2 to 5 t/h", 2, 5), ("5 t/h or more", 5, math.
 
 # --- pick ---------------------------------------------------------------------------------
 
+def good_size(size):
+    """Whether this can be the size of a leak: a finite number above 0."""
+    return type(size) in (int, float) and 0 < size < math.inf
+
+
 def read_list(path):
     """(Sentinel-2 days, {id: (lat, lon)} of every place) in one of the UN's lists."""
     csv.field_size_limit(10 ** 9)  # the outlines of the plumes are long
@@ -81,10 +87,14 @@ def read_list(path):
             name = re.search(r"_R(\d{3})_T(\w{5})_", row["tile"])
             if not name or row["isplume"] not in ("True", "False"):
                 raise ValueError(f"{Path(path).name} has a row that cannot be read: {row['tile']}")
+            leak, tonnes = row["isplume"] == "True", float(row["ch4_fluxrate"] or 0) / 1000
+            if leak and not good_size(tonnes):
+                raise ValueError(f"{Path(path).name} has a leak without a usable size: "
+                                 f"{row['tile']}")
             days.append({
                 "place": place, "lat": spot[0], "lon": spot[1], "day": row["tile_date"][:10],
-                "tile": name[2], "orbit": int(name[1]), "leak": row["isplume"] == "True",
-                "country": row["country"], "tonnes_per_hour": float(row["ch4_fluxrate"] or 0) / 1000})
+                "tile": name[2], "orbit": int(name[1]), "leak": leak,
+                "country": row["country"], "tonnes_per_hour": tonnes})
     return days, places
 
 
@@ -331,8 +341,9 @@ def good_row(row):
     """Whether a saved row is an error to try again, or two answers. Never half of each."""
     if "error" in row:
         return isinstance(row["error"], str) and not {"maths", "network"} & row.keys()
-    return all(row[check] in (LEAK, NO_LEAK, CANT_TELL, NO_PICTURE)
-               for check in ("maths", "network"))
+    said = row["maths"], row["network"]
+    return (all(word in (LEAK, NO_LEAK, CANT_TELL, NO_PICTURE) for word in said)
+            and said.count(NO_PICTURE) != 1)  # without a picture, neither can answer
 
 
 def read_results(path):
@@ -464,6 +475,13 @@ def score(pick_path, results_path):
     cases, results = picked["cases"], saved["results"]
     if not set(results) <= {c["case"] for c in cases}:
         raise ValueError("the results have cases that are not in the pick")
+    if len({c["case"] for c in cases}) < len(cases):
+        raise ValueError("the pick has a case twice")
+    for c in cases:
+        if not isinstance(c["leak"], bool):
+            raise ValueError(f"the leak label of case {c['case']} in the pick is not true or false")
+        if c["leak"] and not good_size(c.get("tonnes_per_hour")):
+            raise ValueError(f"case {c['case']} of the pick is a leak without a usable size")
 
     def group(method, fits):
         return count([outcome(results.get(c["case"]), method) for c in cases if fits(c)])
@@ -517,6 +535,9 @@ def table(total):
     if not total["finished"]:
         lines += [f"NOT FINISHED: {total['to_run_again']} days have no answer yet. "
                   "Use run again.", ""]
+    if total["engine_sha256"] != engine_version():
+        lines += ["NOTE: another version of the engine gave these answers. The table says how "
+                  "that version did, not the code here now.", ""]
 
     def share(c, name, n):
         """Two columns, such as "6/33 = 18%" and "9% to 34%"."""
@@ -589,7 +610,8 @@ def main(argv=None):
                   else f"{left} days have no answer yet: run this again")
         else:
             total = score(args.pick, args.results)
-            out = args.json and score_file(args.json, total, args.pick, args.results)
+            out = None if args.json is None else score_file(args.json, total, args.pick,
+                                                            args.results)
             print(table(total))
             if out:
                 write(out, json.dumps(total, indent=2) + "\n")
