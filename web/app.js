@@ -229,11 +229,57 @@ function openSite(site) {
   $('#source').href = site.source_url || '';
 }
 
+const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+
+function setupDirectory(sites) {
+  const dialog = $('#directory');
+  const filter = $('#filter');
+  const list = $('#sightings');
+  const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  const sorted = [...sites].sort((a, b) => order.compare(a.name, b.name));
+
+  function refresh() {
+    const terms = normalize(filter.value).split(/[\s,]+/).filter(Boolean);
+    const matches = sorted.filter(site => terms.every(term => normalize(site.name).includes(term)));
+    list.replaceChildren();
+    for (const site of matches) {
+      const link = document.createElement('a');
+      link.href = '#' + encodeURIComponent(site.id);
+      link.textContent = site.name;
+      list.append(link);
+    }
+    $('#count').textContent = matches.length + (matches.length === 1 ? ' location' : ' locations');
+    if (!matches.length) list.textContent = 'No sightings match your search.';
+    list.scrollTop = 0;
+  }
+
+  $('#browse').onclick = () => {
+    filter.value = '';
+    refresh();
+    dialog.showModal();
+  };
+  filter.oninput = refresh;
+  filter.onkeydown = event => {
+    if (event.key === 'Enter' && !event.isComposing) list.querySelector('a')?.click();
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      list.querySelector('a')?.focus();
+    }
+  };
+  $('#dismiss').onclick = () => dialog.close();
+  list.onclick = event => { if (event.target.closest('a')) dialog.close(); };
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+}
+
 function setupSearch(sites) {
   const form = $('#search');
   const query = $('#query');
   const results = $('#results');
-  const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
   // Natural Earth 1:10m: [name, description, bbox or city center, optional aliases].
   let places = [];
   let message = 'Loading places…';
@@ -331,7 +377,9 @@ async function load() {
   }
   $('#message').hidden = true;
   setupSearch(sites);
+  setupDirectory(sites);
   function route() {
+    if ($('#directory').open) $('#directory').close();
     stop();
     frame++;
     const site = sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));

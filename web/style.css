@@ -129,3 +129,27 @@ dd { margin: 0; font-weight: 600 }
 @media (prefers-reduced-motion: reduce) { .pin::after { animation: none; border: 0 } }
 #map .maplibregl-ctrl-attrib { background: #080809de; color: #dedede }
 #map .maplibregl-ctrl-attrib a { color: inherit }
+
+#browse {
+  display: inline-flex; align-items: center; gap: 10px; background: #171717;
+  color: white; border: 0; border-radius: 24px; padding: 12px 20px; font-size: 16px;
+}
+#browse:hover { background: #353535 }
+html:has(#directory[open]) { overflow: hidden }
+#directory {
+  width: min(500px, 92vw); max-height: 80dvh; padding: clamp(18px, 4vw, 30px);
+  border: none; border-radius: 18px; color: #171717; background: #fafafa;
+}
+#directory[open] { display: flex; flex-direction: column; gap: 14px }
+#directory::backdrop { background: rgb(0 0 0 / 38%) }
+.directory-heading, .directory-summary, #sightings a {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.directory-heading h2 { margin: 0; font-size: clamp(22px, 5vw, 28px); letter-spacing: -.035em }
+#dismiss { padding: 0; width: 40px; height: 40px; background: #eee; border: none; border-radius: 50%; font-size: 24px }
+#filter { width: 100%; padding: 12px 14px; border: 1px solid #bbb; border-radius: 9px; font: inherit; font-size: 16px }
+.directory-summary { color: #606060; font-size: 14px }
+#sightings { max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain }
+#sightings a { border-top: 1px solid #ddd; padding: 16px 6px; text-decoration: none; font-weight: 600 }
+#sightings a::after { content: '→'; color: #666 }
+#sightings a:hover, #sightings a:focus-visible { background: #eee; outline-offset: -2px }

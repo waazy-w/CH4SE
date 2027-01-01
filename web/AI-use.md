@@ -9,3 +9,4 @@
 - Codex added search for tracked sites and a short fade between the map and site pages.
 - Codex indexed Natural Earth 1:10m countries, states and provinces, and populated places for map search. Continent bounds and selected mainland views are approximate.
 - Codex styled the map with OpenFreeMap’s Natural Earth relief, adaptive borders and reduced-motion support.
+- Codex built the searchable sightings directory and tested scrolling and sorting with 37 temporary locations.
