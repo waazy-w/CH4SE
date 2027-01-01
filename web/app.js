@@ -257,10 +257,16 @@ async function showImages(check) {
 function measurements(check) {
   const empty = 'Not measured yet';
   const {confidence, tonnes_low: low, tonnes_high: high} = check;
-  $('#confidence').textContent = Number.isFinite(confidence)
+  $('#confidence').textContent = Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
     ? confidence.toLocaleString('en', { style: 'percent', maximumFractionDigits: 2 }) : empty;
-  $('#size').textContent = Number.isFinite(low) && Number.isFinite(high)
-    ? low + '–' + high + ' tonnes/hour' : empty;
+  const measured = check.status === 'leaking' && Number.isFinite(low) && Number.isFinite(high)
+    && low >= 0 && low < high;
+  $('#size').textContent = measured ? low + '–' + high + ' tonnes per hour' : empty;
+  const note = $('#size-note');
+  const supplied = typeof check.size_note === 'string' ? check.size_note.trim() : '';
+  const fallback = 'Dark ground can look like methane. The range does not cover that mistake. A person must check the image before this estimate is used.';
+  note.textContent = check.status === 'leaking' ? supplied || (measured ? fallback : '') : '';
+  note.hidden = !note.textContent;
   for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
@@ -487,6 +493,8 @@ function setupSearch(sites) {
   function addResult(name, type, select) {
     const button = document.createElement('button');
     button.type = 'button';
+    // Arrow keys move between suggestions. Tab leaves the search.
+    button.tabIndex = -1;
     const detail = document.createElement('small');
     detail.textContent = type;
     button.append(name, detail);
@@ -536,7 +544,9 @@ function setupSearch(sites) {
     if (query.value.trim()) results.querySelector('button')?.click();
   };
   form.onkeydown = event => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Tab') {
+      results.hidden = true;
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       query.focus();
       results.hidden = true;
