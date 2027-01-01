@@ -2,3 +2,12 @@
 
 - Phase 0 — Codex wrote the static page, JSON loader and browser checks. It drew schematic SVG placeholders for the sample. They are not satellite evidence.
 - Codex added the date selector and tested the default date and day changes with temporary test data.
+- Codex updated the typography, wordmark and white page layout.
+- Codex built the map, site navigation and draggable image comparison.
+- Codex built date playback, the sighting interval and the display of measured ranges and confidence.
+- Codex drafted the Algeria report using the shared check and its linked study and added a printable report view. Human review is pending.
+- Codex added search for tracked sites and a short fade between the map and site pages.
+- Codex indexed Natural Earth 1:10m countries, states and provinces, and populated places for map search. Continent bounds and selected mainland views are approximate.
+- Codex styled the map with OpenFreeMap’s Natural Earth relief, adaptive borders and reduced-motion support.
+- Codex built the searchable sightings directory and tested scrolling and sorting with 37 temporary locations.
+- Codex implemented the map approach, latest-check markers, synchronized image magnification, timeline date labels and print styling. It tested the interface in Chrome with simulated touch and a throttled connection and drafted the demo sequence.
