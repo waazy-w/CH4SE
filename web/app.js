@@ -262,10 +262,11 @@ function measurements(check) {
   const measured = check.status === 'leaking' && Number.isFinite(low) && Number.isFinite(high)
     && low >= 0 && low < high;
   $('#size').textContent = measured ? low + '–' + high + ' tonnes per hour' : empty;
-  $('#size-caution').hidden = !measured;
-  const caution = typeof check.caution === 'string' ? check.caution.trim() : '';
-  $('#size-caution').textContent = caution ||
-    'Dark ground can look like methane. The range does not cover that mistake. A person must check the image before this estimate is used.';
+  const note = $('#size-note');
+  const supplied = typeof check.size_note === 'string' ? check.size_note.trim() : '';
+  const fallback = 'Dark ground can look like methane. The range does not cover that mistake. A person must check the image before this estimate is used.';
+  note.textContent = check.status === 'leaking' ? supplied || (measured ? fallback : '') : '';
+  note.hidden = !note.textContent;
   for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
