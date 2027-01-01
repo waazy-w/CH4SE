@@ -9,45 +9,62 @@ function reportTarget(value, base) {
   return null;
 }
 
-// Match complete destinations before parsing emphasis. Excluding both brackets
-// keeps a run of unmatched opening brackets linear, including in WebKit.
+// Treat links as indivisible tokens so emphasis can span one without
+// rewriting its label or address. Limit unmatched opening brackets per token.
 function reportInline(parent, text, base) {
-  const links = /(!?)\[([^\[\]]*)\]\(((?:[^()\s]|\([^()]*\))*)\)|https?:\/\/\S+/gi;
+  const tokens = /(!?)\[([^\[\]]*(?:\[[^\[\]]*)?)\]\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+|\*\*|__/gi;
   let cursor = 0;
-  for (const match of text.matchAll(links)) {
+  let delimiter = '';
+  const pending = document.createDocumentFragment();
+
+  function append(node) {
+    (delimiter ? pending : parent).append(node);
+  }
+  function closeBold() {
+    const strong = document.createElement('strong');
+    strong.append(pending);
+    parent.append(strong);
+    delimiter = '';
+  }
+
+  for (const match of text.matchAll(tokens)) {
     const [raw, image, label, href] = match;
     const before = text.slice(cursor, match.index);
-    // Adjacent figures share a row. A text space would push the second one down.
-    if (!image || before.trim() || parent.lastElementChild?.localName !== 'figure') {
-      reportEmphasis(parent, before);
+    if (before && (!image || before.trim() || parent.lastElementChild?.localName !== 'figure')) {
+      append(before);
     }
+    cursor = match.index + raw.length;
     if (image) {
-      parent.append(reportPicture(label, href, base));
-    } else if (href === undefined) {
-      parent.append(raw);
-    } else {
+      append(reportPicture(label, href, base));
+    } else if (href !== undefined) {
       const target = reportTarget(href, base);
       const node = document.createElement(target ? 'a' : 'span');
       if (target) node.href = target.href;
       node.textContent = label;
-      parent.append(node);
+      append(node);
+    } else if (raw.length > 2) {
+      // With **Source: https://example.org** the closing marker touches the URL.
+      if (delimiter && raw.endsWith(delimiter)) {
+        append(raw.slice(0, -2));
+        closeBold();
+      } else append(raw);
+    } else {
+      const left = text[match.index - 1] || '';
+      const right = text[cursor] || '';
+      if (delimiter === raw && /\S/.test(left) && !/[\p{L}\p{N}_]/u.test(right)
+          && !(right === '.' && /\w/.test(text[cursor + 1] || ''))) {
+        closeBold();
+      } else if (delimiter === raw) {
+        // A literal pair such as __init__.py must not capture later bold text.
+        parent.append(delimiter, pending, raw);
+        delimiter = '';
+      } else if (!delimiter && !/[\p{L}\p{N}_]/u.test(left) && /\S/.test(right)) {
+        delimiter = raw;
+      } else append(raw);
     }
-    cursor = match.index + raw.length;
   }
-  reportEmphasis(parent, text.slice(cursor));
-}
-
-function reportEmphasis(parent, text) {
-  const bold = /(^|[\s([{“‘])(__|\*\*)(?=\S)((?:(?!\2).)+?)(?<!\s)\2(?=$|[\s)\]},;:!?“”’]|\.(?!\w))/gu;
-  let cursor = 0;
-  for (const match of text.matchAll(bold)) {
-    const [raw, space, , words] = match;
-    const node = document.createElement('strong');
-    node.textContent = words;
-    parent.append(text.slice(cursor, match.index) + space, node);
-    cursor = match.index + raw.length;
-  }
-  parent.append(text.slice(cursor));
+  if (delimiter) parent.append(delimiter, pending);
+  if (cursor < text.length) parent.append(text.slice(cursor));
 }
 
 function reportPicture(label, href, base) {
@@ -72,13 +89,16 @@ function reportPicture(label, href, base) {
 }
 
 function reportCells(line) {
-  return line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
+  // Keep pathological rows readable without creating thousands of DOM cells.
+  const cells = line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/, 257);
+  if (cells.length > 256) return [line];
+  return cells.map(cell => cell.trim().replace(/\\\|/g, '|'));
 }
 
 function reportContent(markdown, url) {
   const content = document.createDocumentFragment();
   const lines = markdown.split(/\r?\n/).map(line => line.trim());
-  const listItem = /^([-*+]|\d+\.)\s+(.+)/;
+  const listItem = /^([-*+]|\d{1,9}\.)\s+(.+)/;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;

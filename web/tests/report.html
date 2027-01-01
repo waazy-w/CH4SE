@@ -22,6 +22,20 @@ check(mixed.querySelectorAll('strong').length === 2 && mixed.textContent.startsW
   && mixed.querySelector('a').href.endsWith('a__b__c') && mixed.textContent.endsWith('bad after'), 'bold and links');
 const pair = render('![a](../images/a.png) ![b](../images/b.png)');
 check([...pair.querySelectorAll('img')].map(img => img.alt).join() === 'a,b', 'image pair');
+const rich = render('**See [the study](https://e.org/a b) now** and **Source: https://e.org/x**');
+check(rich.querySelector('strong a')?.href === 'https://e.org/a%20b'
+  && rich.textContent === 'See the study now and Source: https://e.org/x', 'links inside bold');
+const words = render("**Leaking**—seen **Methane**'s **Wind**-driven **3**% \"**quoted**\"");
+check(words.querySelectorAll('strong').length === 5, 'punctuation');
+const images = render('![Photo](../images/my photo.png) ![One [x](../images/a.png)');
+check(images.querySelector('img')?.src.endsWith('my%20photo.png')
+  && images.querySelectorAll('img')[1]?.alt === 'One [x', 'spaces and brackets');
+check(render('3000000000. big').textContent === '3000000000. big', 'large number');
+const pipes = '|'.repeat(100000);
+const rowStart = performance.now();
+const table = render('|Header|\n|---|\n' + pipes + '\n|Next row|');
+check(table.querySelectorAll('td').length === 2 && table.textContent.includes(pipes)
+  && performance.now() - rowStart < 1000, 'large table row');
 const brackets = '['.repeat(100000);
 const start = performance.now();
 check(render(brackets).textContent === brackets, 'literal brackets');
