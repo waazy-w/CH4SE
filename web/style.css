@@ -6,6 +6,10 @@ body {
 }
 a { color: inherit; text-underline-offset: 4px }
 header, figcaption, .details, .heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap }
+.imagery-credit { color: #595959; font-size: 14px; padding-bottom: 24px }
+@media print {
+  .imagery-credit { padding: 10pt 0 0; font-size: 9pt; color: #222; break-before: avoid }
+}
 header { padding: 22px 0; border-bottom: 1px solid #ddd }
 .logo { color: #000; font-size: 31px; font-weight: 700; letter-spacing: -.035em; text-decoration: none }
 .logo sub { font-size: .66em; line-height: 0; vertical-align: -.24em }
