@@ -114,15 +114,26 @@ function buildMap(sites) {
   }
 }
 
-function updateSplit() {
-  const percent = Math.round(Number($('#split').value));
-  $('#scene').style.setProperty('--split', $('#split').value + '%');
-  $('#split').setAttribute('aria-valuetext', percent + '% photo, ' + (100 - percent) + '% methane');
+let preferredView = 'normal';
+function selectView(view) {
+  const active = $('#layers').lastElementChild;
+  if (!active) return;
+  for (const image of active.children) {
+    image.hidden = image.dataset.view !== view;
+  }
+  $('#normal').setAttribute('aria-pressed', String(view === 'normal'));
+  $('#infrared').setAttribute('aria-pressed', String(view === 'infrared'));
+  $('#view-caption').textContent = view === 'infrared'
+    ? 'Methane view from processed infrared data'
+    : $('#infrared').disabled ? 'Satellite photo · No methane image available' : 'Natural-color satellite photo';
 }
-$('#split').oninput = updateSplit;
-updateSplit();
+for (const view of ['normal', 'infrared']) {
+  $('#' + view).onclick = () => {
+    preferredView = view;
+    selectView(view);
+  };
+}
 
-// Transform both images together while keeping the divider in viewport coordinates.
 const scene = $('#scene');
 let zoom = 1;
 let offsetX = 0;
@@ -151,10 +162,7 @@ new ResizeObserver(() => moveImages(offsetX, offsetY)).observe(scene);
 
 let drag;
 scene.onpointerdown = event => {
-  if (zoom === 1 || !event.isPrimary || event.button || event.target.closest('#magnify')) return;
-  const x = event.clientX - scene.getBoundingClientRect().left;
-  const divider = scene.clientWidth * Number($('#split').value) / 100;
-  if (!$('#control').hidden && Math.abs(x - divider) <= 28) return;
+  if (zoom === 1 || !event.isPrimary || event.button || event.target.closest('button')) return;
   event.preventDefault();
   scene.setPointerCapture(event.pointerId);
   drag = { x: event.clientX - offsetX, y: event.clientY - offsetY };
@@ -194,32 +202,52 @@ function loadPair(check) {
 
 async function showImages(check) {
   const request = ++frame;
-  $('#loading').hidden = false;
-  $('#scene').setAttribute('aria-busy', 'true');
   const layers = $('#layers');
-  const transition = layers.childElementCount && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  layers.replaceChildren();
-  $('#control').hidden = $('#magnify').hidden = true;
-  $('#left').textContent = $('#right').textContent = '';
+  const old = layers.lastElementChild;
+  if (old) {
+    old.getAnimations().forEach(animation => animation.cancel());
+    layers.replaceChildren(old);
+  }
+  $('#loading').hidden = false;
+  scene.setAttribute('aria-busy', 'true');
+  $('#normal').disabled = $('#infrared').disabled = true;
+  $('#view-caption').textContent = '';
   const pairReady = preparedPair && preparedPair.check === (check.original || check) ? preparedPair.images : loadPair(check);
   preparedPair = null;
   const [photo, methane] = await pairReady;
   if (request !== frame) return;
-  const pair = photo && methane;
   $('#loading').hidden = true;
-  $('#scene').setAttribute('aria-busy', 'false');
-  $('#magnify').hidden = !photo && !methane;
-  for (const image of [photo, methane].filter(Boolean)) {
-    const layer = document.createElement('div');
-    image.draggable = false;
-    layer.append(image);
-    $('#layers').append(layer);
+  scene.setAttribute('aria-busy', 'false');
+  $('#magnify').hidden = $('#control').hidden = !photo && !methane;
+  if (!photo && !methane) {
+    layers.textContent = 'Images unavailable';
+    return;
   }
-  if (!photo && !methane) layers.textContent = 'Images unavailable';
-  if (transition) layers.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 250, easing: 'ease-out' });
-  $('#left').textContent = photo ? 'Satellite photo' : 'Photo unavailable';
-  $('#right').textContent = methane ? 'Methane view' : check.status === 'archive' ? 'No methane check' : 'Methane view unavailable';
-  $('#hint').hidden = $('#control').hidden = !pair;
+
+  const incoming = document.createElement('div');
+  incoming.dataset.date = check.date;
+  for (const image of [photo, methane].filter(Boolean)) {
+    image.draggable = false;
+    image.dataset.view = image === photo ? 'normal' : 'infrared';
+    incoming.append(image);
+  }
+  if (!old) layers.replaceChildren();
+  layers.append(incoming);
+  $('#normal').disabled = !photo;
+  $('#infrared').disabled = !methane;
+  selectView(!photo ? 'infrared' : !methane ? 'normal' : preferredView);
+
+  if (!old) return;
+  if (old.dataset.date === check.date || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    old.remove();
+    return;
+  }
+  old.setAttribute('aria-hidden', 'true');
+  const direction = check.date > old.dataset.date ? 1 : -1;
+  const timing = { duration: 370, easing: 'cubic-bezier(.25,.7,.25,1)' };
+  old.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(' + (-100 * direction) + '%)' }], timing)
+    .onfinish = () => old.remove();
+  incoming.animate([{ transform: 'translateX(' + (100 * direction) + '%)' }, { transform: 'translateX(0)' }], timing);
 }
 
 function measurements(check) {
@@ -273,6 +301,7 @@ function showWeather(capture) {
 }
 
 function openSite(site) {
+  preferredView = 'normal';
   setZoom(1);
   $('#meaning').open = false;
   $('#layers').replaceChildren();
