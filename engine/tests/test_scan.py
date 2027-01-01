@@ -2,6 +2,7 @@
 
 import json
 import sys
+import traceback
 import unicodedata
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -689,6 +690,99 @@ def test_without_marss2l_the_scan_finishes_and_says_what_to_install(
     assert "pip install -r requirements-size.txt" in out.err
     assert "/home/" not in out.out + out.err
     assert str(error.value.__cause__) not in out.err
+
+
+@pytest.fixture
+def damaged(tmp_path, sizes, monkeypatch):
+    """Put a marss2l first on the path that raises the given exception when it is imported."""
+    def install(failure):
+        package = tmp_path / "packages" / "marss2l"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text(
+            f"raise {failure}({str(package / 'lib.so')!r} + ' is missing')", encoding="utf-8")
+        for name in [n for n in sys.modules if n.split(".")[0] == "marss2l"]:
+            monkeypatch.delitem(sys.modules, name)
+        monkeypatch.syspath_prepend(package.parent)
+        monkeypatch.setattr(scan, "leak_size", size.leak_size)
+    return install
+
+
+def fake_table(monkeypatch, build):
+    """Put a marss2l in place that loads, and calls build to make its table."""
+    part = SimpleNamespace(TransmittanceCH4InterpolationFromDict=build)
+    monkeypatch.setitem(sys.modules, "marss2l", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "marss2l.mars_sentinel2",
+                        SimpleNamespace(transmittance_to_ch4=part))
+    monkeypatch.setattr(scan, "leak_size", size.leak_size)
+
+
+def check_it_finishes_without_a_size(tmp_path, capsys):
+    data = tmp_path / "data"
+    run(data)
+    why = "the packages in requirements-size.txt could not be loaded"
+    assert stored(data)["status"] == "leaking"
+    assert stored_size(data) == (None, None, None, why)
+    out = capsys.readouterr()
+    assert out.out.endswith(f"; no size: {why}\n")
+    assert out.err == (f"warning: {why}. To install them (Python 3.12 or newer): "
+                       "pip install -r requirements-size.txt\n")
+    for text in (out.out, out.err, (data / "leaks.json").read_text(encoding="utf-8")):
+        assert str(tmp_path) not in text
+
+
+def check_the_error_has_no_details(tmp_path):
+    with pytest.raises(ImportError, match="leak size needs marss2l") as error:
+        size._converter("S2A", 53.0, 4.0)
+    shown = "".join(traceback.format_exception(error.value))
+    assert str(tmp_path) not in shown and "JSONDecodeError" not in shown
+
+
+@pytest.mark.parametrize("failure", ["OSError", "RuntimeError", "AttributeError"])
+def test_with_a_damaged_install_the_scan_finishes_without_a_size(
+        tmp_path, damaged, capsys, failure):
+    damaged(failure)
+    check_it_finishes_without_a_size(tmp_path, capsys)
+    check_the_error_has_no_details(tmp_path)
+
+
+@pytest.mark.parametrize("content", [None, '{"S2A": [0.9, '], ids=["missing", "broken"])
+def test_with_a_damaged_data_file_the_scan_finishes_without_a_size(
+        tmp_path, sizes, capsys, monkeypatch, content):
+    file = tmp_path / "integrated_transmittances.json"
+    if content is not None:
+        file.write_text(content, encoding="utf-8")
+    fake_table(monkeypatch, lambda: json.loads(file.read_text(encoding="utf-8")))
+    check_it_finishes_without_a_size(tmp_path, capsys)
+    check_the_error_has_no_details(tmp_path)
+
+
+def test_an_import_error_while_reading_the_data_file_shows_no_path(
+        tmp_path, sizes, capsys, monkeypatch):
+    def fail():
+        raise ImportError(f"cannot import it from {tmp_path / 'lut.py'}")
+
+    fake_table(monkeypatch, fail)
+    check_it_finishes_without_a_size(tmp_path, capsys)
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_stopping_during_the_import_still_stops_the_scan(tmp_path, damaged, stop):
+    damaged(stop.__name__)
+    with pytest.raises(stop):
+        run(tmp_path / "data")
+    assert not (tmp_path / "data").exists()
+
+
+def test_an_error_in_the_calculation_is_not_called_a_loading_problem(
+        tmp_path, sizes, capsys, monkeypatch):
+    def fail(*angles):
+        raise ValueError("the sun is too low")
+
+    fake_table(monkeypatch, lambda: SimpleNamespace(air_mass_factor=fail))
+    with pytest.raises(SystemExit) as stop:
+        run(tmp_path / "data")
+    assert stop.value.code == "error: the sun is too low"
+    assert capsys.readouterr().err == "" and not (tmp_path / "data").exists()
 
 
 def test_the_text_of_an_import_error_is_not_stored(tmp_path, sizes):
