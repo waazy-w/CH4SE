@@ -10,6 +10,8 @@ from PIL import Image
 
 from ch4se import scan
 from ch4se.images import NoImageError, Scene
+from ch4se.methane import methane_signal
+from ch4se.pictures import methane_picture
 
 N = 50  # 20 m pixels
 
@@ -382,3 +384,67 @@ def test_orbit_warning(tmp_path, scenes, capsys, orbit, warned):
 def test_default_data_folder_is_the_repos():
     assert scan.DATA.name == "data"
     assert (scan.DATA.parent / "engine" / "ch4se" / "scan.py").is_file()
+
+
+def saved_picture(data, kind):
+    with Image.open(data / f"images/test-site/2019-11-20-{kind}.png") as picture:
+        return np.asarray(picture)
+
+
+def test_photo_is_saved_the_right_way_up(tmp_path, scenes):
+    day = scenes["2019-11-20"] = fake_scene("2019-11-20")
+    day.rgb[:] = np.random.default_rng(1).integers(0, 256, day.rgb.shape)
+    run(tmp_path)
+    np.testing.assert_array_equal(saved_picture(tmp_path, "photo"), day.rgb)
+
+
+def test_methane_picture_is_saved_the_right_way_up(tmp_path, scenes):
+    day = scenes["2019-11-20"] = fake_scene("2019-11-20", plume=True)  # off centre
+    run(tmp_path)
+    expected = methane_picture(methane_signal(day, scenes["2019-10-06"]))
+    np.testing.assert_array_equal(saved_picture(tmp_path, "methane"), expected)
+
+
+def test_plume_is_looked_for_at_the_centre_pixel(tmp_path, scenes, monkeypatch):
+    for day in ("2019-10-06", "2019-11-20"):
+        scene = fake_scene(day)
+        for band in ("b11", "b12", "bad"):  # not square, so swapped axes show
+            setattr(scene, band, np.pad(getattr(scene, band), ((0, 0), (0, 10)), mode="edge"))
+        scenes[day] = scene
+    sources = []
+    find = scan.find_plume
+
+    def record(signal, pixel_m, source=None):
+        sources.append(source)
+        return find(signal, pixel_m, source=source)
+
+    monkeypatch.setattr(scan, "find_plume", record)
+    run(tmp_path)
+    assert sources == [(25, 30)]
+
+
+def test_plume_length_uses_20_m_pixels(tmp_path, scenes, capsys):
+    scenes["2019-11-20"] = fake_scene("2019-11-20", plume=True)
+    run(tmp_path)
+    length = float(capsys.readouterr().out.split("length ")[1].split(" m")[0])
+    assert 200 <= length <= 400  # a patch 15 pixels wide; 60 m pixels give over 700
+
+
+@pytest.mark.parametrize("lon", [90.5, -90.5, 135.0, -135.0, 180.0, -180.0])
+def test_longitude_beyond_90_is_accepted(tmp_path, scenes, lon):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+    run(tmp_path, lon=str(lon))
+    assert read(tmp_path)[0]["lon"] == lon
+
+
+def test_interrupt_leaves_no_temporary_files(tmp_path, scenes, monkeypatch):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+
+    def interrupt(self, target):
+        assert len(list(tmp_path.rglob("*.tmp"))) == 3
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "replace", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path)
+    assert not list(tmp_path.rglob("*.tmp"))
