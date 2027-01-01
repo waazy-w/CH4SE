@@ -364,6 +364,29 @@ def test_the_future_starts_the_day_after_today_in_utc(sky, monkeypatch, local_ho
         pick("2019-11-21", look_back=0)
 
 
+@pytest.mark.parametrize("before, more, text", [
+    ("2019-11-21", {}, "catalogue has no image of 31.6585, 5.9053 from 2019-08-23 to 2019-11-21;"),
+    ("2019-11-21", {"look_back": 1}, "no image of 31.6585, 5.9053 from 2019-11-20 to 2019-11-21;"),
+    ("2019-11-25", {"look_back": 3},
+     "can exist yet: 2019-11-22 to 2019-11-25 is in the future (today is 2019-11-20, UTC)"),
+])
+def test_only_a_period_wholly_in_the_future_is_called_that(sky, monkeypatch, before, more, text):
+    set_clock(monkeypatch, 14)
+    with pytest.raises(NoDayError) as stop:
+        pick(before, **more)
+    assert text in str(stop.value)
+    assert ("future" in str(stop.value)) == ("future" in text)
+
+
+def test_a_day_with_an_image_is_not_called_the_future(sky, monkeypatch):  # the clock may be slow
+    set_clock(monkeypatch, 14)
+    sky.add("2019-11-23", hidden=9000)
+    with pytest.raises(NoDayError) as stop:
+        pick("2019-11-25", look_back=3)
+    assert str(stop.value).startswith(
+        "no usable day for 31.6585, 5.9053 from 2019-11-22 to 2019-11-25:")
+
+
 @pytest.mark.parametrize("before", ["2019-02-30", "20191120", "yesterday", ""])
 def test_a_bad_date(sky, before):
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
