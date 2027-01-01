@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Leak size regression checks</title>
+<pre id="result">Running…</pre>
+<iframe title="Site under test" width="100%" height="700"></iframe>
+<script>
+const frame = document.querySelector('iframe');
+const result = document.querySelector('#result');
+frame.onload = () => {
+  const w = frame.contentWindow;
+  const size = w.document.querySelector('#size');
+  const note = w.document.querySelector('#size-note');
+  const empty = 'Not measured yet';
+  const leak = {status: 'leaking', tonnes_per_hour: 2, tonnes_low: 1, tonnes_high: 3};
+  function test(check, expectedSize, expectedNote) {
+    w.measurements(check);
+    if (size.textContent !== expectedSize || !note.textContent.startsWith(expectedNote)
+        || note.hidden !== !expectedNote || note.children.length) {
+      throw new Error(JSON.stringify(check));
+    }
+  }
+  try {
+    test({...leak, size_note: 'Check <image> first.'}, '1–3 tonnes per hour', 'Check <image> first.');
+    test({...leak, tonnes_high: null, size_note: 'Wind too light.'}, empty, 'Wind too light.');
+    test(leak, '1–3 tonnes per hour', 'Dark ground');
+    test({...leak, size_note: null}, '1–3 tonnes per hour', 'Dark ground');
+    for (const tonnes_low of [3, 4, -1, null, '1', NaN]) test({...leak, tonnes_low}, empty, '');
+    for (const status of ['no_leak_seen', 'unclear', null, 'archive']) {
+      test({...leak, status, size_note: 'Stale warning'}, empty, '');
+    }
+    result.textContent = 'PASS size ranges, missing values, warnings and withheld estimates';
+  } catch (error) {
+    result.textContent = 'FAIL ' + error.message;
+  }
+};
+frame.src = '../#hassi-messaoud-2019';
+</script>
