@@ -7,3 +7,4 @@
 - Codex built date playback, the sighting interval and the display of measured ranges and confidence.
 - Codex drafted the Algeria report using the shared check and its linked study and added a printable report view. Human review is pending.
 - Codex added search for tracked sites and a short fade between the map and site pages.
+- Codex indexed Natural Earth 1:10m countries, states and provinces, and populated places for map search. Continent bounds and selected mainland views are approximate.

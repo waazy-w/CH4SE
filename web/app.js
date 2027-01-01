@@ -6,13 +6,39 @@ const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
 let map;
 let frame = 0;
 
+function worldView() {
+  return { center: [8, 22], zoom: Math.max(0, Math.log2($('#map').clientWidth / 512)) };
+}
+
+function zoomTo(name, bounds) {
+  if (!map) {
+    $('#area').textContent = 'Map unavailable. Try again when the map has loaded.';
+    return;
+  }
+  const options = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700 };
+  if (bounds.length === 2) {
+    map.easeTo({ ...options, center: bounds, zoom: 10 });
+  } else {
+    map.fitBounds(bounds, { ...options, padding: 38, maxZoom: 12, linear: true });
+  }
+  $('#reset').hidden = false;
+  $('#area').textContent = 'Viewing ' + name;
+}
+
+$('#reset').onclick = () => {
+  map.easeTo({ ...worldView(), duration: 550 });
+  $('#query').value = '';
+  $('#area').textContent = '';
+  $('#reset').hidden = true;
+};
+
 function buildMap(sites) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
   try {
     map = new maplibregl.Map({
       container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
-      center: [8, 22], zoom: Math.max(0, Math.log2($('#map').clientWidth / 512)),
+      ...worldView(),
       renderWorldCopies: false, attributionControl: false
     });
     map.addControl(new maplibregl.AttributionControl({ compact: false }));
@@ -28,6 +54,12 @@ function buildMap(sites) {
       pin.append(tag);
       new maplibregl.Marker({ element: pin }).setLngLat([site.lon, site.lat]).addTo(map);
     }
+    map.on('movestart', event => {
+      if (event.originalEvent) {
+        $('#reset').hidden = false;
+        $('#area').textContent = '';
+      }
+    });
     map.on('error', event => {
       if (!event.tile && !map.getStyle()?.layers?.length) $('#offline').hidden = false;
     });
@@ -166,24 +198,69 @@ function setupSearch(sites) {
   const query = $('#query');
   const results = $('#results');
   const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  // Natural Earth 1:10m: [name, description, bbox or city center, optional aliases].
+  let places = [];
+  let message = 'Loading places…';
+  fetch('places.json').then(response => response.json()).then(rows => {
+    places = rows.map(([name, type, bounds, aliases = '']) => ({
+      name, type, bounds, key: normalize(name), aliases: normalize(aliases).split('|'),
+      context: normalize(type)
+    }));
+    message = 'No matching places or sightings.';
+  }).catch(() => {
+    message = 'Place search unavailable. Try a tracked site.';
+  }).finally(() => {
+    if (document.activeElement === query && !results.hidden) update();
+  });
+
+  function addResult(name, type, select) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const detail = document.createElement('small');
+    detail.textContent = type;
+    button.append(name, detail);
+    button.onclick = () => {
+      results.hidden = true;
+      query.blur();
+      query.value = '';
+      select();
+    };
+    results.append(button);
+  }
+
   function update() {
-    const terms = normalize(query.value.trim()).split(/[\s,]+/);
+    const text = normalize(query.value.trim());
+    const terms = text.split(/[\s,]+/).filter(Boolean);
     results.replaceChildren();
-    for (const site of sites) {
-      if (!terms.every(term => normalize(site.name).includes(term))) continue;
-      const link = document.createElement('a');
-      link.href = '#' + encodeURIComponent(site.id);
-      link.textContent = site.name;
-      results.append(link);
+    const matches = [];
+    for (const place of places) {
+      if (!text && place.type !== 'Continent') continue;
+      const exact = place.key === text || place.aliases.includes(text);
+      const prefix = place.key.startsWith(text);
+      if (!exact && !prefix && !terms.some(term => place.key.includes(term))) continue;
+      if (!exact && !terms.every(term => place.key.includes(term) || place.context.includes(term))) continue;
+      matches.push({ place, score: exact ? 0 : prefix ? 1 : 2 });
     }
-    if (!results.childElementCount) results.textContent = 'No matching sites in our records.';
+    matches.sort((a, b) => a.score - b.score);
+    const tracked = sites.filter(site => terms.every(term => normalize(site.name).includes(term)));
+    function addSites() {
+      for (const site of tracked) {
+        addResult(site.name, 'Open sighting', () => { location.hash = encodeURIComponent(site.id); });
+      }
+    }
+    const regionFirst = matches[0]?.score === 0 && !matches[0].place.type.startsWith('City ·');
+    if (!regionFirst) addSites();
+    for (const { place } of matches.slice(0, 8)) {
+      addResult(place.name, place.type, () => zoomTo(place.name, place.bounds));
+    }
+    if (regionFirst) addSites();
+    if (!results.childElementCount) results.textContent = message;
     results.hidden = false;
   }
   query.oninput = query.onfocus = query.onclick = update;
   form.onsubmit = event => {
     event.preventDefault();
-    update();
-    results.querySelector('a')?.click();
+    if (query.value.trim()) results.querySelector('button')?.click();
   };
   form.onkeydown = event => {
     if (event.key === 'Escape') {

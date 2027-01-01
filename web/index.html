@@ -21,11 +21,15 @@
           <p>Choose a site to see what the satellite picked up.</p>
         </div>
         <form role="search" id="search">
-          <input type="search" id="query" aria-label="Search tracked locations" placeholder="Search locations" autocomplete="off" aria-controls="results">
+          <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places or sightings" autocomplete="off" aria-controls="results">
           <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
         </form>
       </div>
-      <div id="map" aria-label="Map of methane sightings"></div>
+      <div class="map-frame">
+        <div id="map" aria-label="Map of methane sightings"></div>
+        <button id="reset" hidden>↶ World view</button>
+      </div>
+      <div id="area" role="status"></div>
       <p id="offline" hidden>Map unavailable. Search for a site above.</p>
     </section>
     <article hidden>
