@@ -9,18 +9,39 @@ function reportTarget(value, base) {
   return null;
 }
 
+// Match complete destinations before parsing emphasis. Excluding both brackets
+// keeps a run of unmatched opening brackets linear, including in WebKit.
 function reportInline(parent, text, base) {
-  const tokens = /\*\*(.+?)\*\*|__(.+?)__|\[([^\]]+)\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g;
+  const links = /(!?)\[([^\[\]]*)\]\(((?:[^()\s]|\([^()]*\))*)\)|https?:\/\/\S+/gi;
   let cursor = 0;
-  for (const match of text.matchAll(tokens)) {
-    parent.append(text.slice(cursor, match.index));
-    const [, bold, alternate, label, href] = match;
-    const target = label && reportTarget(href, base);
-    const node = document.createElement(label ? (target ? 'a' : 'span') : 'strong');
-    if (target) node.href = target.href;
-    reportInline(node, label || bold || alternate, base);
-    parent.append(node);
-    cursor = match.index + match[0].length;
+  for (const match of text.matchAll(links)) {
+    reportEmphasis(parent, text.slice(cursor, match.index));
+    const [raw, image, label, href] = match;
+    if (image) {
+      parent.append(reportPicture(label, href, base));
+    } else if (href === undefined) {
+      parent.append(raw);
+    } else {
+      const target = reportTarget(href, base);
+      const node = document.createElement(target ? 'a' : 'span');
+      if (target) node.href = target.href;
+      node.textContent = label;
+      parent.append(node);
+    }
+    cursor = match.index + raw.length;
+  }
+  reportEmphasis(parent, text.slice(cursor));
+}
+
+function reportEmphasis(parent, text) {
+  const bold = /(^|[\s([{“‘])(__|\*\*)(?=\S)((?:(?!\2).)+?)(?<!\s)\2(?=$|[\s)\]},;:!?“”’]|\.(?!\w))/gu;
+  let cursor = 0;
+  for (const match of text.matchAll(bold)) {
+    const [raw, space, , words] = match;
+    const node = document.createElement('strong');
+    node.textContent = words;
+    parent.append(text.slice(cursor, match.index) + space, node);
+    cursor = match.index + raw.length;
   }
   parent.append(text.slice(cursor));
 }
@@ -57,9 +78,8 @@ function reportContent(markdown, url) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
-    const image = line.match(/^!\[([^\]]*)\]\((.*)\)$/);
-    if (image) {
-      content.append(reportPicture(image[1], image[2], url));
+    if (line.startsWith('![')) {
+      reportInline(content, line, url);
       continue;
     }
     if (line.includes('|') && lines[i + 1]?.includes('|') &&
@@ -93,6 +113,7 @@ function reportContent(markdown, url) {
         content.append(list);
       }
       const li = document.createElement('li');
+      if (type === 'ol') li.value = Number(item[1].slice(0, -1));
       reportInline(li, item[2], url);
       list.append(li);
       continue;
