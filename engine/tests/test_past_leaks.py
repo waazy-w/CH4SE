@@ -2,6 +2,7 @@
 
 import csv
 import datetime as dt
+import hashlib
 import json
 import os
 import random
@@ -1126,6 +1127,64 @@ def test_the_score_refuses_a_damaged_pick(scored, changes, message):
     scored[1].write_text(json.dumps(saved))
     with pytest.raises(SystemExit, match=message):
         pl.main(command)
+
+
+def score_text(scored, text):
+    """The command to score a pick with this text, before any day was run."""
+    path, out = scored
+    path.write_text(text)
+    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    out.write_text(json.dumps({"pick": sha256, "engine": "e", "results": {}}))
+    return ["score", "--pick", str(path), "--results", str(out)]
+
+
+@pytest.mark.parametrize("old, new, name", [
+    ('"leak": true', '"leak": true, "leak": false', "leak"),
+    ('"cases": [', '"cases": [], "cases": [', "cases"),
+    ('"practice": false', '"practice": true, "practice": false', "practice"),
+])
+def test_the_score_refuses_a_pick_with_a_name_twice(scored, capsys, old, new, name):
+    command = score_text(scored, scored[0].read_text().replace(old, new, 1))
+    with pytest.raises(SystemExit, match=f'pick.json has "{name}" twice'):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("text, message", [
+    *((text, "pick.json is not a pick") for text in (
+        "[]", "null", '"cases"', "{}", '{"practice": false}',
+        *(f'{{"practice": false, "cases": {cases}}}' for cases in (
+            '""', "{}", "null", '"text"', '{"case": "0"}', "[[]]", "[null]")))),
+    ('{"practice": false, "cases": []}', "the pick has no cases"),
+])
+def test_the_score_refuses_a_pick_without_a_list_of_cases(scored, capsys, text, message):
+    command = score_text(scored, text)
+    with pytest.raises(SystemExit, match=message):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("practice", ["", "false", None, [], 0, 1, "missing"])
+def test_the_score_refuses_a_pick_with_an_unclear_practice(scored, capsys, practice):
+    pick = {**json.loads(scored[0].read_text()), "practice": practice}
+    command = score_text(scored, json.dumps({k: v for k, v in pick.items() if v != "missing"}))
+    with pytest.raises(SystemExit, match="practice in pick.json is not true or false"):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("practice", [None, 1])
+@pytest.mark.parametrize("days", [many_rows(), []])
+def test_every_pick_that_is_written_can_be_read(tmp_path, days, practice):
+    """Also one without cases: no place may be far enough away."""
+    lists = save_lists(tmp_path / "lists", **{"train" if practice else "test": days})
+    cases, sha256 = pl.pick(lists, tmp_path / "pick.json", practice=practice)
+    assert bool(cases) == bool(days)
+    picked, found = pl.read_pick(tmp_path / "pick.json")
+    assert picked == {"practice": bool(practice), "seed": pl.SEED, "cases": cases}
+    assert found == sha256
+    if not cases:
+        assert pl.run(tmp_path / "pick.json", sha256, tmp_path / "results.json") == 0
 
 
 def test_the_score_refuses_an_empty_file_name(scored, tmp_path, monkeypatch, capsys):

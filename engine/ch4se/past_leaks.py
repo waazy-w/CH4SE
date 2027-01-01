@@ -185,9 +185,19 @@ def write(path, text):
 
 
 def read_pick(path):
-    """(the pick, its SHA-256)."""
-    data = Path(path).expanduser().read_bytes()
-    return json.loads(data), hashlib.sha256(data).hexdigest()
+    """(the pick, its SHA-256). ValueError if it is not what pick writes."""
+    path = Path(path).expanduser()
+    data = path.read_bytes()
+    try:
+        picked = json.loads(data, object_pairs_hook=no_twice)
+    except TwiceError as e:
+        raise ValueError(f'{path.name} has "{e}" twice') from None
+    cases = picked.get("cases") if isinstance(picked, dict) else None
+    if not isinstance(cases, list) or not all(isinstance(c, dict) for c in cases):
+        raise ValueError(f"{path.name} is not a pick: it has no list of cases")
+    if not isinstance(picked.get("practice"), bool):
+        raise ValueError(f"practice in {path.name} is not true or false")
+    return picked, hashlib.sha256(data).hexdigest()
 
 
 # --- run ----------------------------------------------------------------------------------
@@ -473,6 +483,8 @@ def score(pick_path, results_path):
     if saved["pick"] != sha256:
         raise ValueError("the results belong to another pick")
     cases, results = picked["cases"], saved["results"]
+    if not cases:  # not in read_pick: pick writes this if no place is far enough away
+        raise ValueError("the pick has no cases")
     if not set(results) <= {c["case"] for c in cases}:
         raise ValueError("the results have cases that are not in the pick")
     if len({c["case"] for c in cases}) < len(cases):
