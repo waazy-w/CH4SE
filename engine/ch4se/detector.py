@@ -36,7 +36,7 @@ class Detection:
     score: float        # 0 to 1, for the whole square
     prob: np.ndarray    # float32 (200, 200), 0 to 1, NaN where hidden
     mask: np.ndarray    # bool (200, 200): the plume
-    hidden: np.ndarray  # bool (200, 200): cloudy or missing on either day
+    hidden: np.ndarray  # bool (200, 200): cloudy, missing or broken on either day
     alarm: bool         # the UN's rule: more than 100 plume pixels
 
 
@@ -50,6 +50,10 @@ def detect(day: Bands, reference: Bands, u, v) -> Detection:
     alarm False is "no alarm", and UnusableImageError means "can't tell".
     "No alarm" needs all pixels clear on both days, because even a small cloud
     can cover a whole plume.
+
+    "No alarm" is not proof that there is no leak. Hidden pixels are only the
+    ones that the satellite's own cloud mask flags or that are missing or
+    broken. A leak under a cloud the mask misses can still be "no alarm".
     """
     if not (math.isfinite(u) and math.isfinite(v)):
         raise ValueError(f"The wind must be two numbers, not {u}, {v}")
@@ -61,14 +65,16 @@ def detect(day: Bands, reference: Bands, u, v) -> Detection:
     if day.item_id == reference.item_id:
         raise ValueError("The reference must be another image than the day")
 
-    hidden = day.bad | reference.bad
+    day_values, day_hidden = _network_input(day)
+    reference_values, reference_hidden = _network_input(reference)
+    hidden = day_hidden | reference_hidden
     days = f"{day.day} or {reference.day}"
-    if reference.bad.mean() > MAX_HIDDEN_REFERENCE:
-        raise _cannot_tell(reference.bad, f"the reference {reference.day}")
+    if reference_hidden.mean() > MAX_HIDDEN_REFERENCE:
+        raise _cannot_tell(reference_hidden, f"the reference {reference.day}")
     if hidden.mean() > MAX_HIDDEN:
         raise _cannot_tell(hidden, days)
     prob, mask, score, alarm = load_network()(
-        _network_units(day), _network_units(reference), (u, v), ~hidden)
+        day_values, reference_values, (u, v), ~hidden)
     if not alarm and hidden.any():
         raise _cannot_tell(hidden, days)
     return Detection(
@@ -88,9 +94,14 @@ def _cannot_tell(hidden, days):
         f"on {days}: can't tell if there is a leak")
 
 
-def _network_units(b):
-    """Reflectance x 10000, and 0 where missing, as in the network's training."""
-    return np.nan_to_num(b.values * 10000, nan=0).astype("float32")
+def _network_input(b):
+    """Reflectance x 10000 as in the network's training, and the hidden pixels.
+
+    NaN and infinity become 0. One such band is enough to hide a pixel.
+    """
+    values = (b.values * 10000).astype("float32")
+    usable = np.isfinite(values)
+    return np.where(usable, values, np.float32(0)), b.bad | ~usable.all(axis=0)
 
 
 @lru_cache(maxsize=1)

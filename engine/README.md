@@ -41,8 +41,11 @@ licence. They are not part of this repository. The `marss2l` package is LGPL-3.0
 
 `detect` has three outcomes: alarm, no alarm, or can't tell (it raises
 `UnusableImageError`). It only says "no alarm" when no pixel of the 2 km square
-is cloudy or missing on either day, because a small cloud can cover a whole
-plume.
+is hidden on either day, because a small cloud can cover a whole plume.
+
+"No alarm" is not proof that there is no leak. Hidden pixels are only the ones
+that the satellite's own cloud mask flags or that are missing or broken. If the
+mask misses a cloud, a leak under it can still come back as "no alarm".
 
 The network can be wrong. A person must check every alarm.
 
