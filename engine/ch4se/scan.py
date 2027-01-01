@@ -125,9 +125,11 @@ def size_fields(place, scene, signal, plume):
     try:
         size = leak_size(signal, plume.mask, wind.speed, satellite,
                          scene.sun_zenith, scene.view_zenith)
-    except ImportError as e:  # its text can hold local paths, so it is not stored
-        print("warning: " + " ".join(str(e).split()), file=sys.stderr)
-        return fields("the packages in requirements-size.txt were not installed")
+    except ImportError:  # missing or broken; its text can hold local paths, so it is not shown
+        why = "the packages in requirements-size.txt could not be loaded"
+        print(f"warning: {why}. To install them (Python 3.12 or newer): "
+              "pip install -r requirements-size.txt", file=sys.stderr)
+        return fields(why)
     return fields(size.caution or size.why,
                   size.tonnes_per_hour, size.tonnes_low, size.tonnes_high)
 

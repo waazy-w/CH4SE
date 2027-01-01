@@ -4,7 +4,7 @@ import json
 import sys
 import unicodedata
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -668,18 +668,27 @@ def test_no_wind_in_the_archive_gives_no_size(tmp_path, sizes, capsys):
     assert capsys.readouterr().out.endswith("; no size: no wind for that hour\n")
 
 
+@pytest.mark.parametrize("broken", [False, True], ids=["missing", "broken"])
 def test_without_marss2l_the_scan_finishes_and_says_what_to_install(
-        tmp_path, sizes, capsys, monkeypatch):
+        tmp_path, sizes, capsys, monkeypatch, broken):
     for name in ("marss2l", "marss2l.mars_sentinel2"):
-        monkeypatch.setitem(sys.modules, name, None)  # importing it now fails
+        module = ModuleType(name) if broken else None  # importing None fails
+        if broken:  # installed, but without the part that is needed
+            module.__file__ = f"/home/someone/{name}.py"
+        monkeypatch.setitem(sys.modules, name, module)
+    with pytest.raises(ImportError) as error:
+        size._converter("S2A", 53.0, 4.0)
+    assert ("/home/someone/" in str(error.value)) is broken
     monkeypatch.setattr(scan, "leak_size", size.leak_size)
     run(tmp_path)
     assert stored_size(tmp_path) == (
-        None, None, None, "the packages in requirements-size.txt were not installed")
+        None, None, None, "the packages in requirements-size.txt could not be loaded")
     out = capsys.readouterr()
     assert "; no size: the packages in requirements-size.txt" in out.out
     assert out.err.startswith("warning: ") and out.err.count("\n") == 1
     assert "pip install -r requirements-size.txt" in out.err
+    assert "/home/" not in out.out + out.err
+    assert str(error.value.__cause__) not in out.err
 
 
 def test_the_text_of_an_import_error_is_not_stored(tmp_path, sizes):
