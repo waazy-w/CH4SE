@@ -46,6 +46,9 @@ class Scene:
     b12: np.ndarray     # same
     bad: np.ndarray     # bool: cloud, shadow, snow, missing
     rgb: np.ndarray     # uint8 (H, W, 3), 10 m, contrast stretched true colour
+    # Degrees from straight overhead, None if the catalogue does not say.
+    sun_zenith: float | None = None   # of the sun
+    view_zenith: float | None = None  # of the satellite
 
 
 def find_days(lat, lon, start, end) -> list[dict]:
@@ -111,6 +114,9 @@ def load_scene(lat, lon, day, tile=None, size_km=10) -> Scene:
         b12=b12,
         bad=np.isin(scl, BAD_SCL) | np.isnan(b11) | np.isnan(b12),
         rgb=rgb,
+        sun_zenith=_zenith(
+            item["properties"].get("view:sun_elevation"), above_horizon=True),
+        view_zenith=_zenith(item["properties"].get("view:incidence_angle")),
     )
 
 
@@ -125,6 +131,14 @@ def _why_no_image(day, found):
         return "that day is in the future"
     return ("one may still exist, because the catalogue has gaps, mostly before"
             " April 2019 and in 2022")
+
+
+def _zenith(value, above_horizon=False):
+    """An angle of the catalogue as a zenith angle from 0 to under 90, or None."""
+    if type(value) not in (int, float):
+        return None
+    angle = 90 - value if above_horizon else value
+    return float(angle) if 0 <= angle < 90 else None
 
 
 def _day(item):
