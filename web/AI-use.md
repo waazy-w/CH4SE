@@ -5,7 +5,7 @@
 - Codex updated the typography, wordmark and white page layout.
 - Codex built the map, site navigation and draggable image comparison.
 - Codex built date playback, the sighting interval and the display of measured ranges and confidence.
-- Codex drafted the Algeria report using the shared check and its linked study and added a printable report view. Human review is pending.
+- Codex built the printable evidence report view. The Algeria draft is local and awaits human review before publication.
 - Codex added search for tracked sites and a short fade between the map and site pages.
 - Codex indexed Natural Earth 1:10m countries, states and provinces, and populated places for map search. Continent bounds and selected mainland views are approximate.
 - Codex styled the map with OpenFreeMap’s Natural Earth relief, adaptive borders and reduced-motion support.
