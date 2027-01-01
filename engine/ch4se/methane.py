@@ -1,9 +1,10 @@
 """Methane signal from a leak-day and a clean-day Sentinel-2 scene, and the plume at a source.
 
 A weak leak can be missed. So can a real one that is hidden by ground that
-changed between the two days, or one that starts more than about 100 m from the
-listed position. A person must look at the pictures before anyone says a leak is
-fixed.
+changed between the two days or by a small cloud or data gap, or one that starts
+more than about 100 m from the listed position. Changed ground can also look
+like a leak. The limits were set for 20 m pixels. A person must look at the
+pictures before anyone says there is a leak or that one is fixed.
 """
 
 from dataclasses import dataclass
@@ -12,7 +13,8 @@ import numpy as np
 from scipy import ndimage as ndi
 
 # These limits were set by hand, most of them on images of a single site. They
-# are not an accuracy claim.
+# are not an accuracy claim. The pixel counts below and the 3x3 filter were set
+# for 20 m pixels and do not scale with pixel_m.
 MIN_REFLECTANCE = 0.02         # darker than this in either band: bad pixel
 MAX_MASKED_NEAR_SOURCE = 0.30  # above this share unseen near or at the source: "unclear"
 MAX_MASKED_MAP = 0.50          # above this share masked in the whole map: "unclear"
@@ -102,7 +104,9 @@ def find_plume(signal, pixel_m=20, source=None) -> Plume:
     """The largest patch of low signal that reaches the source.
 
     source is (row, col), by default the centre of the map. pixel_m is the
-    width of a pixel in metres.
+    width of a pixel in metres. The 3x3 filter and judge's pixel counts do not
+    scale with it. They were set for 20 m, and at 60 m a real leak has read
+    "no_leak_seen".
     """
     if not (np.isfinite(pixel_m) and pixel_m > 0):
         raise ValueError(f"pixel_m must be a positive number of metres: {pixel_m}")
@@ -163,8 +167,12 @@ def judge(plume) -> str:
 
     "no_leak_seen" means we looked and saw no leak. It does not prove there is
     none: a weak leak, one hidden by changed ground, or one starting more than
-    about 100 m from the listed position can be missed. A person must look at
-    the pictures before anyone says a leak is fixed.
+    about 100 m from the listed position can be missed. So can a strong one
+    under a small cloud or data gap: up to 30% of the ground near the source may
+    be missing, even if that is exactly where the plume is. The pixel limits fit
+    20 m pixels only. Ground that changed between the two days can also read
+    "leaking". A person must look at the pictures before anyone says there is a
+    leak or that one is fixed.
     """
     if (plume.masked_near_source > MAX_MASKED_NEAR_SOURCE
             or plume.masked_at_source > MAX_MASKED_NEAR_SOURCE

@@ -87,6 +87,15 @@ def test_mismatched_shapes_raise():
         methane_signal(scene(1), scene(2, size=100))
 
 
+@pytest.mark.parametrize("names", [("b11", "b12", "bad"), ("bad",)])
+def test_shapes_that_would_broadcast_raise(names):
+    day = scene(1)
+    for name in names:
+        setattr(day, name, getattr(day, name)[:1])
+    with pytest.raises(ValueError, match="differ in shape"):
+        methane_signal(day, scene(2))
+
+
 @pytest.mark.parametrize("rows, cols, bearing", [
     (slice(95, 105), slice(100, 130), 90),    # east
     (slice(70, 100), slice(95, 105), 0),      # north
@@ -386,6 +395,16 @@ def test_strength_is_measured_from_the_map_median():
     assert shifted.strength == pytest.approx(p.strength)
 
 
+def test_strength_uses_the_unfiltered_signal():
+    signal = noise_map()
+    signal[95:106, 100:130] -= 0.1
+    plain = find_plume(signal, source=SOURCE)
+    signal[100, 115] -= 1  # one very low pixel, which the median filter removes
+    p = find_plume(signal, source=SOURCE)
+    assert (p.mask == plain.mask).all()
+    assert p.strength - plain.strength == pytest.approx(-1 / p.pixels / p.noise, rel=0.05)
+
+
 @pytest.mark.parametrize("signal", [
     np.empty((0, 0)),
     np.full((50, 50), np.nan),
@@ -413,6 +432,14 @@ def test_impossible_pixel_size_raises(pixel_m):
 def test_source_outside_map_raises():
     with pytest.raises(ValueError):
         find_plume(noise_map(), source=(500, 500))
+
+
+def test_source_may_be_on_the_last_pixel_but_not_past_it():
+    signal = noise_map()[:, :151]
+    find_plume(signal, source=(199, 150))
+    for source in [(200, 150), (199, 151)]:
+        with pytest.raises(ValueError, match="outside the map"):
+            find_plume(signal, source=source)
 
 
 @pytest.mark.parametrize("pixels, strength, near, at, whole, hidden, verdict", [
