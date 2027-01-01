@@ -8,7 +8,7 @@ CH4SE (say "methane chase") looks for huge methane leaks in free satellite image
 | --- | --- |
 | ![Satellite photo of orange desert with a few tracks and a road](data/images/hassi-messaoud-2019/2019-11-20-photo.png) | ![Dark picture of the same place with a bright streak running north from the centre](data/images/hassi-messaoud-2019/2019-11-20-methane.png) |
 
-Hassi Messaoud oil field, Algeria, 20 November 2019. Both pictures show the same 10 km of desert. The photo looks normal. In the methane picture, a bright streak starts at the centre and drifts north. That is the leak. Other bright spots are ground that changed or noise, and black means no data.
+Hassi Messaoud oil field, Algeria, 20 November 2019. Both pictures show the same 10 km of desert. The photo looks normal. In the methane picture, a bright streak starts at the centre and drifts north. That is the leak. Other bright spots are ground that changed or noise. Black means no sign of methane.
 
 Scientists [published this leak in 2021](https://amt.copernicus.org/articles/14/2771/2021/). Our code saw it again. We did not discover it.
 
@@ -19,8 +19,8 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 ## Why it matters
 
 - Methane has caused [around 30% of the rise in global temperatures](https://www.iea.org/reports/global-methane-tracker-2025) since the Industrial Revolution.
-- Over 20 years it traps [about 80 times more heat than CO2](https://www.globalmethanepledge.org/).
-- A [small number of large sources](https://arxiv.org/abs/2511.21777) cause an outsized share of it. Finding those few is worth a lot.
+- Over 20 years it is [about 80 times more potent than CO2](https://www.globalmethanepledge.org/).
+- A [small number of large sources](https://arxiv.org/abs/2511.21777) cause an outsized share of methane emissions. Finding those few is worth a lot.
 
 ## How it works
 
@@ -30,7 +30,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
 5. **Ask a neural network.** A network trained by the UN looks at the same two days and raises an alarm or not. For now this is a separate step, so the website shows no AI result yet.
 
-The website then shows the photo, the methane picture and the result for each day.
+The website then shows the photo, the methane picture and the result. Days we have not checked show only a photo.
 
 **Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). We built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
