@@ -1,0 +1,21 @@
+[
+  {
+    "id": "hassi-messaoud-2019",
+    "name": "Hassi Messaoud, Algeria",
+    "lat": 31.6585,
+    "lon": 5.9053,
+    "source_url": "https://amt.copernicus.org/articles/14/2771/2021/",
+    "checks": [{
+      "date": "2019-11-20",
+      "status": "leaking",
+      "confidence": null,
+      "tonnes_per_hour": null,
+      "tonnes_low": null,
+      "tonnes_high": null,
+      "photo": "photo.svg",
+      "methane": "methane.svg",
+      "checked_by_person": false
+    }],
+    "report": "reports/hassi-messaoud-2019.md"
+  }
+]
