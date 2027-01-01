@@ -34,21 +34,21 @@ $('#reset').onclick = () => {
 
 // Keep OpenFreeMap's vector features, fonts, sprites and attribution.
 // The style also provides Natural Earth shaded relief for regional views.
-function midnightTerrain(_, style) {
+function charcoalTerrain(_, style) {
   for (const layer of style.layers) {
     const paint = layer.paint ||= {};
-    if (layer.type === 'background') paint['background-color'] = '#152e48';
-    if (layer.id === 'water') paint['fill-color'] = '#071629';
-    if (layer.id.startsWith('landcover_')) paint['fill-color'] = '#283e50';
+    if (layer.type === 'background') paint['background-color'] = '#19191a';
+    if (layer.id === 'water') paint['fill-color'] = '#080809';
+    if (layer.id.startsWith('landcover_')) paint['fill-color'] = '#232325';
     if (layer.id.startsWith('boundary_')) {
-      paint['line-color'] = layer.id === 'boundary_state' ? '#647f93' : '#839cb4';
+      paint['line-color'] = layer.id === 'boundary_state' ? '#58585c' : '#69696d';
       paint['line-opacity'] = layer.id === 'boundary_state'
         ? ['interpolate', ['linear'], ['zoom'], 2, 0, 6, 0.6] : 0.78;
       paint['line-blur'] = 0.15;
     }
     if (layer.type === 'symbol' && layer.layout?.['text-field']) {
-      paint['text-color'] = layer.id.startsWith('place_country') ? '#e2ebf2' : '#afc6d7';
-      paint['text-halo-color'] = '#0a1a2c';
+      paint['text-color'] = layer.id.startsWith('place_country') ? '#cacacc' : '#a2a2a6';
+      paint['text-halo-color'] = '#101010';
       paint['text-halo-width'] = 1.3;
     }
   }
@@ -60,7 +60,7 @@ function midnightTerrain(_, style) {
         'raster-saturation': -1,
         'raster-contrast': 0.6,
         'raster-brightness-max': 0.64,
-        'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.26, 6, 0.32, 9, 0]
+        'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.13, 6, 0.2, 9, 0]
       }
     });
   }
@@ -76,7 +76,7 @@ function buildMap(sites) {
       ...worldView(),
       renderWorldCopies: false, attributionControl: false
     });
-    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: midnightTerrain });
+    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: charcoalTerrain });
     map.addControl(new maplibregl.AttributionControl({ compact: false }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     for (const site of sites) {

@@ -12,7 +12,7 @@ header { padding: 22px 0; border-bottom: 1px solid #ddd }
 main { padding: clamp(30px, 5vh, 64px) 0 }
 h1 { margin: 0; font-size: clamp(36px, 4vw, 64px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1 }
 p { color: #555; margin: 12px 0 24px }
-#map { height: clamp(410px, 66vh, 830px); background: #071629; border-radius: 12px }
+#map { height: clamp(410px, 66vh, 830px); background: #080809; border-radius: 12px }
 .heading { margin-bottom: 24px }
 .heading p { margin-bottom: 0 }
 #search { position: absolute; top: 20px; left: 20px; width: min(350px, 100% - 90px); z-index: 3 }
@@ -120,12 +120,12 @@ dd { margin: 0; font-weight: 600 }
 .pin::after {
   content: ''; position: absolute; inset: 12px; border-radius: 50%;
   border: 2px solid #ff9465; pointer-events: none;
-  animation: pulse 2.8s ease-out infinite;
+  animation: pulse 3.4s ease-out infinite;
 }
 @keyframes pulse {
   from { transform: scale(.9); opacity: .9 }
   80%, to { transform: scale(2.6); opacity: 0 }
 }
 @media (prefers-reduced-motion: reduce) { .pin::after { animation: none; border: 0 } }
-#map .maplibregl-ctrl-attrib { background: #071629de; color: #d4e0ed }
+#map .maplibregl-ctrl-attrib { background: #080809de; color: #dedede }
 #map .maplibregl-ctrl-attrib a { color: inherit }
