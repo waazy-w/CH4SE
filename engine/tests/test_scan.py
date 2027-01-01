@@ -1,6 +1,8 @@
 """Offline tests of the scan command with fake scenes."""
 
 import json
+import os
+import subprocess
 import sys
 import traceback
 import unicodedata
@@ -944,6 +946,16 @@ def test_an_alarm_turns_no_leak_seen_into_unclear(tmp_path, scenes, sizes, ai, c
     assert out.startswith("2019-11-20 unclear: ") and PLUME_TEXT in out
 
 
+@pytest.mark.parametrize("score, alarm, status", [
+    (0.98, False, "no_leak_seen"), (0.02, True, "unclear")])
+def test_the_alarm_decides_and_not_the_score(tmp_path, scenes, ai, capsys, score, alarm, status):
+    quiet_day(scenes)
+    ai.found = SimpleNamespace(score=score, alarm=alarm)
+    run(tmp_path)
+    assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == (status, score)
+    assert f"AI score {score} of 1, {'alarm' if alarm else 'no alarm'}" in capsys.readouterr().out
+
+
 def test_an_alarm_never_makes_a_leak(tmp_path, scenes, ai):
     scenes["2019-11-20"] = fake_scene("2019-11-20", cloudy=True)
     ai.found = PLUME
@@ -1044,3 +1056,115 @@ def test_a_persons_check_needs_the_same_confidence(tmp_path, sizes, ai, before, 
     run(tmp_path)
     assert stored(tmp_path)["confidence"] == after
     assert stored(tmp_path)["checked_by_person"] is kept
+
+
+# Stand-ins for the AI packages. As in the real ones, satalign is only imported
+# when the network runs. Each of them gives a warning, and the download logs one.
+WARN = "import warnings; warnings.simplefilter('always'); warnings.warn('from a package')\n"
+AI_PACKAGES = {
+    "georeader/__init__.py": "",
+    "georeader/geotensor.py": WARN + "class GeoTensor:\n"
+                              "    def __init__(self, values, **options): self.values = values\n",
+    "huggingface_hub.py": WARN + "import logging\n"
+                          "def hf_hub_download(*names, **options):\n"
+                          "    logging.getLogger('hub').warning('Retrying https://...')\n"
+                          "    return 'file'\n",
+    "marss2l/__init__.py": "",
+    "marss2l/mars_sentinel2/__init__.py": "",
+    "marss2l/mars_sentinel2/plume_detection_model.py": WARN + """
+MODELS = {"MARS-S2L": dict.fromkeys((
+    "weights", "bands", "multipass", "wind", "cloud_mask", "cat_mbmp", "norm_wind",
+    "norm_data", "threshold_prediction", "threshold_pixels"))}
+class MARSS2LModel:
+    def __init__(self, **settings): warnings.warn("from the model")
+    def predict(self, day, reference, wind, validmask):
+        import satalign
+        satalign.align()
+        return validmask, 0.9, False, validmask
+""",
+    "satalign.py": WARN + "def align(): warnings.warn('from the run')\n",
+}
+# A whole scan in its own process, so that its exit and everything it prints are real.
+# Only the images and the wind are made up.
+WHOLE_SCAN = """
+import logging, sys, warnings
+from pathlib import Path
+import numpy as np
+import test_scan
+from ch4se import scan
+from ch4se.bands import Bands
+
+def load_bands(lat, lon, day, tile):
+    return Bands(lat=lat, lon=lon, day=day, time=day, item_id=day, tile=tile,
+                 values=np.full((6, 200, 200), 0.3, "float32"), bad=np.zeros((200, 200), bool))
+
+scan.load_scene = lambda lat, lon, day, tile=None: test_scan.fake_scene(day)
+scan.load_bands = load_bands
+scan.wind_at = lambda *when: test_scan.Wind(u=3.0, v=4.0, speed=5.0, bearing=36.9)
+def settings():
+    return list(warnings.filters), warnings.showwarning, logging.root.manager.disable
+
+before = settings()
+test_scan.run(Path(sys.argv[1]))
+assert settings() == before
+"""
+
+
+def whole_scan(tmp_path, **changes):
+    """Run a scan with the stand-in packages, some of them replaced."""
+    fakes = tmp_path / "packages"
+    for name, text in {**AI_PACKAGES, **changes}.items():
+        (fakes / name).parent.mkdir(parents=True, exist_ok=True)
+        (fakes / name).write_text(text, encoding="utf-8")
+    tests = Path(__file__).resolve().parent
+    path = os.pathsep.join(map(str, (fakes, tests.parent, tests)))
+    return subprocess.run(
+        [sys.executable, "-B", "-c", WHOLE_SCAN, str(tmp_path / "data")],
+        capture_output=True, text=True, env={**os.environ, "PYTHONPATH": path})
+
+
+def test_warnings_of_the_ai_packages_are_not_shown(tmp_path):
+    done = whole_scan(tmp_path)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert stored(tmp_path / "data")["confidence"] == 0.9
+    assert stored(tmp_path / "data")["status"] == "no_leak_seen"
+
+
+MODEL = "marss2l/mars_sentinel2/plume_detection_model.py"
+BROKEN = "the network or its packages failed "
+CRASH = "class PanicException(BaseException): pass\nraise PanicException(__file__)"
+DAMAGED = {
+    "OSError": ("satalign.py", "raise OSError(__file__)", BROKEN + "(OSError)"),
+    "RuntimeError": ("satalign.py", "raise RuntimeError(__file__)", BROKEN + "(RuntimeError)"),
+    "ValueError": ("satalign.py", "raise ValueError(__file__)", BROKEN + "(ValueError)"),
+    "syntax": ("satalign.py", "def", BROKEN + "(SyntaxError)"),
+    "empty": ("satalign.py", "", BROKEN + "(AttributeError)"),
+    "import": ("satalign.py", "import no_such_package", PACKAGES),
+    "exit": ("satalign.py", "raise SystemExit(__file__)", BROKEN + "(SystemExit)"),
+    "Rust crash": ("satalign.py", CRASH, BROKEN + "(PanicException)"),
+    "Rust crash, first import": (MODEL, CRASH, PACKAGES),
+    "no settings": (MODEL, "MODELS, MARSS2LModel = {}, None", BROKEN + "(KeyError)"),
+    "no model": (MODEL, AI_PACKAGES[MODEL] + "MARSS2LModel = None", BROKEN + "(TypeError)"),
+    "no download": ("huggingface_hub.py", AI_PACKAGES["huggingface_hub.py"].replace(
+        "return 'file'", "raise OSError(__file__)"), "the network's weights could not be loaded"),
+    "odd answer": (MODEL, AI_PACKAGES[MODEL].replace("return validmask,", "return None,"),
+                   BROKEN + "(AttributeError)"),
+}
+
+
+@pytest.mark.parametrize("file, text, why", DAMAGED.values(), ids=DAMAGED)
+def test_damaged_ai_packages_never_cost_the_scan_its_result(tmp_path, file, text, why):
+    done = whole_scan(tmp_path, **{file: text})
+    assert done.returncode == 0, done.stderr
+    check = stored(tmp_path / "data")
+    assert (check["status"], check["confidence"]) == ("no_leak_seen", None)
+    assert done.stderr.startswith(f"warning: the AI could not judge: {why}")
+    assert done.stderr.count("\n") == 1 and len(done.stderr) < 200
+    assert str(tmp_path) not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("file", ["satalign.py", MODEL])
+def test_ctrl_c_in_the_ai_packages_stops_the_scan(tmp_path, file):
+    done = whole_scan(tmp_path, **{file: "raise KeyboardInterrupt"})
+    assert done.returncode != 0 and "KeyboardInterrupt" in done.stderr
+    assert not (tmp_path / "data").exists()

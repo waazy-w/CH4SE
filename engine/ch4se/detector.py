@@ -10,7 +10,10 @@ the atmosphere (L1C images), while we give it light corrected to the ground
 first site, was in its training data, so a hit there proves little.
 """
 
+import contextlib
+import logging
 import math
+import warnings
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -108,12 +111,60 @@ def _network_input(b):
     return np.where(usable, values, np.float32(0)), b.bad | ~usable.all(axis=0)
 
 
+@contextlib.contextmanager
+def _inside_the_packages():
+    """Keep the AI packages' warnings and log lines quiet, and mark what they raise.
+
+    An error that comes out of here gets `from_network = True`, so a caller can
+    tell damaged packages from a mistake in our own code. Only Ctrl-C is not
+    marked. The packages can raise more than Exception: a crash in their Rust
+    code is a BaseException.
+    """
+    logs_off = logging.root.manager.disable
+    with warnings.catch_warnings(record=True):  # even if a package resets the filters
+        warnings.simplefilter("ignore")
+        logging.disable()
+        try:
+            yield
+        except KeyboardInterrupt:
+            raise
+        except BaseException as e:
+            e.from_network = True
+            raise
+        finally:
+            logging.disable(logs_off)
+
+
 @lru_cache(maxsize=1)
 def load_network():
     """The network as a function of plain arrays. Loaded once, then reused.
 
     The first call ever downloads the weights (163 MB, no account needed).
     """
+    from rasterio.transform import from_origin
+
+    with _inside_the_packages():
+        GeoTensor, model = _load_packages()
+    # Both images share one pixel grid, so any map position will do.
+    on_map = {"transform": from_origin(0, 0, 10, 10), "crs": "EPSG:32631",
+              "fill_value_default": 0}
+
+    def run(day, reference, wind, clear):
+        # validmask is 1 where clear and 0 where cloudy or missing. The network
+        # gets the opposite as its cloud channel and answers 0 there.
+        wind, clear = np.array(wind, "float32"), clear.astype("uint8")
+        with _inside_the_packages():
+            mask, score, alarm, prob = model.predict(
+                GeoTensor(day, **on_map), GeoTensor(reference, **on_map), wind,
+                validmask=GeoTensor(clear, **on_map))
+            return (np.asarray(prob.values), np.asarray(mask.values) > 0,
+                    float(score), bool(alarm))
+
+    return run
+
+
+def _load_packages():
+    """The packages' map array and their model with the pinned weights."""
     needs = "The AI detector needs more packages: pip install -r requirements-ai.txt"
     try:
         from georeader.geotensor import GeoTensor
@@ -121,9 +172,10 @@ def load_network():
         from marss2l.mars_sentinel2.plume_detection_model import MODELS, MARSS2LModel
     except ImportError as e:
         raise ImportError(needs) from e
-    except Exception:  # a damaged install can raise anything, with local paths in its text
+    except KeyboardInterrupt:
+        raise
+    except BaseException:  # a damaged install can raise anything, with local paths in its text
         raise ImportError(needs) from None
-    from rasterio.transform import from_origin
 
     # The package's own loader always takes the newest weights, so fetch the
     # pinned ones here and hand them over with the package's own settings.
@@ -140,19 +192,4 @@ def load_network():
         raise
     except Exception as e:  # the download and the file reader have many kinds of errors
         raise WeightsError("the network's weights could not be loaded") from e
-
-    def on_map(a):
-        # Both images share one pixel grid, so any map position will do.
-        return GeoTensor(a, transform=from_origin(0, 0, 10, 10),
-                         crs="EPSG:32631", fill_value_default=0)
-
-    def run(day, reference, wind, clear):
-        # validmask is 1 where clear and 0 where cloudy or missing. The network
-        # gets the opposite as its cloud channel and answers 0 there.
-        mask, score, alarm, prob = model.predict(
-            on_map(day), on_map(reference), np.array(wind, "float32"),
-            validmask=on_map(clear.astype("uint8")))
-        return (np.asarray(prob.values), np.asarray(mask.values) > 0,
-                float(score), bool(alarm))
-
-    return run
+    return GeoTensor, model

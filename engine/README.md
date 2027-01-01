@@ -164,7 +164,9 @@ Every scan also asks the AI detector, which needs its own packages:
   alarm never makes a result `leaking`, and no alarm never lowers `leaking`.
 - `confidence` is `null` when the detector could not judge, for example without
   its packages, without wind data or with cloud in the way. The scan still
-  finishes and prints a warning that says why.
+  finishes and prints a warning that says why. There is one exception: if the
+  wind lookup itself fails and the result is `leaking`, the scan stops with an
+  error and saves nothing, because the leak size needs the wind too.
 
 A person must check every alarm (see "AI detector").
 

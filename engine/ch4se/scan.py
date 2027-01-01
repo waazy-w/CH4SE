@@ -139,6 +139,10 @@ def ask_ai(place, days, tile, wind):
         return cannot_judge(str(e))
     except UnusableImageError as e:
         return cannot_judge(str(e))
+    except BaseException as e:  # damaged packages can raise anything, also while the network runs
+        if not getattr(e, "from_network", False):  # Ctrl-C, or a mistake in our own code
+            raise
+        return cannot_judge(f"the network or its packages failed ({type(e).__name__})")
     if not 0 <= found.score <= 1:  # also true for NaN, which JSON does not have
         return cannot_judge("its score is not a number from 0 to 1")
     score = round(float(found.score), 4)
