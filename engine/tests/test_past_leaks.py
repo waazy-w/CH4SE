@@ -714,8 +714,10 @@ def test_damaged_answers_are_an_error_and_are_kept(ready, text):
     world, path, sha256, out = ready
     text = text.replace("P", f'"{sha256}"').replace("E", f'"{pl.engine_version()}"')
     out.write_text(text)
-    with pytest.raises(SystemExit, match="results.json is damaged or is not a file of answers"):
-        pl.main(["run", "--sha256", sha256, "--out", str(out), "--pick", str(path)])
+    for command in (["run", "--sha256", sha256, "--out", str(out)],
+                    ["score", "--results", str(out)]):
+        with pytest.raises(SystemExit, match="results.json is damaged or is not a file of answers"):
+            pl.main([*command, "--pick", str(path)])
     assert out.read_text() == text and not world.calls
 
 
@@ -734,8 +736,10 @@ def test_two_answers_to_one_case_are_an_error(ready, text, name):
     world, path, sha256, out = ready
     text = text.replace("P", f'"{sha256}"').replace("E", f'"{pl.engine_version()}"')
     out.write_text(text)
-    with pytest.raises(SystemExit, match=f'results.json has "{name}" twice'):
-        pl.main(["run", "--sha256", sha256, "--out", str(out), "--pick", str(path)])
+    for command in (["run", "--sha256", sha256, "--out", str(out)],
+                    ["score", "--results", str(out)]):
+        with pytest.raises(SystemExit, match=f'results.json has "{name}" twice'):
+            pl.main([*command, "--pick", str(path)])
     assert out.read_text() == text and not world.calls
 
 
@@ -817,11 +821,15 @@ def test_lasting_trouble_is_an_error_and_not_an_answer(ready, trouble):
     world.fail[DAYS[1]] = trouble
     assert pl.run(path, sha256, out) == 1
     assert set(results(out)["001"]) == {"error"}
+    total = pl.score(path, out)
+    days = total["methods"]["maths"]["no_leak_days"]
+    assert (days["days"], days["judged"] + days["cant_tell"], days["error"]) == (2, 1, 1)
+    assert total["finished"] is False and "NOT FINISHED: 1 days" in pl.table(total)
 
     world.fail.clear()
     world.calls.clear()
     assert pl.run(path, sha256, out) == 0
-    assert searched(world) == [DAYS[1]]
+    assert searched(world) == [DAYS[1]] and pl.score(path, out)["finished"] is True
 
 
 def test_trouble_with_an_answer_is_an_error_too(ready):
@@ -839,6 +847,229 @@ def test_a_missing_picture_is_not_an_error(ready):
     assert last["maths"] == last["network"] == pl.NO_PICTURE
     assert not any(c[0] == "sleep" for c in world.calls)
     assert pl.run(path, sha256, out) == 0  # a saved "no picture" is an answer too
+
+
+# --- score --------------------------------------------------------------------------------
+
+Y, N, C, P = pl.LEAK, pl.NO_LEAK, pl.CANT_TELL, pl.NO_PICTURE
+# (is a leak, t/h, maths, network); one error and one day that was never run.
+DONE = [
+    (True, 0.5, Y, Y), (True, 1.999, N, Y), (True, 2.0, Y, C), (True, 4.9, N, N),
+    (True, 5.0, N, C), (True, 90.0, C, Y), (True, 3.0, P, P), (True, 3.0, None, None),
+    (False, 0.0, Y, N), (False, 0.0, N, N), (False, 0.0, C, N), (False, 0.0, C, C),
+    (False, 0.0, Y, Y), (False, 0.0, "missing", None),
+]
+
+
+@pytest.fixture
+def scored(tmp_path):
+    cases, answers = [], {}
+    for n, (leak, tonnes, maths, network) in enumerate(DONE):
+        cases.append({"case": str(n), "place": "secret-place", "lat": 12.345678, "lon": 1.0,
+                      "day": "2024-06-10", "leak": leak, "tonnes_per_hour": tonnes})
+        if maths is None:
+            answers[str(n)] = {"error": "down"}
+        elif maths != "missing":
+            answers[str(n)] = {"maths": maths, "network": network, "why": ""}
+    path = tmp_path / "pick.json"
+    path.write_text(json.dumps({"practice": False, "seed": 1, "cases": cases}))
+    out = tmp_path / "results.json"
+    out.write_text(json.dumps({"pick": pl.read_pick(path)[1], "engine": "e", "results": answers}))
+    return path, out
+
+
+@pytest.mark.parametrize("method, leaks, no_leaks", [
+    # alarms, judged, can't tell, no picture, error, not run: counted by hand from DONE
+    ("maths", (2, 5, 1, 1, 1, 0), (2, 3, 2, 0, 0, 1)),
+    ("network", (3, 4, 2, 1, 1, 0), (1, 4, 1, 0, 0, 1)),
+    ("both", (1, 4, 2, 1, 1, 0), (1, 4, 1, 0, 0, 1)),
+    ("either", (4, 5, 1, 1, 1, 0), (2, 3, 2, 0, 0, 1)),
+])
+def test_the_score_of_a_small_example(scored, method, leaks, no_leaks):
+    total = pl.score(*scored)["methods"][method]
+    names = ("alarms", "judged", "cant_tell", "no_picture", "error", "not_run")
+    for group, expected, days in (("leak_days", leaks, 8), ("no_leak_days", no_leaks, 6)):
+        assert tuple(total[group][n] for n in names) == expected
+        assert total[group]["days"] == days == sum(expected[1:])
+        assert total[group]["percent_of_judged"] == pytest.approx(100 * expected[0] / expected[1])
+        assert total[group]["with_picture"] == expected[1] + expected[2]
+        assert total[group]["percent"] == pytest.approx(100 * expected[0] / sum(expected[1:3]))
+
+
+def test_days_that_cannot_be_judged_lower_the_main_figure():
+    total = pl.count([Y] * 6 + [N] + [C] * 26 + [P] * 3 + [pl.ERROR] * 2 + [pl.NOT_RUN])
+    assert [total[n] for n in ("alarms", "with_picture", "judged", "days")] == [6, 33, 7, 39]
+    assert total["percent"] == pytest.approx(18.18, abs=0.01)
+    assert (total["percent_low"], total["percent_high"]) == pytest.approx((8.61, 34.39), abs=0.01)
+    assert total["percent_of_judged"] == pytest.approx(85.71, abs=0.01)
+    assert (total["percent_of_judged_low"], total["percent_of_judged_high"]) == pytest.approx(
+        (48.69, 97.43), abs=0.01)
+    assert (total["no_picture"], total["error"], total["not_run"]) == (3, 2, 1)
+
+
+def test_leaks_by_size(scored):
+    sizes = pl.score(*scored)["methods"]["network"]["leak_days_by_size"]
+    assert {k: (v["alarms"], v["judged"], v["days"]) for k, v in sizes.items()} == {
+        "under 2 t/h": (2, 2, 2), "2 to 5 t/h": (0, 1, 4), "5 t/h or more": (1, 1, 2)}
+
+
+@pytest.mark.parametrize("hits, n, low, high", [
+    (3, 5, 23.07, 88.24), (1, 4, 4.56, 69.94), (0, 10, 0, 27.75), (10, 10, 72.25, 100)])
+def test_wilson(hits, n, low, high):
+    assert pl.wilson(hits, n) == pytest.approx((low, high), abs=0.01)
+
+
+def test_the_table_and_the_json_show_every_day_but_no_place(scored, tmp_path, capsys):
+    path, out = scored
+    pl.main(["score", "--pick", str(path), "--results", str(out),
+             "--json", str(tmp_path / "total.json")])
+    text, saved = capsys.readouterr().out, (tmp_path / "total.json").read_text()
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    middle = next(n for n, line in enumerate(lines) if line.startswith("SECOND FIGURE"))
+    main, second = lines[:middle], lines[middle:]
+    leaks, false = (next(n for n, line in enumerate(main) if line.startswith(title))
+                    for title in ("LEAKS FOUND", "FALSE ALARMS"))
+    assert main[leaks + 1:leaks + 5] == [
+        "our maths 2/6 = 33% 10% to 70% 1 1 1 0 8", "UN network 3/6 = 50% 19% to 81% 2 1 1 0 8",
+        "both say leak 1/6 = 17% 3% to 56% 2 1 1 0 8",
+        "either says leak 4/6 = 67% 30% to 90% 1 1 1 0 8"]
+    assert main[false + 1:false + 5] == [
+        "our maths 2/5 = 40% 12% to 77% 2 0 0 1 6", "UN network 1/5 = 20% 4% to 62% 1 0 0 1 6",
+        "both say leak 1/5 = 20% 4% to 62% 1 0 0 1 6",
+        "either says leak 2/5 = 40% 12% to 77% 2 0 0 1 6"]
+    assert second[3:5] == ["our maths 2/5 = 40% 12% to 77% 2/3 = 67% 21% to 94%",
+                           "UN network 3/4 = 75% 30% to 95% 1/4 = 25% 5% to 70%"]
+    assert second[1] == pl.WHY_JUDGED and pl.WHY_JUDGED in json.loads(saved)["second_figure"]
+    assert "NOT FINISHED: 2 days" in text and "DRY RUN" not in text
+    assert json.loads(saved) == pl.score(path, out)
+    for secret in ("secret", "12.34", "2024", "Nowhere"):
+        assert secret not in saved and secret not in text
+
+
+def test_the_score_never_replaces_the_answers_or_the_pick(scored, tmp_path, capsys):
+    path, out = scored
+    before = path.read_bytes(), out.read_bytes()
+    (tmp_path / "symlink.json").symlink_to(out)
+    os.link(out, tmp_path / "hardlink.json")
+    for bad in (out, tmp_path / "symlink.json", tmp_path / "hardlink.json", *other_case(out),
+                path, *other_case(path)):
+        with pytest.raises(SystemExit, match="is the pick or the answers"):
+            pl.main(["score", "--pick", str(path), "--results", str(out), "--json", str(bad)])
+        assert (path.read_bytes(), out.read_bytes()) == before
+    assert capsys.readouterr().out == ""
+
+
+def save_score(scored, out):
+    path, answers = scored
+    pl.main(["score", "--pick", str(path), "--results", str(answers), "--json", str(out)])
+
+
+def changed(total, **changes):
+    """A score in which one value of our maths on leak days is something else."""
+    methods = total["methods"]
+    maths = {**methods["maths"], "leak_days": {**methods["maths"]["leak_days"], **changes}}
+    return {**total, "methods": {**methods, "maths": maths}}
+
+
+def foreign_files(total):
+    """{name: content} of files that are not a score of this tool."""
+    text = json.dumps(total)
+    others = [{}, [], None, 1, "x", [total], {"score": total}, {**total, "notes": "mine"},
+              {**total, "methods": {}}, {**total, "methods": None}, {**total, "finished": 1},
+              {name: value for name, value in total.items() if name != "engine_sha256"},
+              changed(total, alarms="2"), changed(total, alarms=True), changed(total, notes=1)]
+    return {"test.csv": b"isplume,satellite\nTrue,S2A\n", "notes.txt": b"mine", "empty": b"",
+            "picture.png": b"\x89PNG\r\n\x1a\n\xff\x00", "deep.json": b"[" * 100_000,
+            "score.json": b'{"methods": {}}', "cut.json": text[:-1].encode(),
+            "utf-16.json": text.encode("utf-16"),
+            "twice.json": (text[:-1] + ', "finished": true}').encode(),
+            "pick.json": b'{"practice": false, "seed": 1, "cases": []}',
+            "answers.json": b'{"pick": "x", "engine": "e", "results": {}}',
+            **{f"{n}.json": json.dumps(other).encode() for n, other in enumerate(others)}}
+
+
+def test_the_score_replaces_no_file_but_an_earlier_score(scored, tmp_path, capsys):
+    folder = tmp_path / "mine"
+    (folder / "a folder").mkdir(parents=True)
+    files = foreign_files(pl.score(*scored))
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    (folder / "link").symlink_to(folder / "test.csv")
+    os.mkfifo(folder / "pipe")  # reading it would never end
+    names = sorted(file.name for file in folder.iterdir())
+    for name in names:
+        with pytest.raises(SystemExit, match="exists and is not an earlier score") as error:
+            save_score(scored, folder / name)
+        assert "\n" not in str(error.value)
+    assert sorted(file.name for file in folder.iterdir()) == names
+    assert {name: (folder / name).read_bytes() for name in files} == files
+    assert (folder / "link").is_symlink() and capsys.readouterr().out == ""
+
+
+def test_the_score_never_replaces_a_file_it_cannot_read(scored, tmp_path, monkeypatch):
+    out = tmp_path / "total.json"
+    save_score(scored, out)
+    before, read = out.read_bytes(), Path.read_text
+
+    def refuse(path, **options):  # chmod would not stop the administrator of a computer
+        if path.name == out.name:
+            raise PermissionError("no")
+        return read(path, **options)
+    monkeypatch.setattr(Path, "read_text", refuse)
+    with pytest.raises(SystemExit, match="total.json exists and is not an earlier score"):
+        save_score(scored, out)
+    assert out.read_bytes() == before
+
+
+def test_an_earlier_score_is_replaced(scored, tmp_path):
+    """Under any name, through a link, and if it is of another pick with no day judged."""
+    path, answers = scored
+    total, out = pl.score(path, answers), tmp_path / "any name.txt"
+    (tmp_path / "link").symlink_to(out)
+    earlier = {**total, "practice": True, "finished": True, "pick_sha256": "other"}
+    for old in (earlier, changed(earlier, alarms=0, percent=None, percent_low=None)):
+        out.write_text(json.dumps(old))
+        save_score(scored, tmp_path / "link")
+        assert json.loads(out.read_text()) == total and (tmp_path / "link").is_symlink()
+
+    saved = json.loads(answers.read_text())
+    answers.write_text(json.dumps({**saved, "results": {}}))  # every percentage is null
+    save_score(scored, out)
+    assert json.loads(out.read_text())["methods"]["maths"]["leak_days"]["percent"] is None
+    answers.write_text(json.dumps(saved))
+    save_score(scored, out)
+    assert json.loads(out.read_text()) == total
+
+
+def test_the_score_is_never_saved_in_a_git_folder(scored, git_folder):
+    path, out = scored
+    for bad in paths_into(git_folder):
+        with pytest.raises(SystemExit, match="outside the repository"):
+            pl.main(["score", "--pick", str(path), "--results", str(out), "--json", str(bad)])
+    assert len(list(git_folder.rglob("*.json"))) == 0
+
+
+def test_practice_is_never_shown_as_a_result(scored):
+    total = {**pl.score(*scored), "practice": True}
+    assert pl.table(total).startswith("DRY RUN on training places")
+
+
+def test_the_score_refuses_results_that_do_not_fit(scored):
+    path, out = scored
+    saved = json.loads(out.read_text())
+    for change, word in (({"pick": "x"}, "another pick"),
+                         ({"results": {"99": {"error": "x"}}}, "not in the pick"),
+                         ({"results": {"1": {"maths": "maybe", "network": Y}}}, "is damaged")):
+        out.write_text(json.dumps({**saved, **change}))
+        with pytest.raises(ValueError, match=word):
+            pl.score(path, out)
+
+
+def test_nothing_judged_is_said_in_words():
+    total = pl.count([C, P])
+    assert total["percent_of_judged"] is None and total["judged"] == 0
+    assert total["percent"] == 0 and total["with_picture"] == 1
+    assert pl.count([P])["percent"] is None
 
 
 def test_the_commands(ready, tmp_path, capsys):

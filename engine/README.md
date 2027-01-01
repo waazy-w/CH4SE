@@ -228,6 +228,7 @@ inside any git folder. Inside this folder, with the AI packages installed:
 
     python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
     python -m ch4se.past_leaks run --pick FOLDER/pick.json --sha256 HASH --out FOLDER/answers.json
+    python -m ch4se.past_leaks score --pick FOLDER/pick.json --results FOLDER/answers.json --json FOLDER/score.json
 
 1. `pick` takes the places in `test.csv` that are not in the two lists the
    network was made with, and not within 5 km of a place in them. Of each place
@@ -242,6 +243,18 @@ inside any git folder. Inside this folder, with the AI packages installed:
    after the days that were never asked. `--limit 10` stops after ten days. Only
    one run at a time can use a file of answers; the empty `.lock` file beside it
    is for that. This step needs a Mac or Linux.
+3. `score` compares the answers with the UN's labels. "Both" is an alarm if both
+   say leak, "either" if at least one does. Every percentage has its 95% Wilson
+   interval. `--json` makes a new file or replaces an earlier score, and nothing
+   else.
+
+The main figure is the alarms out of all days with a picture. "Can't tell" counts
+as a day without an alarm. Errors, days not run and days without a picture stand
+beside it. The second figure is the alarms out of the judged days only, those
+with an alarm or a "no leak". It leaves out the "can't tell" days, so the leaks
+found look better and the false alarms look worse. For example, 6 leaks found, 1
+missed and 26 "can't tell" is 18% in the main figure and 86% in the second. We
+chose the main figure before we ran the real test. The `--json` file has both.
 
 Both answers need an earlier day to compare with. The tool chooses it from the
 pictures alone: 1 to 90 days earlier, same satellite tile and orbit, and the
@@ -251,11 +264,27 @@ Without a usable earlier picture, the day counts as "no picture".
 
 To try the tool without touching the real test, add `--practice 6` to `pick`. It
 then takes 6 places from `train.csv`, more than 20 km from every place of the
-real test. The network learned from those places, so the result says nothing
-about how good it is.
+real test. The network learned from those places, so the result is not a score.
 
 Limits:
 
+- A leak counts as found (a "hit") if there is any alarm in the area. We do not
+  compare the alarm with the outline that the UN drew.
+- `ch4se.scan` today uses only our own maths, and a person chooses the clean day.
+  So "UN network", "both" and "either" show what the network could add, not what
+  a scan gives now.
+- Three pairs of places are only 1.6 to 2 km apart, so the places are not fully
+  independent.
+- The UN marked 64 of the 65 picked days as clear, so the test says little about
+  cloudy days.
 - The day to compare with may have a leak too. That can hide a leak.
+- For 17 of the 33 leak days and 24 of the 32 no-leak days, the UN had seen a
+  plume at the same place in the 90 days before. So on those days, the day we
+  compare with is more likely to have a leak too.
+- "No leak" means that the UN saw none. Small leaks may be missed there, so some
+  "false alarms" may be real.
 - The network learned from L1C images and we give it L2A images.
 - Our free picture catalogue lacks some days. They count as "no picture".
+- The places are ones where the UN found a leak at least once. The result says
+  little about other kinds of places.
+- The test is small, so look at the interval and not only at the percentage.
