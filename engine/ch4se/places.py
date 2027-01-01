@@ -106,7 +106,8 @@ def _week_rows(text):
     """Rows of one weekly CSV file. A file with damage that can hide rows is an error."""
     rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     try:
-        missing = {"date", "time_UTC", "lat", "lon", "source_rate_t/h"} - set(rows.fieldnames or ())
+        header = rows.fieldnames or ()
+        missing = {"date", "time_UTC", "lat", "lon", "source_rate_t/h"} - set(header)
         if missing:
             raise ValueError(f"not a weekly plume file, no column {', '.join(sorted(missing))}")
         rows = list(rows)
@@ -114,8 +115,15 @@ def _week_rows(text):
         raise ValueError(f"damaged plume file, {e}") from e
     if '"' in text:  # the real files have none, and a stray one swallows the rows after it
         raise ValueError("damaged plume file, it has a quote mark")
+    if "\0" in text:
+        raise ValueError("damaged plume file, it has empty (NUL) bytes")
     if not text.endswith("\n"):
         raise ValueError("plume file is cut off, its last line has no end")
+    # A lost line break gives a row with too many values, or a header that goes on with a number.
+    if any(None in row for row in rows):  # one comma too many does this too
+        raise ValueError("damaged plume file, it has a row with more values than columns")
+    if any(name[:1].isdigit() for name in header):
+        raise ValueError("damaged plume file, it has two rows in one line")
     return rows
 
 
@@ -140,8 +148,6 @@ def read_plumes(texts):
     for text in texts:
         for row in _week_rows(text):
             try:
-                if None in row:  # more values than columns, like two rows in one line
-                    raise ValueError
                 if not re.fullmatch(r"\d{8}", row["date"], re.ASCII):
                     raise ValueError
                 day = dt.datetime.strptime(row["date"], "%Y%m%d").date().isoformat()
@@ -242,6 +248,12 @@ def sites_near(spot, sites):
     return [(site, distance) for _, _, distance, site in sorted(order)]
 
 
+def _covered(site, places):
+    """Whether a site is in the 2 km square of one of the places."""
+    at = _vectors(site.lat, site.lon)
+    return any(_same_square(p.site.lat, p.site.lon, at) for p in places)
+
+
 def choose_places(spots, sites_of, per_spot=PER_SPOT, limit=MAX_PLACES):
     """Places to check, best first. Returns (places, number that did not fit the limit).
 
@@ -256,8 +268,7 @@ def choose_places(spots, sites_of, per_spot=PER_SPOT, limit=MAX_PLACES):
         for spot in ranked:
             while waiting[spot]:
                 site, distance = waiting[spot].pop(0)
-                at = _vectors(site.lat, site.lon)
-                if not any(_same_square(p.site.lat, p.site.lon, at) for p in places):
+                if not _covered(site, places):
                     places.append(Place(site, spot, distance))
                     break
     return places[:limit], len(places[limit:])
@@ -280,7 +291,7 @@ def make_site(ogim_id, kind, name, country, status, lat, lon):
         return None
     try:
         ogim_id, (lat, lon) = int(ogim_id), _position(lat, lon)
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):  # an endless number is an OverflowError
         return None
     missing = (None, "", "N/A")
     # A spreadsheet would run a name that starts with one of these signs as a formula.
@@ -429,17 +440,26 @@ def main(argv=None):
         others = {s: other_source(s) for s in spots}
         sites = read_sites(args.sites)
         sites_of = {s: sites for s in spots if not others[s]}
-        places, cut = choose_places(sites_of, sites_of)
+        places, cut = choose_places(sites_of, sites_of, limit=MAX_PLACES)
         _show("spots skipped, known to be something else",
               [f"{s.lat:.3f}, {s.lon:.3f}: {s.days} days, {what}" for s, what in others.items() if what])
-        _show(f"spots skipped, no oil or gas site within {SEARCH_KM} km",
-              [f"{s.lat:.3f}, {s.lon:.3f}: {s.days} days" for s in sites_of if not sites_near(s, sites)])
+        listed = {p.spot for p in places}
+        near = {s: sites_near(s, sites) for s in sites_of if s not in listed}
+        no_room = [s for s in near if not all(_covered(site, places) for site, _ in near[s])]
+        for why, skipped in (
+            (f"no oil or gas site within {SEARCH_KM} km", [s for s in near if not near[s]]),
+            ("places of other spots cover all their sites",
+             [s for s in near if near[s] and s not in no_room]),
+            (f"their places did not fit the limit of {MAX_PLACES}", no_room),
+        ):
+            _show(f"spots skipped, {why}",
+                  [f"{s.lat:.3f}, {s.lon:.3f}: {s.days} days" for s in skipped])
         if not places:
             raise ValueError("no places found, nothing saved")
         _write(args.out, places_csv(places).encode("utf-8"))
     except (RuntimeError, ValueError, OSError) as e:
         sys.exit("error: " + " ".join(str(e).split()))
-    print(f"{len(places)} places at {len({p.spot for p in places})} spots saved, "
+    print(f"{len(places)} places at {len(listed)} spots saved, "
           f"{cut} more did not fit the limit of {MAX_PLACES}")
 
 
