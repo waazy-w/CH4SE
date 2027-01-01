@@ -39,4 +39,15 @@ licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
 give credit, no commercial use, and share changed versions under the same
 licence. They are not part of this repository. The `marss2l` package is LGPL-3.0.
 
+`detect` has three outcomes: alarm, no alarm, or can't tell (it raises
+`UnusableImageError`). It only says "no alarm" when no pixel of the 2 km square
+is cloudy or missing on either day, because a small cloud can cover a whole
+plume.
+
 The network can be wrong. A person must check every alarm.
+
+- It learned from images of light at the top of the atmosphere (L1C). We give it
+  images corrected to the ground (L2A), so its published accuracy may not hold
+  for us.
+- Hassi Messaoud, our first site, was in its training data, so a hit there
+  proves little.

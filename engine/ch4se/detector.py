@@ -3,6 +3,11 @@
 The network is MARS-S2L by the UN's International Methane Emissions
 Observatory (IMEO). The packages in requirements-ai.txt are only needed, and
 only imported, when a check is run.
+
+Two limits to know about. The network learned from light measured at the top of
+the atmosphere (L1C images), while we give it light corrected to the ground
+(L2A), so its published accuracy may not hold here. And Hassi Messaoud, our
+first site, was in its training data, so a hit there proves little.
 """
 
 import math
@@ -18,12 +23,10 @@ REVISION = "c26b1d7e31a0c5241fa37c9140802622c215eb32"
 SIZE = 200          # pixels of 10 m: the 2 km squares the network learned from
 MAX_HIDDEN = 0.5    # share of the square; the UN's limit for a usable image
 MAX_HIDDEN_REFERENCE = 0.35  # the UN's limit for a reference image
-MAX_HIDDEN_FOR_NO = 0.1      # our own: a bigger cloud can cover a whole plume
-MIDDLE = slice(75, 125)      # the 500 m around the place, where a leak starts
 
 
 class UnusableImageError(Exception):
-    """Cloud or missing data hides too much to say "leak" or "no leak"."""
+    """Can't tell: a leak could be under the cloud or missing pixels."""
 
 
 @dataclass
@@ -41,9 +44,12 @@ def detect(day: Bands, reference: Bands, u, v) -> Detection:
     """Compare a day with a day known to be clean, same place and same tile.
 
     u and v are the wind in m/s at the time of the image, blowing towards the
-    east and the north. A person must check every alarm. Raises
-    UnusableImageError when clouds hide too much. Less is enough for that when
-    no plume is seen, because the plume may be under the cloud.
+    east and the north. A person must check every alarm.
+
+    There are three outcomes: a Detection with alarm True is an alarm, one with
+    alarm False is "no alarm", and UnusableImageError means "can't tell".
+    "No alarm" needs all pixels clear on both days, because even a small cloud
+    can cover a whole plume.
     """
     if not (math.isfinite(u) and math.isfinite(v)):
         raise ValueError(f"The wind must be two numbers, not {u}, {v}")
@@ -56,14 +62,15 @@ def detect(day: Bands, reference: Bands, u, v) -> Detection:
         raise ValueError("The reference must be another image than the day")
 
     hidden = day.bad | reference.bad
-    area = f"of the area on {day.day} or {reference.day}"
-    _limit(reference.bad, MAX_HIDDEN_REFERENCE, f"of the reference {reference.day}")
-    _limit(hidden, MAX_HIDDEN, area)
+    days = f"{day.day} or {reference.day}"
+    if reference.bad.mean() > MAX_HIDDEN_REFERENCE:
+        raise _cannot_tell(reference.bad, f"the reference {reference.day}")
+    if hidden.mean() > MAX_HIDDEN:
+        raise _cannot_tell(hidden, days)
     prob, mask, score, alarm = load_network()(
         _network_units(day), _network_units(reference), (u, v), ~hidden)
-    if not alarm:
-        _limit(hidden, MAX_HIDDEN_FOR_NO, area)
-        _limit(hidden[MIDDLE, MIDDLE], MAX_HIDDEN_FOR_NO, "of the middle " + area)
+    if not alarm and hidden.any():
+        raise _cannot_tell(hidden, days)
     return Detection(
         day=day.day,
         reference_day=reference.day,
@@ -75,11 +82,10 @@ def detect(day: Bands, reference: Bands, u, v) -> Detection:
     )
 
 
-def _limit(hidden, limit, where):
-    if hidden.mean() > limit:
-        raise UnusableImageError(
-            f"Cloud or missing data hides {hidden.mean():.0%} {where}: "
-            "this is neither a leak nor a no")
+def _cannot_tell(hidden, days):
+    return UnusableImageError(
+        f"Cloud or missing data hides {hidden.sum()} of {hidden.size} pixels "
+        f"on {days}: can't tell if there is a leak")
 
 
 def _network_units(b):
