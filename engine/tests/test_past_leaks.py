@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from ch4se import bands, images
 from ch4se import past_leaks as pl
 from ch4se.detector import UnusableImageError
 from ch4se.images import NoImageError, Scene
@@ -272,7 +273,6 @@ class World:
 
     def __init__(self, monkeypatch):
         self.items, self.hidden, self.fail, self.calls = [], {}, {}, []
-        self.loads = {}  # {("scene" or "bands", day): the id to load instead}
         self.alarm, self.wind = True, SimpleNamespace(u=1.5, v=-2.5)
         monkeypatch.setattr(pl.images, "_search", self.search)
         monkeypatch.setattr(pl.images, "_read", self.read)
@@ -300,21 +300,24 @@ class World:
             0 if hidden == "outside" else 9)
         return classes
 
-    def scene(self, lat, lon, day, tile):
+    def first(self, day, tile, item_ids):
+        """The id of the image to load: the first one that fits."""
+        return next(i["id"] for i in self.items if i["properties"]["datetime"][:10] == day
+                    and i["properties"]["grid:code"] == f"MGRS-{tile}"
+                    and (item_ids is None or i["id"] in item_ids))
+
+    def scene(self, lat, lon, day, tile, item_ids=None):
         self.calls.append(("scene", lat, lon, day, tile))
-        found = next(i for i in self.items if i["properties"]["datetime"][:10] == day
-                     and i["properties"]["grid:code"] == f"MGRS-{tile}")
+        found = self.first(day, tile, item_ids)
         rng = np.random.default_rng(int(day.replace("-", "")))
         b12 = (0.3 + rng.normal(0, 0.001, (50, 50))).astype("float32")
-        return Scene(day, f"{day}T10:00:00Z", self.loads.get(("scene", day), found["id"]), tile, 8,
+        return Scene(day, f"{day}T10:00:00Z", found, tile, 8,
                      np.full((50, 50), 0.4, "float32"), b12, np.zeros((50, 50), bool), None)
 
-    def bands(self, lat, lon, day, tile):
+    def bands(self, lat, lon, day, tile, item_ids=None):
         self.calls.append(("bands", lat, lon, day, tile))
-        name = next(i["id"] for i in self.items if i["properties"]["datetime"][:10] == day
-                    and i["properties"]["grid:code"] == f"MGRS-{tile}")
         return SimpleNamespace(day=day, time=f"{day}T10:00:00Z",
-                               item_id=self.loads.get(("bands", day), name))
+                               item_id=self.first(day, tile, item_ids))
 
     def wind_at(self, lat, lon, time):
         self.calls.append(("wind", lat, lon, time))
@@ -418,15 +421,75 @@ def test_days_without_a_reference_or_a_picture(world):
             pl.fetch(TARGET)
 
 
-@pytest.mark.parametrize("day, why", [("2024-06-30", "this day is from another orbit"),
-                                      ("2024-06-25", "compare with is from another orbit")])
-@pytest.mark.parametrize("kind", ["scene", "bands"])
-def test_a_picture_from_another_orbit_is_not_used(world, kind, day, why):
-    world.items = [item("2024-06-30"), before(5), item(day, orbit=9)]
-    pl.fetch(TARGET)
-    world.loads[kind, day] = f"31SGR-{day}-R9"
-    with pytest.raises(NoImageError, match=why):
-        pl.fetch(TARGET)
+def used(pictures):
+    """The ids that (our maths, the network) got, for the day and for its reference."""
+    return ((pictures.day.item_id, pictures.day_bands.item_id),
+            (pictures.reference.item_id, pictures.reference_bands.item_id))
+
+
+@pytest.mark.parametrize("day", ["2024-06-30", "2024-06-25"])
+def test_a_picture_from_another_orbit_is_not_used(world, day):
+    world.items = [item(day, orbit=9), item("2024-06-30"), before(5)]  # the other one first
+    assert used(pl.fetch(TARGET)) == (("31SGR-2024-06-30-R8",) * 2, ("31SGR-2024-06-25-R8",) * 2)
+
+
+@pytest.fixture
+def archive(world, monkeypatch):
+    """The real loaders on made-up pixels. Returns a function that adds an image."""
+    grounds, values = {}, {}
+
+    def read(href, lat, lon, size):
+        name, band = href.split("/")
+        if band != "scl":
+            return np.full((size, size) if band.startswith("swir") else (2 * size, 2 * size),
+                           values[name], "uint16")
+        start = 250 - size // 2
+        return grounds[name][start:start + size, start:start + size]
+
+    def add(day, name, baseline="05.09", value=3000, patches=()):
+        new = item(day, name=name)
+        new["properties"]["s2:processing_baseline"] = baseline
+        new["assets"] = {b: {"href": f"{name}/{b}", "raster:bands": [{"scale": 1e-4, "offset": 0}]}
+                         for b in ("scl", *bands.NAMES)}
+        grounds[name], values[name] = np.full((500, 500), 4, "uint8"), value
+        for rows, columns, kind in patches:
+            grounds[name][rows, columns] = kind
+        world.items.append(new)
+
+    monkeypatch.setattr(images, "_read", read)
+    monkeypatch.setattr(pl, "load_scene", images.load_scene)
+    monkeypatch.setattr(pl, "load_bands", bands.load_bands)
+    return add
+
+
+@pytest.mark.parametrize("unusable", [False, True])
+@pytest.mark.parametrize("day", ["2024-06-30", "2024-06-20"])
+def test_both_checks_get_the_same_version_of_a_picture(archive, day, unusable):
+    """The versions differ only in what they cover outside the 2 km square, and in cloud."""
+    for other in {"2024-06-30", "2024-06-20"} - {day}:
+        archive(other, other)
+    archive(day, "old", "05.09", 3000, [(slice(200, 240), slice(200, 300), 9)])  # 40% cloud
+    archive(day, "new", "05.10", 4000, [(slice(10), slice(None), 0)])            # no first rows
+    if unusable:  # the newest version, but it lacks the place itself
+        archive(day, "newest", "05.11", 5000, [(250, 250, 0)])
+    archive("2024-06-10", "earlier", patches=[(200, slice(200, 300), 9)])        # 1% cloud
+    pictures = pl.fetch(TARGET)
+    both = {"2024-06-30": ("2024-06-30",) * 2, "2024-06-20": ("2024-06-20",) * 2,
+            day: ("new", "new")}
+    assert used(pictures) == (both["2024-06-30"], both["2024-06-20"])
+    scene, six = ((pictures.day, pictures.day_bands) if day == TARGET.day
+                  else (pictures.reference, pictures.reference_bands))
+    assert np.nanmax(scene.b12) == six.values.max() == pytest.approx(0.4)  # the pixels of "new"
+    assert scene.bad.sum() == 5000 and not six.bad.any()
+
+
+@pytest.mark.parametrize("day", ["2024-06-30", "2024-06-20"])
+def test_both_checks_get_the_older_version_if_it_shows_more_of_the_place(archive, day):
+    for other in {"2024-06-30", "2024-06-20"} - {day}:
+        archive(other, other)
+    archive(day, "old", "05.09", patches=[(slice(10), slice(None), 0)])
+    archive(day, "new", "05.10", patches=[(200, 200, 0)])  # one pixel of the 2 km square
+    assert ("old", "old") in used(pl.fetch(TARGET))
 
 
 def test_the_wind_is_that_of_the_day_itself(world):
@@ -634,7 +697,16 @@ def test_answers_are_never_saved_in_a_git_folder(ready, git_folder):
 DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
            *(f'{{"pick": P, "engine": E, "results": {r}}}' for r in (
                "null", "[]", '{"000": null}', '{"000": []}', '{"000": {"maths": "leak"}}',
-               '{"000": {"maths": [], "network": "leak"}}'))]
+               '{"000": {"maths": [], "network": "leak"}}',
+               '{"000": {"error": "download failed", "maths": "leak"}}',
+               '{"000": {"error": "download failed", "network": "leak"}}',
+               '{"000": {"error": "down", "maths": "leak", "network": "leak"}}',
+               '{"000": {"error": null, "maths": "leak", "network": "leak"}}',
+               '{"000": {"error": null}}', '{"000": {"error": ["down"]}}',
+               '{"000": {"maths": "not a verdict", "network": "invalid"}}',
+               '{"000": {"maths": "leak", "network": "invalid"}}',
+               '{"000": {"maths": "Leak", "network": "leak"}}',
+               '{"000": {"maths": "error", "network": "error"}}'))]
 
 
 @pytest.mark.parametrize("text", DAMAGED)
@@ -766,6 +838,7 @@ def test_a_missing_picture_is_not_an_error(ready):
     last = results(out)["003"]
     assert last["maths"] == last["network"] == pl.NO_PICTURE
     assert not any(c[0] == "sleep" for c in world.calls)
+    assert pl.run(path, sha256, out) == 0  # a saved "no picture" is an answer too
 
 
 def test_the_commands(ready, tmp_path, capsys):

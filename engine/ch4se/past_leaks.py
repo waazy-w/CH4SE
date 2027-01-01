@@ -13,7 +13,8 @@ computer. No day is dropped for looking hard or cloudy.
 How the day to compare with is chosen, from the pictures alone: of the days 1 to 90 days
 before, with the same tile and the same orbit, and whose picture reaches the place, the one
 with the fewest hidden pixels (images.BAD_SCL) in the 2 km square around the place. If days
-tie, the latest.
+tie, the latest. If a day has more than one picture (two satellites, or two versions), the one
+that covers the most of that square counts, then the newest version. Both checks get that one.
 """
 
 import argparse
@@ -196,7 +197,7 @@ def _orbit(item):
 
 
 def choose_reference(target, items):
-    """The day to compare with, or None. The rule is at the top of this file."""
+    """The image to compare with, or None. The rule is at the top of this file."""
     by_day = {}
     for item in items:
         if images._day(item) < target.day:
@@ -209,12 +210,21 @@ def choose_reference(target, items):
                                    NEAR_PIXELS)
             if classes[NEAR_PIXELS // 2, NEAR_PIXELS // 2] != 0:
                 maps.append((np.count_nonzero(classes == 0), images._preference(item),
-                             np.count_nonzero(np.isin(classes, images.BAD_SCL))))
-        if maps and min(maps)[2] < fewest:  # min: the image that load_scene would take
-            best, fewest = day, min(maps)[2]
+                             np.count_nonzero(np.isin(classes, images.BAD_SCL)), item))
+        if maps:
+            *_, hidden, item = min(maps, key=lambda m: m[:2])  # the one load_bands would take
+            if hidden < fewest:
+                best, fewest = item, hidden
         if fewest == 0:  # no earlier day can beat this one
             break
     return best
+
+
+def load_pair(target, day, item_ids):
+    """(10 km for our maths, 2 km for the network) of one and the same image of a day."""
+    where = target.lat, target.lon, day, target.tile
+    bands = load_bands(*where, item_ids=item_ids)
+    return load_scene(*where, item_ids={bands.item_id}), bands
 
 
 def fetch(target):
@@ -226,17 +236,11 @@ def fetch(target):
     wanted = {i["id"] for i in items if images._day(i) == target.day}
     if not wanted:
         raise NoImageError("the catalogue lacks the picture of this day")
-    day = load_scene(*spot, target.day, tile=target.tile)
-    day_bands = load_bands(*spot, target.day, tile=target.tile)
-    if not {day.item_id, day_bands.item_id} <= wanted:
-        raise NoImageError("the catalogue's picture of this day is from another orbit")
-    reference_day = choose_reference(target, items)
-    if reference_day is None:
+    day, day_bands = load_pair(target, target.day, wanted)
+    best = choose_reference(target, items)
+    if best is None:
         raise NoImageError("the catalogue has no earlier picture to compare with")
-    reference = load_scene(*spot, reference_day, tile=target.tile)
-    reference_bands = load_bands(*spot, reference_day, tile=target.tile)
-    if not {reference.item_id, reference_bands.item_id} <= {i["id"] for i in items}:
-        raise NoImageError("the picture to compare with is from another orbit")
+    reference, reference_bands = load_pair(target, images._day(best), {best["id"]})
     try:
         wind = wind_at(*spot, day_bands.time)
     except NoWindError:
@@ -313,14 +317,20 @@ def no_twice(pairs):
     return found
 
 
+def good_row(row):
+    """Whether a saved row is an error to try again, or two answers. Never half of each."""
+    if "error" in row:
+        return isinstance(row["error"], str) and not {"maths", "network"} & row.keys()
+    return all(row[check] in (LEAK, NO_LEAK, CANT_TELL, NO_PICTURE)
+               for check in ("maths", "network"))
+
+
 def read_results(path):
     """The saved answers. ValueError if the file is damaged; it is never changed here."""
     try:
         saved = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_twice)
         good = (isinstance(saved["pick"], str) and isinstance(saved["engine"], str)
-                and all(isinstance(r, dict) and ("error" in r or isinstance(r["maths"], str)
-                                                 and isinstance(r["network"], str))
-                        for r in saved["results"].values()))
+                and all(isinstance(r, dict) and good_row(r) for r in saved["results"].values()))
     except TwiceError as e:
         raise ValueError(f'{path.name} has "{e}" twice: nothing was changed') from None
     except (ValueError, KeyError, TypeError, AttributeError):

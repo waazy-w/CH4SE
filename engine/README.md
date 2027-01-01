@@ -224,7 +224,8 @@ inside any git folder. Inside this folder, with the AI packages installed:
 Both answers need an earlier day to compare with. The tool chooses it from the
 pictures alone: 1 to 90 days earlier, same satellite tile and orbit, and the
 fewest hidden pixels in the 2 km square around the place. If days tie, it takes
-the latest. Without a usable earlier picture, the day counts as "no picture".
+the latest. If a day has more than one picture, both checks get the same one.
+Without a usable earlier picture, the day counts as "no picture".
 
 To try the tool without touching the real test, add `--practice 6` to `pick`. It
 then takes 6 places from `train.csv`, more than 20 km from every place of the
