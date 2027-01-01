@@ -8,7 +8,7 @@ CH4SE (say "methane chase") looks for huge methane leaks in free satellite image
 | --- | --- |
 | ![Satellite photo of orange desert with a few tracks and a road](data/images/hassi-messaoud-2019/2019-11-20-photo.png) | ![Dark picture of the same place with a bright streak running north from the centre](data/images/hassi-messaoud-2019/2019-11-20-methane.png) |
 
-Hassi Messaoud oil field, Algeria, 20 November 2019. Both pictures show the same area, 10 km by 10 km. The photo looks normal. In the methane picture, a bright streak starts at the centre and drifts north. That is the leak. Other bright spots are most likely ground that changed or noise. Black here means no sign of methane.
+Hassi Messaoud oil field, Algeria, 20 November 2019. Both pictures show the same area, 10 km by 10 km. The photo looks normal. In the methane picture, a bright streak starts at the centre and runs north. It matches the leak that scientists published. The other bright spots may not be methane: changes on the ground or noise can look bright too. Dark areas can mean little signal or missing data.
 
 Scientists [published this leak in 2021](https://amt.copernicus.org/articles/14/2771/2021/). Our code saw it again. We did not discover it.
 
@@ -36,15 +36,32 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 **Where it stands.** The website has one leak so far, the one above. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
+## How well it works
+
+We ran one small test on 65 days in 2024, at 33 places. The days come from the [published test list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) of the UN network. A fixed random seed drew them from that list before the run: one day with a leak at each place, and one day without if the list had one. That gave 33 days with a leak and 32 without. None of the places is in the network's training or validation list, or within 5 km of a place that is. For this test a program picked the clean day to compare with, not a person.
+
+| | UN network, run by our code | Our own comparison and shape check |
+| --- | --- | --- |
+| Leaks found | 18 of 33 (55%) | 4 of 33 (12%) |
+| Leaks of 5 tonnes per hour or more | 13 of 17 | 4 of 17 |
+| Smaller leaks | 5 of 16 | 0 of 16 |
+| False alarms on days with no leak | 2 of 32 | 1 of 32 |
+| Days with no clear answer | 11 of 65 | 48 of 65 |
+
+- **The better result is not ours.** We did not make the network. We only ran it on our images.
+- **Our own check did badly.** It could not tell on most days, and it found no leak that the network missed.
+- **The test is small.** The 95% interval for the network's 55% runs from 38% to 70%.
+- **"No leak" means the UN's list shows none that day.** A small leak could be missing from the list.
+
 ## What it can't do
 
-- **It only sees very large leaks.** The method we use finds leaks of [about 3 tonnes per hour or more](https://amt.copernicus.org/articles/14/2771/2021/), and only over even ground. Bright, dry desert works best.
+- **It misses many leaks, most of all smaller ones.** In our test, our own check found none under 5 tonnes per hour, and the network found 5 of 16. At two oil and gas sites, [researchers detected leaks](https://amt.copernicus.org/articles/14/2771/2021/) as small as roughly 3 tonnes per hour (2.6 at one, 3.5 at the other; Varon et al. 2021, section 3.5). Patchy ground, like farmland or towns, makes a plume harder to see. We haven't measured CH4SE's own detection limit yet.
 - **It can't see through clouds.** Even a small cloud can hide a leak.
 - **A result is not proof.** Ground that changed between the two days can look like methane. A person has to check the pictures.
 - **"No leak seen" does not mean there is no leak.**
 - **The size is always a range,** and the real number can still be outside it. The leak above has no size.
-- **We have not measured our own accuracy yet.** We set the limits by hand, mostly on this one place.
-- **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test.
+- **Our own check is tuned on very little.** We set its limits by hand, mostly on the Algerian place above.
+- **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test and says nothing about accuracy.
 
 ## Run it
 
