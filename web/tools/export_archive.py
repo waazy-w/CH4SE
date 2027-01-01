@@ -33,6 +33,7 @@ def main():
     records = {row['date']: row for row in rows}
     # Multiple overlapping tiles on one day still represent one calendar date.
     items = find_days(lat, lon, args.start.isoformat(), args.end.isoformat())
+    clouds = {item['item_id']: item.get('cloud') for item in items}
     days = sorted({item['day'] for item in items})
     print(f'{len(items)} satellite records on {len(days)} days', flush=True)
 
@@ -44,10 +45,13 @@ def main():
                 scene = load_scene(lat, lon, day)
             except (RuntimeError, NoImageError) as exc:
                 print(day, exc, flush=True)
-                return {'date': day, 'photo': None}
+                return None
             Image.fromarray(scene.rgb).save(target, quality=92, optimize=True)
             row = dict(date=day, time=scene.time, item=scene.item_id, tile=scene.tile,
                        photo=target.name, wind=None)
+        cloud = clouds.get(row.get('item'))
+        if cloud is not None:
+            row['mostly_cloudy'] = cloud > 50
         if row.get('wind') is None:
             try:
                 wind = wind_at(lat, lon, row['time'])
@@ -57,9 +61,12 @@ def main():
         return row
 
     with ThreadPoolExecutor(max_workers=2) as workers:
-        for row in workers.map(prepare, days):
-            records[row['date']] = row
-            print(row, flush=True)
+        for day, row in zip(days, workers.map(prepare, days)):
+            if row is None:
+                records.pop(day, None)
+            else:
+                records[day] = row
+                print(row, flush=True)
             temp = index.with_suffix('.tmp')
             temp.write_text(json.dumps([records[d] for d in sorted(records)], indent=2, allow_nan=False) + '\n')
             temp.replace(index)

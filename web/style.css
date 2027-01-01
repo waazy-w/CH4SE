@@ -260,7 +260,7 @@ html:has(#directory[open]) { overflow: hidden }
 #home .legend { flex-wrap: wrap }
 @media (max-width: 500px) {
   #date-label:has(+ select:enabled) { display: none }
-  #day:enabled { padding-inline: 4px; font-size: 14px }
+  #day:enabled { padding-inline: 4px; font-size: 16px }
 }
 @media (prefers-reduced-motion: no-preference) { article:not([hidden]) { animation: sighting-in 260ms ease-out } }
 @keyframes sighting-in { from { opacity: .55 } }
@@ -268,10 +268,18 @@ html:has(#directory[open]) { overflow: hidden }
 #timeline [data-state=archive]::before { box-sizing: border-box; border: 1.5px solid currentColor; background: transparent }
 #archive-summary, #credit { font-size: 14px; margin: 6px 0; color: #595959 }
 #archive-summary::before { content: '○'; margin-right: 6px }
+#scene-link { display: block }
 #credit { margin-bottom: 16px; line-height: 1.7 }
 #weather { margin-bottom: 8px }
 .wind-arrow { display: inline-block; font-size: 20px; line-height: 1; margin-right: 5px }
 @media (max-width: 800px) {
   #archive-summary { margin: 0 }
-  #timeline button { padding: 10px 7px }
+  #timeline button { padding: 14px clamp(6px, 2vw, 9px) }
+  .dates:has(#day:enabled) { width: 100%; max-width: none }
+  #control { top: 10px; left: 10px; padding: 3px }
+  #control button { min-height: 44px; padding-inline: 13px }
+  #magnify { bottom: 10px; right: 10px }
+  #magnify button { width: 44px; height: 44px }
+  #archive-summary, #last { line-height: 1.35 }
+  .details { gap: 4px 12px }
 }

@@ -283,6 +283,7 @@ function timelineRows(site) {
   }));
   for (const check of site.checks) captures.delete(check.date);
   for (const [date, capture] of captures) {
+    if (typeof capture.photo !== 'string' || !capture.photo.trim()) continue;
     rows.push({
       date, status: 'archive', photo: capture.photo, capture,
       photoBase: 'archive/' + encodeURIComponent(site.id) + '/'
@@ -295,11 +296,14 @@ function showWeather(capture) {
   $('#weather').hidden = $('#credit').hidden = !capture?.time;
   if (!capture?.time) return;
   $('#acquired').textContent = new Date(capture.time).toISOString().slice(11, 16) + ' UTC';
-  $('#scene-link').href = 'https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a/items/' +
+  const link = $('#scene-link');
+  link.hidden = typeof capture.item !== 'string' || !capture.item.trim();
+  if (link.hidden) link.removeAttribute('href');
+  else link.href = 'https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a/items/' +
     encodeURIComponent(capture.item);
   const wind = capture.wind;
   const field = $('#wind');
-  if (!wind || !Number.isFinite(wind.speed) || !Number.isFinite(wind.bearing)) {
+  if (!wind || !Number.isFinite(wind.speed) || wind.speed < 0 || !Number.isFinite(wind.bearing)) {
     field.textContent = 'Unavailable';
     return;
   }
@@ -309,7 +313,7 @@ function showWeather(capture) {
   arrow.setAttribute('aria-hidden', 'true');
   arrow.textContent = '↑';
   arrow.style.transform = 'rotate(' + wind.bearing + 'deg)';
-  const towards = directions[Math.round(wind.bearing / 45) % 8];
+  const towards = directions[(Math.round(wind.bearing / 45) % 8 + 8) % 8];
   if (wind.speed < 0.005) field.textContent = 'Calm';
   else field.replaceChildren(arrow, ' ' + wind.speed.toFixed(2) + ' m/s toward ' + towards);
 }
@@ -320,6 +324,13 @@ function openSite(site) {
   $('#meaning').open = false;
   $('#layers').replaceChildren();
   $('#place').textContent = site.name;
+  $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
+  $('#source').href = site.source_url || '';
+  return setupDates(site);
+}
+
+// Add late archive dates without resetting the selected check, zoom or image.
+function setupDates(site, selected) {
   const checks = timelineRows(site);
   const newest = latestCheck(site);
   const photosOnly = checks.filter(item => item.status === 'archive').length;
@@ -337,11 +348,12 @@ function openSite(site) {
       picker.add(new Option(name, date + '-' + number));
       return name;
     }
-    picker.add(new Option(check.original ? dateLabel(date) : label, date));
+    picker.add(new Option(dateLabel(date), date));
     return label;
   });
   const sightings = checks.filter(check => check.status === 'leaking');
-  const initial = sightings.at(-1) || checks.find(row => row.original === newest);
+  const initial = checks.find(row => selected && row.original === selected) ||
+    sightings.at(-1) || checks.find(row => row.original === newest);
   picker.selectedIndex = checks.indexOf(initial);
   picker.disabled = checks.length === 1;
   $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
@@ -372,7 +384,7 @@ function openSite(site) {
     timeline.append(button);
   });
 
-  function render(index) {
+  function render(index, keepImage = false) {
     previous.disabled = index === 0;
     next.disabled = index === checks.length - 1;
     picker.selectedIndex = index;
@@ -391,14 +403,13 @@ function openSite(site) {
     $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
     $('#last').hidden = checks.length === 1;
     measurements(check);
-    showImages(check);
+    if (!keepImage) showImages(check);
   }
   picker.onchange = () => render(picker.selectedIndex);
   previous.onclick = () => render(picker.selectedIndex - 1);
   next.onclick = () => render(picker.selectedIndex + 1);
-  render(picker.selectedIndex);
-  $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
-  $('#source').href = site.source_url || '';
+  render(picker.selectedIndex, !!selected && initial.original === selected);
+  return () => checks[picker.selectedIndex]?.original;
 }
 
 const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
@@ -567,20 +578,27 @@ async function load() {
   function archiveFor(site) {
     site.archiveRequest ??= fetch('archive/' + encodeURIComponent(site.id) + '/index.json', {
       signal: AbortSignal.timeout(5000)
-    }).then(response => response.ok ? response.json() : [])
-      .then(rows => Array.isArray(rows) ? rows : [])
-      .catch(() => []);
+    }).then(async response => {
+      const rows = response.ok ? await response.json() : null;
+      if (Array.isArray(rows)) site.archive = rows;
+    }).catch(() => {
+      // The real checks remain usable. Reopening the site retries the archive.
+    }).finally(() => { site.archiveRequest = null; });
     return site.archiveRequest;
   }
 
-  async function displaySite(site) {
+  function displaySite(site) {
     const version = navigation;
-    const archive = await archiveFor(site);
-    if (version !== navigation || currentSite() !== site) return;
-    site.archive = archive;
-    $('#message').hidden = true;
-    $('article').hidden = false;
-    openSite(site);
+    const selected = openSite(site);
+    if (site.archive) return;
+    const summary = $('#archive-summary');
+    summary.hidden = false;
+    summary.textContent = 'Loading more dates…';
+    archiveFor(site).then(() => {
+      if (version !== navigation || currentSite() !== site) return;
+      if (site.archive?.length) setupDates(site, selected());
+      else summary.hidden = true;
+    });
   }
 
   function route() {
@@ -588,12 +606,9 @@ async function load() {
     if ($('#directory').open) $('#directory').close();
     frame++;
     const site = currentSite();
-    loadReport(site);
     $('#home').hidden = !!site;
-    $('article').hidden = true;
-    $('#back').hidden = !site;
-    $('#message').textContent = 'Loading satellite dates…';
-    $('#message').hidden = !site;
+    $('article').hidden = $('#back').hidden = !site;
+    loadReport(site);
     document.title = 'CH₄SE · ' + (site?.name || 'Methane monitoring');
     window.scrollTo(0, 0);
     if (site) return displaySite(site);
@@ -616,7 +631,7 @@ async function load() {
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
       const check = ordered.find(item => item.status === 'leaking') || ordered[0];
-      archiveFor(site);
+      if (!site.archive) archiveFor(site);
       preparedPair = { check, images: loadPair(check) };
       $('#home').classList.add('approaching');
       await new Promise(resolve => {
@@ -629,8 +644,12 @@ async function load() {
       });
       if (token !== navigation) return;
     }
-    if (document.startViewTransition && motion) {
-      document.startViewTransition(route);
+    if (document.startViewTransition && motion && !document.hidden) {
+      const transition = document.startViewTransition(route);
+      // A second navigation can skip the animation before it starts.
+      transition.ready.catch(error => {
+        if (error.name !== 'AbortError' && error.name !== 'InvalidStateError') console.error(error);
+      });
     } else {
       route();
     }

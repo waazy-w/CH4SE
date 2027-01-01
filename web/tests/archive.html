@@ -46,6 +46,11 @@ async function test() {
     q('#previous').click();
     check(q('#review').textContent === 'Mostly cloudy' && !q('#review').hidden, 'cloud label');
   }
+  const weather = {date, time:'2019-11-20T10:00:00Z', wind:{speed:2, bearing:-90}};
+  w.openSite({...site, checks:[leak], archive:[weather, {...valid, photo:null}]});
+  check(q('#day').length === 1, 'no empty photo dates');
+  check(q('#scene-link').hidden && !q('#scene-link').hasAttribute('href'), 'no broken record');
+  check(q('#wind').textContent.endsWith('toward W'), 'negative wind direction');
   result.textContent = 'PASS duplicate dates, bad archive rows, real images and cloud labels';
 }
 frame.onload = () => test().catch(error => { result.textContent = 'FAIL ' + error.message; });
