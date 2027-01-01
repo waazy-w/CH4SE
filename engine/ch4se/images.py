@@ -67,14 +67,18 @@ def find_days(lat, lon, start, end) -> list[dict]:
     ]
 
 
-def load_scene(lat, lon, day, tile=None, size_km=10) -> Scene:
-    """The square of side size_km around a place, as seen on one day."""
+def load_scene(lat, lon, day, tile=None, size_km=10, item_ids=None) -> Scene:
+    """The square of side size_km around a place, as seen on one day.
+
+    With item_ids, only these images of the catalogue are considered.
+    """
     if not 0.02 <= size_km <= MAX_KM:
         raise ValueError(f"size_km must be 0.02 to {MAX_KM}: {size_km}")
     size = round(size_km * 1000 / 20)  # pixels at 20 m
     tile = tile and tile.upper()
     found = _search(lat, lon, day, day)
-    items = [i for i in found if tile in (None, _tile(i))]
+    items = [i for i in found if tile in (None, _tile(i))
+             and (item_ids is None or i["id"] in item_ids)]
     if not items:
         where = f" in tile {tile}" if tile else ""
         raise NoImageError(

@@ -114,7 +114,7 @@ def look_up_wind(place, scene):
         return e
 
 
-def ask_ai(place, days, tile, wind):
+def ask_ai(place, scenes, wind):
     """(confidence, alarm, text for the summary). Confidence is None if the AI could not judge."""
     def cannot_judge(why, hint=""):
         print(f"warning: the AI could not judge: {why}{hint}", file=sys.stderr)
@@ -127,7 +127,9 @@ def ask_ai(place, days, tile, wind):
     try:
         load_network()  # first, so nothing is downloaded when the packages are missing
         try:
-            images = [load_bands(place["lat"], place["lon"], day, tile=tile) for day in days]
+            # A date can have several versions; the AI must look at the one the maths used.
+            images = [load_bands(place["lat"], place["lon"], s.day, tile=s.tile,
+                                 item_ids=[s.item_id]) for s in scenes]
         except (NoImageError, RuntimeError, OSError):  # the text can hold long addresses
             return cannot_judge("its images could not be read")
         found = detect(*images, wind.u, wind.v)
@@ -204,7 +206,7 @@ def scan(place, date, clean, data=DATA, tile=None):
     size = dict.fromkeys(("tonnes_per_hour", "tonnes_low", "tonnes_high", "size_note"))
     if status == "leaking":
         size = size_fields(day_scene, signal, plume, wind)
-    confidence, alarm, ai = ask_ai(place, (date, clean), day_scene.tile, wind)
+    confidence, alarm, ai = ask_ai(place, (day_scene, clean_scene), wind)
     if alarm and status == "no_leak_seen":
         status = "unclear"
 

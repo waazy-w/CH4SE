@@ -181,6 +181,7 @@ Every scan also asks the AI detector, which needs its own packages:
 
 - `confidence` is the detector's score from 0 to 1: how strongly it thinks the
   image contains a methane plume. It is not the chance that there is a leak.
+- The detector looks at the same two images as our own methane signal.
 - The status comes from our own methane signal, with one exception: if that says
   `no_leak_seen` but the detector gives an alarm, the scan saves `unclear`. An
   alarm never makes a result `leaking`, and no alarm never lowers `leaking`.

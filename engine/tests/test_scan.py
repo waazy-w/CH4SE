@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ch4se import detector, scan, size
+from ch4se import bands, detector, images, scan, size
 from ch4se.images import NoImageError, Scene
 from ch4se.methane import methane_signal
 from ch4se.pictures import methane_picture
@@ -53,8 +53,8 @@ def ai(monkeypatch):
         fake.winds.append((lat, lon, time))
         return answer(fake.wind)
 
-    def load_bands(lat, lon, day, tile=None, size_km=2):
-        fake.loads.append((lat, lon, day, tile, size_km))
+    def load_bands(lat, lon, day, tile=None, size_km=2, item_ids=None):
+        fake.loads.append((lat, lon, day, tile, size_km, item_ids))
         answer(fake.bands)
         return f"bands of {day}"
 
@@ -925,14 +925,56 @@ def test_the_ends_of_the_scale_are_scores(tmp_path, scenes, ai, score):
     assert stored(tmp_path)["confidence"] == score
 
 
-def test_the_ai_gets_the_same_days_tile_and_wind(tmp_path, sizes, ai):
+def test_the_ai_gets_the_same_images_and_wind(tmp_path, sizes, ai):
     ai.wind = None  # the wind comes from sizes
     run(tmp_path)
-    assert ai.loads == [(31.6585, 5.9053, "2019-11-20", "31SGR", 2),
-                        (31.6585, 5.9053, "2019-10-06", "31SGR", 2)]
+    assert ai.loads == [
+        (31.6585, 5.9053, "2019-11-20", "31SGR", 2, ["S2A_T31SGR_20191120T102000_L2A"]),
+        (31.6585, 5.9053, "2019-10-06", "31SGR", 2, ["S2B_T31SGR_20191006T102000_L2A"])]
     assert ai.calls == [("bands of 2019-11-20", "bands of 2019-10-06", 3.0, 4.0)]
     assert sizes.winds == [(31.6585, 5.9053, "2019-11-20T10:20:00Z")]  # once, for both
     assert stored(tmp_path)["tonnes_per_hour"] == 8.4
+
+
+@pytest.mark.parametrize("two_versions", [
+    ("2019-11-20",), ("2019-10-06",), ("2019-11-20", "2019-10-06")], ids=["day", "clean", "both"])
+def test_the_ai_looks_at_the_same_version_of_an_image(tmp_path, monkeypatch, ai, two_versions):
+    """The newer version lacks ground that only the maths looks at, so the maths takes the older."""
+    def version(day, name, baseline):
+        return {"id": f"{day} {name}",
+                "properties": {"datetime": f"{day}T10:20:00Z", "grid:code": "MGRS-31SGR",
+                               "s2:processing_baseline": baseline},
+                "assets": {band: {"href": f"{name}/{band}",
+                                  "raster:bands": [{"scale": 1e-4, "offset": 0}]}
+                           for band in ("scl", *bands.NAMES)}}
+
+    def search(lat, lon, start, end):
+        newer = [version(start, "newer", "05.10")] if start in two_versions else []
+        return [version(start, "older", "05.09"), *newer]
+
+    def read(href, lat, lon, size):
+        name, band = href.split("/")
+        n = size if band == "scl" or band.startswith("swir") else 2 * size
+        pixels = np.full((n, n), 4 if band == "scl" else 3000, "uint16")
+        if name == "newer" and size == 500:
+            pixels[:10] = 0
+        return pixels
+
+    def load_scene(*args, **options):
+        scene = images.load_scene(*args, **options)
+        seen.append(scene.item_id)
+        return scene
+
+    seen = []
+    monkeypatch.setattr(images, "_search", search)
+    monkeypatch.setattr(images, "_read", read)
+    monkeypatch.setattr(scan, "load_scene", load_scene)
+    monkeypatch.setattr(scan, "load_bands", bands.load_bands)
+    for day in two_versions:  # left to itself, the small square of the AI takes the newer
+        assert bands.load_bands(31.6585, 5.9053, day).item_id == f"{day} newer"
+    run(tmp_path)
+    assert seen == ["2019-11-20 older", "2019-10-06 older"]
+    assert [image.item_id for image in ai.calls[0][:2]] == seen
 
 
 def test_an_alarm_turns_no_leak_seen_into_unclear(tmp_path, scenes, sizes, ai, capsys):
@@ -1094,7 +1136,7 @@ import test_scan
 from ch4se import scan
 from ch4se.bands import Bands
 
-def load_bands(lat, lon, day, tile):
+def load_bands(lat, lon, day, tile, item_ids):
     return Bands(lat=lat, lon=lon, day=day, time=day, item_id=day, tile=tile,
                  values=np.full((6, 200, 200), 0.3, "float32"), bad=np.zeros((200, 200), bool))
 
