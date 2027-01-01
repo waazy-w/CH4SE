@@ -149,6 +149,15 @@ def test_hard_days_stay_and_a_leak_day_is_never_a_no_leak_day(tmp_path):
         ("a", True, "2024-03-01"), ("b", False, "2024-03-02"), ("b", True, "2024-03-01")]
 
 
+def test_the_drawn_day_is_picked_not_the_one_with_the_biggest_leak(tmp_path):
+    days = sorted((f"2024-03-{d:02}" for d in range(1, 11)),
+                  key=lambda day: pl.draw(pl.SEED, "a", True, day))
+    # The later a day is drawn, the bigger its leak.
+    cases = picked(tmp_path, test=[row("a", day, leak=True, kg=1000.0 * n)
+                                   for n, day in enumerate(days, 1)])
+    assert [(c["day"], c["tonnes_per_hour"]) for c in cases] == [(days[0], 1.0)]
+
+
 def test_practice_comes_from_train_and_stays_far_from_the_real_pick(tmp_path):
     lists = save_lists(
         tmp_path / "lists",
@@ -492,6 +501,17 @@ def test_both_checks_get_the_older_version_if_it_shows_more_of_the_place(archive
     assert ("old", "old") in used(pl.fetch(TARGET))
 
 
+@pytest.mark.parametrize("day", ["2024-06-30", "2024-06-20"])
+def test_the_real_loaders_never_use_a_picture_from_another_orbit(world, archive, day):
+    for own in ("2024-06-30", "2024-06-20"):
+        archive(own, own)
+    # A newer version, so that it is the one to load if the orbit is not looked at.
+    archive(day, "other-orbit", "05.10", 4000)
+    world.items[-1]["properties"]["s2:product_uri"] = item(day, orbit=9)["properties"][
+        "s2:product_uri"]
+    assert used(pl.fetch(TARGET)) == (("2024-06-30",) * 2, ("2024-06-20",) * 2)
+
+
 def test_the_wind_is_that_of_the_day_itself(world):
     world.items = [item("2024-06-30"), before(5)]
     pictures = pl.fetch(TARGET)
@@ -647,6 +667,17 @@ def test_a_stopped_run_goes_on_where_it_was(ready, monkeypatch):
     assert len(results(out)) == 4 and results(out).items() >= first.items()
     world.calls.clear()
     assert pl.run(path, sha256, out) == 0 and world.calls == []
+
+
+def test_saved_cant_tell_answers_are_kept_when_a_run_goes_on(ready):
+    world, path, sha256, out = ready
+    kept = {"000": {"maths": pl.CANT_TELL, "network": pl.LEAK},
+            "001": {"maths": pl.NO_LEAK, "network": pl.CANT_TELL},
+            "002": {"maths": pl.CANT_TELL, "network": pl.CANT_TELL}}
+    out.write_text(json.dumps({"pick": sha256, "engine": pl.engine_version(), "results": kept}))
+    assert pl.run(path, sha256, out) == 0
+    assert searched(world) == DAYS[3:]
+    assert results(out).items() >= kept.items() and len(results(out)) == 4
 
 
 def test_a_stop_starts_no_new_downloads(ready, monkeypatch):
