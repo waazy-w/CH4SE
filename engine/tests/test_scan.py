@@ -238,6 +238,66 @@ def test_edit_during_scan_is_kept(tmp_path, scenes, monkeypatch, during):
     assert leaks[0]["checks"][0]["checked_by_person"] is True
 
 
+def add_second_check(data, date, confirmed_first):
+    """Store a second check for the date, next to a leak that a person confirmed."""
+    leaks = read(data)
+    (check,) = leaks[0]["checks"]
+    pair = [{**check, "date": date, "status": "leaking", "checked_by_person": True},
+            {**check, "date": date, "status": "unclear", "checked_by_person": False}]
+    if not confirmed_first:
+        pair.reverse()
+    leaks[0]["checks"] = pair if date == check["date"] else [check] + pair
+    (data / "leaks.json").write_text(json.dumps(leaks))
+
+
+@pytest.mark.parametrize("confirmed_first", [True, False])
+def test_two_checks_for_the_date_stop_before_the_download(tmp_path, scenes, confirmed_first):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+    run(tmp_path)
+    add_second_check(tmp_path, "2019-11-20", confirmed_first)
+    before = snapshot(tmp_path)
+    scenes.calls.clear()
+    with pytest.raises(SystemExit) as stop:
+        run(tmp_path)
+    assert stop.value.code.startswith("error: test-site has more than one check for 2019-11-20")
+    assert "Keep one of them" in stop.value.code and "\n" not in stop.value.code
+    assert scenes.calls == [] and snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("confirmed_first", [True, False])
+def test_second_check_added_during_download(tmp_path, scenes, monkeypatch, confirmed_first):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+    run(tmp_path)
+    scenes["2019-11-20"] = fake_scene("2019-11-20", plume=True)
+    before = snapshot(tmp_path)
+    edited = {}
+
+    def edit():
+        add_second_check(tmp_path, "2019-11-20", confirmed_first)
+        edited["leaks.json"] = (tmp_path / "leaks.json").read_bytes()
+
+    during_download(monkeypatch, edit)
+    with pytest.raises(SystemExit, match="error: test-site has more than one check for 2019-11-20"):
+        run(tmp_path)
+    assert snapshot(tmp_path) == {**before, **edited}
+
+
+def test_two_checks_elsewhere_do_not_stop_the_scan(tmp_path, scenes):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+    run(tmp_path)
+    add_second_check(tmp_path, "2019-09-01", True)
+    (place,) = read(tmp_path)
+    old = place["checks"][1:]
+    check = {**old[0], "date": "2019-11-20"}
+    other = {**place, "id": "other", "checks": [check, check]}
+    (tmp_path / "leaks.json").write_text(json.dumps([place, other]))
+    run(tmp_path)
+    leaks = read(tmp_path)
+    assert leaks[1] == other
+    assert leaks[0]["checks"][:2] == old
+    assert [c["date"] for c in leaks[0]["checks"]] == ["2019-09-01", "2019-09-01", "2019-11-20"]
+
+
 def test_broken_during_download_changes_nothing(tmp_path, scenes, monkeypatch):
     scenes["2019-11-20"] = fake_scene("2019-11-20")
     run(tmp_path)

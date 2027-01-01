@@ -67,7 +67,8 @@ It saves a photo and a methane picture in `data/images/` and adds the result to
 `data/leaks.json`. A day with no usable signal is saved as `unclear`. Checking a
 day again replaces it, and `checked_by_person` stays true only if the pictures
 and every stored value are the same. Use `--data` for another folder and
-`--tile` to pick a satellite tile.
+`--tile` to pick a satellite tile. If `leaks.json` has two checks for that
+place and day, nothing changes until you keep only one.
 
 Run one scan at a time; scans that finish at the same moment can damage
 `leaks.json`. If a scan stops with an error while saving, run it again, because

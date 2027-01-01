@@ -78,6 +78,13 @@ def find_leak(leaks, place):
     return leak
 
 
+def check_one_per_date(leak, date):
+    """Raise ValueError if the place has two checks for the date, as a rescan would drop them."""
+    if leak is not None and sum(c["date"] == date for c in leak["checks"]) > 1:
+        raise ValueError(f"{leak['id']} has more than one check for {date} in leaks.json, "
+                         "so nothing was changed. Keep one of them and scan again")
+
+
 def prepare_pictures(data, pictures):
     """Write {path inside data: pixels} to temporary files.
 
@@ -98,7 +105,8 @@ def scan(place, date, clean, data=DATA, tile=None):
     """Check one day against a clean day. Returns (status, plume or None)."""
     data = Path(data)
     json_path = data / "leaks.json"
-    find_leak(read_leaks(json_path), place)  # fail before the download
+    # Fail before the download.
+    check_one_per_date(find_leak(read_leaks(json_path), place), date)
 
     day_scene = load_scene(place["lat"], place["lon"], date, tile=tile)
     clean_scene = load_scene(place["lat"], place["lon"], clean, tile=day_scene.tile)
@@ -124,6 +132,7 @@ def scan(place, date, clean, data=DATA, tile=None):
         # Read again, as late as possible: the file may have changed since the start.
         leaks = read_leaks(json_path)
         leak = find_leak(leaks, place)
+        check_one_per_date(leak, date)
 
         if leak is None:
             leak = {**place, "checks": [], "report": None}
