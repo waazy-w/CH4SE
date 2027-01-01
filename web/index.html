@@ -60,12 +60,17 @@
           <label for="day" id="date-label">Last checked</label> <select id="day" aria-label="Satellite check date"></select>
           <button id="play" hidden>Play</button>
         </div>
-        <div id="timeline" role="group" aria-label="Checks by date"></div>
+        <div id="timeline" role="group" aria-label="Satellite images by date"></div>
+        <p id="archive-summary" hidden></p>
         <p id="last"></p>
         <p id="hint">Drag the divider to compare the two views.</p>
         <div class="evidence">
           <p id="span" hidden></p>
-          <dl>
+          <dl id="weather" hidden>
+            <div><dt>Captured</dt><dd id="acquired"></dd></div>
+            <div><dt>Wind at 10 m</dt><dd id="wind"></dd></div>
+          </dl>
+          <dl id="estimates">
             <div><dt>AI confidence</dt><dd id="confidence"></dd></div>
             <div><dt>Leak size</dt><dd id="size"></dd></div>
           </dl>
@@ -75,6 +80,7 @@
             <p>Leak size estimates how much methane escaped per hour at the time of the check. The range shows the uncertainty in that estimate.</p>
             <p>“Not measured yet” means no estimate is available. A clear check means no plume was visible in that image.</p>
           </details>
+          <p id="credit" hidden>Sentinel-2 · <a id="scene-link" target="_blank" rel="noopener">Image record ↗</a><br>Historical wind estimate from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo ↗</a></p>
           <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
           <a id="read" href="#report" hidden>Read evidence report ↓</a>
         </div>

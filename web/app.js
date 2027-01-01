@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const labels = { leaking: 'Leaking', clear: 'Clear', unclear: 'Unclear' };
+const labels = { leaking: 'Leaking', clear: 'Clear', unclear: 'Unclear', archive: 'Photo only' };
 const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
   dateStyle: 'long', timeZone: 'UTC'
 });
@@ -172,11 +172,11 @@ scene.onkeydown = event => {
   }
 };
 
-async function readImage(path, alt) {
+async function readImage(path, alt, base = '../data/') {
   if (!path) return null;
   const image = new Image();
   image.alt = alt;
-  image.src = '../data/' + path;
+  image.src = base + path;
   try {
     await image.decode();
     return image;
@@ -188,7 +188,7 @@ async function readImage(path, alt) {
 let preparedPair;
 function loadPair(check) {
   return Promise.all([
-    readImage(check.photo, 'Satellite photo'), readImage(check.methane, 'Methane view')
+    readImage(check.photo, 'Satellite photo', check.photoBase), readImage(check.methane, 'Methane view')
   ]);
 }
 
@@ -199,7 +199,7 @@ async function showImages(check) {
   $('#layers').replaceChildren();
   $('#control').hidden = $('#magnify').hidden = true;
   $('#left').textContent = $('#right').textContent = '';
-  const pairReady = preparedPair?.check === check ? preparedPair.images : loadPair(check);
+  const pairReady = preparedPair && preparedPair.check === (check.original || check) ? preparedPair.images : loadPair(check);
   preparedPair = null;
   const [photo, methane] = await pairReady;
   if (request !== frame) return;
@@ -215,7 +215,7 @@ async function showImages(check) {
   }
   if (!photo && !methane) $('#layers').textContent = 'Images unavailable';
   $('#left').textContent = photo ? 'Satellite photo' : 'Photo unavailable';
-  $('#right').textContent = methane ? 'Methane view' : 'Methane view unavailable';
+  $('#right').textContent = methane ? 'Methane view' : check.status === 'archive' ? 'No methane check' : 'Methane view unavailable';
   $('#hint').hidden = $('#control').hidden = !pair;
 }
 
@@ -237,16 +237,60 @@ function measurements(check) {
   for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
+// Archive dates have no detection status. Never include them in map markers,
+// latest checks, or the count of days between actual methane sightings.
+function timelineRows(site) {
+  const byDate = new Map(site.checks.map(check => [check.date, check]));
+  for (const capture of site.archive || []) {
+    const check = byDate.get(capture.date);
+    byDate.set(capture.date, {
+      ...(check || {
+        date: capture.date, status: 'archive', photo: capture.photo,
+        photoBase: 'archive/' + encodeURIComponent(site.id) + '/'
+      }),
+      capture, original: check
+    });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function showWeather(capture) {
+  $('#weather').hidden = $('#credit').hidden = !capture?.time;
+  if (!capture?.time) return;
+  $('#acquired').textContent = new Date(capture.time).toISOString().slice(11, 16) + ' UTC';
+  $('#scene-link').href = 'https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a/items/' +
+    encodeURIComponent(capture.item);
+  const wind = capture.wind;
+  const field = $('#wind');
+  if (!wind || !Number.isFinite(wind.speed) || !Number.isFinite(wind.bearing)) {
+    field.textContent = 'Unavailable';
+    return;
+  }
+  const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const arrow = document.createElement('span');
+  arrow.className = 'wind-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '↑';
+  arrow.style.transform = 'rotate(' + wind.bearing + 'deg)';
+  const towards = directions[Math.round(wind.bearing / 45) % 8];
+  if (wind.speed < 0.005) field.textContent = 'Calm';
+  else field.replaceChildren(arrow, ' ' + wind.speed.toFixed(2) + ' m/s toward ' + towards);
+}
+
 function openSite(site) {
   setZoom(1);
   $('#meaning').open = false;
   $('#place').textContent = site.name;
-  const checks = [...site.checks].sort((a, b) => a.date.localeCompare(b.date));
+  const checks = timelineRows(site);
+  const newest = latestCheck(site);
+  const photosOnly = checks.filter(item => item.status === 'archive').length;
+  $('#archive-summary').hidden = !photosOnly;
+  $('#archive-summary').textContent = photosOnly + (photosOnly === 1 ? ' date' : ' dates') + ' without a methane check';
   const picker = $('#day');
   picker.replaceChildren();
-  for (const check of checks) picker.add(new Option(dateLabel(check.date), check.date));
+  for (const check of checks) picker.add(new Option(dateLabel(check.date) + (check.status === 'archive' ? ' · Photo only' : ''), check.date));
   const sightings = checks.filter(check => check.status === 'leaking');
-  picker.value = (sightings.at(-1) || checks.at(-1)).date;
+  picker.value = (sightings.at(-1) || newest).date;
   picker.disabled = checks.length === 1;
   $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
   $('#span').hidden = sightings.length < 2;
@@ -282,8 +326,11 @@ function openSite(site) {
     $('#status').dataset.state = check.status;
     $('#status').textContent = labels[check.status] || 'Unknown';
     $('#review').textContent = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
-    const newest = checks.at(-1);
-    $('#last').textContent = 'Last checked ' + dateLabel(newest.date) + ' · ' + labels[newest.status];
+    const photoOnly = check.status === 'archive';
+    $('#estimates').hidden = $('#meaning').hidden = photoOnly;
+    $('#review').hidden = photoOnly;
+    showWeather(check.capture);
+    $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + labels[newest.status];
     $('#last').hidden = checks.length === 1;
     measurements(check);
     const loaded = showImages(check);
@@ -292,9 +339,7 @@ function openSite(site) {
     if (current !== frame || !playing) return;
     if (index === checks.length - 1) return stop();
     const next = checks[index + 1];
-    for (const path of [next.photo, next.methane]) {
-      if (path) new Image().src = '../data/' + path;
-    }
+    preparedPair = { check: next, images: loadPair(next) };
     timer = setTimeout(() => render(index + 1), 1300);
   }
   picker.onchange = () => { stop(); render(picker.selectedIndex); };
@@ -477,6 +522,25 @@ async function load() {
   let navigation = 0;
   const currentSite = () => sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
 
+  function archiveFor(site) {
+    site.archiveRequest ??= fetch('archive/' + encodeURIComponent(site.id) + '/index.json', {
+      signal: AbortSignal.timeout(5000)
+    }).then(response => response.ok ? response.json() : [])
+      .then(rows => Array.isArray(rows) ? rows : [])
+      .catch(() => []);
+    return site.archiveRequest;
+  }
+
+  async function displaySite(site) {
+    const version = navigation;
+    const archive = await archiveFor(site);
+    if (version !== navigation || currentSite() !== site) return;
+    site.archive = archive;
+    $('#message').hidden = true;
+    $('article').hidden = false;
+    openSite(site);
+  }
+
   function route() {
     $('#home').classList.remove('approaching');
     if ($('#directory').open) $('#directory').close();
@@ -485,16 +549,19 @@ async function load() {
     const site = currentSite();
     loadReport(site);
     $('#home').hidden = !!site;
-    $('article').hidden = $('#back').hidden = !site;
+    $('article').hidden = true;
+    $('#back').hidden = !site;
+    $('#message').textContent = 'Loading satellite dates…';
+    $('#message').hidden = !site;
     document.title = 'CH₄SE · ' + (site?.name || 'Methane sightings');
-    if (site) openSite(site);
-    else if (map) {
+    window.scrollTo(0, 0);
+    if (site) return displaySite(site);
+    if (map) {
       map.resize();
       if (previousView) map.jumpTo(previousView);
       previousView = null;
     }
     else buildMap(sites);
-    window.scrollTo(0, 0);
   }
   window.onhashchange = async () => {
     const token = ++navigation;
@@ -508,6 +575,7 @@ async function load() {
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
       const check = ordered.find(item => item.status === 'leaking') || ordered[0];
+      archiveFor(site);
       preparedPair = { check, images: loadPair(check) };
       $('#home').classList.add('approaching');
       await new Promise(resolve => {

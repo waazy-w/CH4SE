@@ -233,3 +233,14 @@ html:has(#directory[open]) { overflow: hidden }
 }
 @media (prefers-reduced-motion: no-preference) { article:not([hidden]) { animation: sighting-in 260ms ease-out } }
 @keyframes sighting-in { from { opacity: .55 } }
+#timeline [data-state=archive], #status[data-state=archive] { color: #5e6773 }
+#timeline [data-state=archive]::before { box-sizing: border-box; border: 1.5px solid currentColor; background: transparent }
+#archive-summary, #credit { font-size: 14px; margin: 6px 0; color: #595959 }
+#archive-summary::before { content: '○'; margin-right: 6px }
+#credit { margin-bottom: 16px; line-height: 1.7 }
+#weather { margin-bottom: 8px }
+.wind-arrow { display: inline-block; font-size: 20px; line-height: 1; margin-right: 5px }
+@media (max-width: 800px) {
+  #archive-summary { margin: 0 }
+  #timeline button { padding: 10px 7px }
+}

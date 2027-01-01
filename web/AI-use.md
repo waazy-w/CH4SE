@@ -11,3 +11,4 @@
 - Codex styled the map with OpenFreeMap’s Natural Earth relief, adaptive borders and reduced-motion support.
 - Codex built the searchable sightings directory and tested scrolling and sorting with 37 temporary locations.
 - Codex implemented the map approach, latest-check markers, synchronized image magnification, timeline date labels and print styling. It tested the interface in Chrome with simulated touch and a throttled connection and drafted the demo sequence.
+- Codex integrated the date catalog, satellite reader and wind lookup in a local archive exporter. It built and tested the web views for satellite photos without methane results.
