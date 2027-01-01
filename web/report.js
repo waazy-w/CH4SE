@@ -9,17 +9,62 @@ function reportTarget(value, base) {
   return null;
 }
 
-// Resolve bold spans before rendering. An unmatched opener stays literal,
-// and a complete outer span keeps identifiers like __init__ intact.
-function reportBold(text, tokens) {
+// A note like "[ppb](see Fig. 2)" is plain text. For destinations with
+// spaces (including titles), require a URL or a recognizable file path.
+function reportDestination(value) {
+  if (!/\s/.test(value)) return { href: value };
+  const title = value.match(/\s(?:"([^"]*)"|'([^']*)')$/);
+  const href = title ? value.slice(0, title.index).trimEnd() : value;
+  const explicitPath = /^(?:https?:\/\/[^\s/]+(?:\/|$)|\.{0,2}\/\S)/i;
+  const file = /^[^:?#]+\.(?:png|jpe?g|webp|gif|svg|avif|pdf|csv|md|txt|json|html?)(?:[?#]\S*)?$/i;
+  if (!explicitPath.test(href) && !file.test(href)) return null;
+  return { href, title: title?.[1] ?? title?.[2] };
+}
+
+// Look for the innermost label first. Only recover a stray bracket in
+// an image caption when the destination itself identifies an image.
+function reportLinks(text) {
+  const pattern = /(!?)\[([^\[\]]*)\]\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+/gi;
+  const links = [];
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    const [raw, bang, label, value] = match;
+    if (value === undefined) continue; // Do not parse link syntax inside a bare URL.
+    const destination = reportDestination(value);
+    if (!destination) continue;
+    const link = { ...destination, image: !!bang, label, start: match.index, end: match.index + raw.length };
+    if (!link.image && /\.(?:png|jpe?g|webp|gif|svg|avif)(?:[?#].*)?$/i.test(link.href)) {
+      const prefix = text.slice(cursor, link.start).match(/!\[([^\[\]]+)$/);
+      if (prefix) {
+        link.start -= prefix[0].length;
+        link.image = true;
+        link.label = prefix[1] + '[' + label;
+      }
+    }
+    links.push(link);
+    cursor = link.end;
+  }
+  return links;
+}
+
+// Scan only text outside links. Pair delimiters before rendering so an
+// unmatched opener stays literal and **The __init__ file** stays intact.
+function reportBold(text, links) {
   const open = new Map();
-  const pairs = new Map();
-  for (const match of tokens) {
-    if (match[3] !== undefined) continue; // Link or picture
+  const spans = [];
+  const markers = /https?:\/\/\S+|(?<!\*)\*\*(?!\*\*)|(?<!_)__(?!__)/gi;
+  let nextLink = 0;
+  for (let match; (match = markers.exec(text));) {
+    while (links[nextLink]?.end <= match.index) nextLink++;
+    const link = links[nextLink];
+    if (link && match.index >= link.start) {
+      markers.lastIndex = link.end;
+      continue;
+    }
     let marker = match[0];
     let index = match.index;
     if (marker.length > 2) {
-      // The bare URL token may include the closing marker and punctuation.
+      // A bare URL may include the closing marker and punctuation.
       const tail = marker.match(/(?:(?<!\*)\*\*|(?<!_)__)(?=[.,;:!?…’”"')\]}]*$)/u);
       if (!tail) continue;
       index += tail.index;
@@ -29,70 +74,62 @@ function reportBold(text, tokens) {
     const right = text[index + 2] || '';
     const closes = /\S/.test(left) && !/[\p{L}\p{N}_/\\]/u.test(right)
       && !(right === '.' && /\w/.test(text[index + 3] || ''));
+    // Open at a word boundary, never after a measurement or before a
+    // date separator. Three stars may start a bold value like ***5**.
+    const boundary = !left || /[\s([{“‘–—]/u.test(left)
+      || (/["']/.test(left) && (index === 1 || /\s/.test(text[index - 2])));
+    const separator = /[-.:,;]/.test(right) && text.startsWith(marker, index + 3);
+    const beginsValue = /\S/.test(right) && !/[/\\]/.test(right) && !separator;
     if (open.has(marker) && closes) {
-      pairs.set(open.get(marker), index);
+      spans.push({ start: open.get(marker), close: index });
       open.delete(marker);
-    } else if (index === match.index && !/[\p{L}\p{N}_/\\]/u.test(left) && /\S/.test(right)) {
+    } else if (index === match.index && boundary && beginsValue) {
       open.set(marker, index);
     }
   }
-  return pairs;
+  return spans.sort((a, b) => a.start - b.start);
 }
 
 function reportInline(parent, text, base) {
-  // Match only isolated double markers. Longer runs are fill-in lines or
-  // literal symbols. A stray "![" before prose must not eat the next link.
-  const pattern = /(?:!\[((?:[^\s\[\]][^\[\]]*\[)?[^\[\]]*)\]|\[([^\[\]]*)\])\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+|(?<!\*)\*\*(?!\*)|(?<!_)__(?!_)/gi;
-  const tokens = [...text.matchAll(pattern)];
-  const pairs = reportBold(text, tokens);
+  const links = reportLinks(text);
+  const spans = reportBold(text, links);
   let cursor = 0;
-  let target = parent;
-  let boldEnd = -1;
+  let next = 0;
 
-  function flush(end) {
-    if (cursor < end) target.append(text.slice(cursor, end));
-    cursor = end;
-  }
-  for (const match of tokens) {
-    const [raw, caption, label, destination] = match;
-    const end = match.index + raw.length;
-    if (destination === undefined) {
-      if (boldEnd >= match.index && boldEnd < end) {
-        flush(boldEnd);
-        cursor += 2;
-        target = parent;
-        boldEnd = -1;
-      } else if (boldEnd < 0 && pairs.has(match.index)) {
-        flush(match.index);
-        cursor += 2;
-        target = document.createElement('strong');
-        parent.append(target);
-        boldEnd = pairs.get(match.index);
+  // Walk the links once, writing each to its containing paragraph or bold span.
+  function writeThrough(target, end) {
+    while (next < links.length && links[next].start < end) {
+      const link = links[next++];
+      const before = text.slice(cursor, link.start);
+      // Omit only the whitespace between two adjacent figures.
+      if (before && (!link.image || before.trim() || target.lastElementChild?.localName !== 'figure')) {
+        target.append(before);
       }
-      continue;
-    }
-
-    const title = destination.match(/\s(?:"([^"]*)"|'([^']*)')$/);
-    const href = title ? destination.slice(0, title.index).trimEnd() : destination;
-    // Keep prose like "[ppb](see table 2)" intact while allowing spaces in paths.
-    if (caption === undefined && /\s/.test(href) && !/[/.]/.test(href)) continue;
-    // Omit only the whitespace between two adjacent figures.
-    if (caption === undefined || target.lastElementChild?.localName !== 'figure' || text.slice(cursor, match.index).trim()) {
-      flush(match.index);
-    }
-    cursor = end;
-    if (caption !== undefined) {
-      target.append(reportPicture(caption, href, base));
-    } else {
-      const url = reportTarget(href, base);
+      cursor = link.end;
+      if (link.image) {
+        target.append(reportPicture(link.label, link.href, base));
+        continue;
+      }
+      const url = reportTarget(link.href, base);
       const node = document.createElement(url ? 'a' : 'span');
       if (url) node.href = url.href;
-      if (title) node.title = title[1] ?? title[2];
-      node.textContent = label;
+      if (link.title) node.title = link.title;
+      node.textContent = link.label;
       target.append(node);
     }
+    if (cursor < end) target.append(text.slice(cursor, end));
   }
-  flush(text.length);
+
+  for (const {start, close} of spans) {
+    if (start < cursor) continue; // Nested emphasis stays literal.
+    writeThrough(parent, start);
+    cursor = start + 2;
+    const strong = document.createElement('strong');
+    writeThrough(strong, close);
+    parent.append(strong);
+    cursor = close + 2;
+  }
+  writeThrough(parent, text.length);
 }
 
 function reportPicture(label, href, base) {

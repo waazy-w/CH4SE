@@ -34,8 +34,32 @@ check(signed.textContent === 'Signed ____ and dated ______. See study'
 const strayImage = render('See ![ and [the study](https://e.org/a)');
 check(strayImage.textContent === 'See ![ and the study' && !strayImage.querySelector('figure')
   && strayImage.querySelector('a')?.href === 'https://e.org/a', 'unmatched image opener');
-const unit = 'CH4 [ppb](see table 2)';
-check(render(unit).textContent === unit && !render(unit).querySelector('a'), 'units in prose');
+for (const line of [
+  'Date: __/__/__', 'Time: __:__:__', 'Day:__, month:__, year:__.',
+  'Site A rose 12%**, site B fell 5%**.', 'Flux 1.2 (0.3)**, 2.5 (0.4)**',
+  '"high"**, "low"**.', 'CH4 [ppb](see table 2)', 'Emission [t/h](Varon et al. 2021)',
+  'CH4 [ppb](see table 2.1)', 'Rate [kg/h](see Fig. 3)', 'Photo [left](source: https://e.org/a)',
+  '[ppb](the "background")', 'Rate [x](kg/h in 2019)', 'See [time](01/01/2019 at noon)'
+]) {
+  const output = render(line);
+  check(output.textContent === line && !output.querySelector('a, strong, figure'), 'literal report text ' + line);
+}
+const incomplete = render('![a and [the study](https://e.org/a)');
+check(incomplete.textContent === '![a and the study' && incomplete.querySelector('a')?.href === 'https://e.org/a'
+  && !incomplete.querySelector('figure'), 'unfinished caption before a study link');
+const note = render('[**note**](see table 2)');
+check(note.textContent === '[note](see table 2)' && note.querySelector('strong')?.textContent === 'note',
+  'bold text inside a note');
+check(render('(***5**').querySelector('strong')?.textContent === '*5', 'star inside a bold value');
+const symbols = render('Size: **—**. **% change** and **1.5**–**3.2**');
+check([...symbols.querySelectorAll('strong')].map(el => el.textContent).join('|') === '—|% change|1.5|3.2',
+  'bold symbols and range endpoints');
+const spaced = render('![Normal](satellite photos/normal.png) ![Methane](satellite photos/methane.png)');
+check(spaced.querySelectorAll('img').length === 2 && spaced.querySelector('img').src.endsWith('satellite%20photos/normal.png'),
+  'spaces in image folders');
+const paths = render('[table](my results.csv) and [study](../reports/field notes.md#study)');
+check(paths.querySelector('a')?.href.endsWith('/my%20results.csv')
+  && paths.querySelectorAll('a')[1]?.href.endsWith('/reports/field%20notes.md#study'), 'relative paths with spaces');
 const singleTitle = render("[x](https://e.org/x 'Annual')").querySelector('a');
 check(singleTitle?.href === 'https://e.org/x' && singleTitle.title === 'Annual', 'single-quoted title');
 const mixed = render('__init__.py **Real words** __bold__ [**literal**](https://x.example/a__b__c) [bad](http://[) after');
@@ -93,6 +117,7 @@ const contents = document.createRange();
 contents.selectNodeContents(item);
 check(contents.getClientRects()[0].top - item.getBoundingClientRect().top < 10, 'list starts on first line');
 paper.append(render('**Reviewed by** ________\nSigned ____, dated ____.\n| Key |\n| --- |\n| **** |'));
+paper.append(render('**Date** __/__/__\nTime: __:__:__\nRate [kg/h](see Fig. 3)\n[**note**](see table 2)'));
 if (innerWidth >= 920) {
   const desktop = document.createElement('div');
   desktop.style.width = '820px';
