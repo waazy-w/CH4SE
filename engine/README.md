@@ -24,3 +24,19 @@ moment, from the Open-Meteo historical archive. No key is needed.
 
     pytest              # quick tests, no internet
     pytest -m network   # downloads a real satellite image
+
+## AI detector
+
+`ch4se/detector.py` looks for a plume with a neural network that the UN trained.
+It needs Python 3.12 or newer and about 2 GB of extra packages:
+
+    pip install -r requirements-ai.txt
+
+The network is MARS-S2L by the UN Environment Programme's International Methane
+Emissions Observatory (IMEO). The first check downloads its
+[weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) (163 MB). They are
+licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
+give credit, no commercial use, and share changed versions under the same
+licence. They are not part of this repository. The `marss2l` package is LGPL-3.0.
+
+The network can be wrong. A person must check every alarm.
