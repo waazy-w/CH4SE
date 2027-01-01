@@ -298,9 +298,8 @@ def test_the_day_to_compare_with_has_the_place_inside(sky):
         pick()
 
 
-@pytest.mark.parametrize("local_hours", [-12, 14])
-def test_today_is_the_day_in_utc(sky, monkeypatch, local_hours):
-    # A clock whose local day is not the day in UTC.
+def set_clock(monkeypatch, local_hours):
+    """A clock on 2019-11-20 in UTC, whose local day is another one."""
     utc_hour = 23 if local_hours > 0 else 1
     instant = dt.datetime(2019, 11, 20, utc_hour, tzinfo=dt.timezone.utc)
     local = instant.astimezone(dt.timezone(dt.timedelta(hours=local_hours))).replace(tzinfo=None)
@@ -321,6 +320,11 @@ def test_today_is_the_day_in_utc(sky, monkeypatch, local_hours):
 
     monkeypatch.setattr(days, "dt", SimpleNamespace(
         datetime=Clock, date=Date, timedelta=dt.timedelta, timezone=dt.timezone))
+
+
+@pytest.mark.parametrize("local_hours", [-12, 14])
+def test_today_is_the_day_in_utc(sky, monkeypatch, local_hours):
+    set_clock(monkeypatch, local_hours)
     for day in ("2019-11-21", "2019-11-20", "2019-11-10"):
         sky.add(day)
     assert pick_days(LAT, LON).day == "2019-11-20"
@@ -349,6 +353,15 @@ def test_days_in_the_future(sky):
     sky.add(str(today - dt.timedelta(days=1)))
     sky.add(str(today - dt.timedelta(days=6)))
     assert pick(str(today + dt.timedelta(days=5))).day == str(today - dt.timedelta(days=1))
+
+
+@pytest.mark.parametrize("local_hours", [-12, 14])
+def test_the_future_starts_the_day_after_today_in_utc(sky, monkeypatch, local_hours):
+    set_clock(monkeypatch, local_hours)
+    with pytest.raises(NoDayError, match="catalogue has no image"):
+        pick("2019-11-20", look_back=0)
+    with pytest.raises(NoDayError, match=r"in the future \(today is 2019-11-20, UTC\)"):
+        pick("2019-11-21", look_back=0)
 
 
 @pytest.mark.parametrize("before", ["2019-02-30", "20191120", "yesterday", ""])
@@ -401,7 +414,8 @@ def test_the_printed_command_goes_into_the_scan(sky, monkeypatch, capsys, lat, l
     assert calls == [(float(lat), float(lon), "2019-11-20", "2019-11-10", "31SGR")]
 
 
-@pytest.mark.parametrize("lat, lon", [("-1e-05", "5"), ("5", "-1E-5"), ("-1e-05", "-.5")])
+@pytest.mark.parametrize("lat, lon", [("-1e-05", "5"), ("5", "-1E-5"), ("-1e-05", "-.5"),
+                                      ("-.5e-3", "5"), ("5", "-.5E-3")])
 def test_a_small_negative_position_as_input(sky, monkeypatch, capsys, lat, lon):
     sky.add("2019-11-20")
     sky.add("2019-11-10")
@@ -419,9 +433,19 @@ def test_a_small_negative_position_as_input(sky, monkeypatch, capsys, lat, lon):
     (["31", "5", "--before", "2019-13-01"], "YYYY-MM-DD"),
     (["31", "5", "--before", ""], "YYYY-MM-DD"),
     (["31", "5", "--before", "2019-11-20"], "no image"),
+    (["-1x", "5"], "not a number: '-1x', '5'"),
+    (["31", "-5,9"], "not a number: '31', '-5,9'"),
+    (["31", "5", "--before", "-2019"], "YYYY-MM-DD: '-2019'"),
 ])
 def test_an_error_is_one_plain_line(sky, arguments, text):
     with pytest.raises(SystemExit) as stop:
         days.main(arguments)
     message = stop.value.code  # a text makes the exit code 1
     assert message.startswith("error: ") and text in message and "\n" not in message
+
+
+def test_an_extra_negative_number_is_shown_as_typed(sky, capsys):
+    with pytest.raises(SystemExit) as stop:
+        days.main(["31", "5", "-3"])
+    assert stop.value.code == 2
+    assert capsys.readouterr().err.endswith("error: unrecognized arguments: -3\n")
