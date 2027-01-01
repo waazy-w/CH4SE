@@ -207,6 +207,19 @@ html:has(#directory[open]) { overflow: hidden }
 [data-state=clear] { --marker: #53d4ac }
 [data-state=unclear] { --marker: #f5c44b }
 .pin:not([data-state]) { --marker: #eee }
+/* Only methane detections pulse. Match pin shapes to the map legend. */
+.pin:is([data-state=clear], [data-state=unclear])::before {
+  box-shadow: 0 1px 4px #0009;
+  width: 14px;
+  height: 14px;
+}
+.pin[data-state=clear]::before, .legend [data-state=clear]::before {
+  border-radius: 2px;
+}
+.pin[data-state=unclear]::before, .legend [data-state=unclear]::before {
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
 .pin span { color: #191919; padding: 9px 13px }
 .pin small, #sightings small { display: block; color: #555; font-size: 13px; font-weight: 500; margin-top: 2px }
 .legend { margin-top: 14px; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: #555 }

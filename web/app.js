@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const labels = { leaking: 'Leaking', clear: 'Clear', unclear: 'Unclear', archive: 'Photo only' };
+const labels = { leaking: 'Leaking', clear: 'No plume seen', unclear: 'Inconclusive', archive: 'Photo only' };
 const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
   dateStyle: 'long', timeZone: 'UTC'
 });
@@ -398,7 +398,7 @@ function setupDirectory(sites) {
       list.append(link);
     }
     $('#count').textContent = matches.length + (matches.length === 1 ? ' location' : ' locations');
-    if (!matches.length) list.textContent = 'No sightings match your search.';
+    if (!matches.length) list.textContent = 'No sites match your search.';
     list.scrollTop = 0;
   }
 
@@ -437,7 +437,7 @@ function setupSearch(sites) {
       name, type, bounds, key: normalize(name), aliases: normalize(aliases).split('|'),
       context: normalize(type)
     }));
-    message = 'No matching places or sightings.';
+    message = 'No matching places or sites.';
   }).catch(() => {
     message = 'Place search unavailable. Try a tracked site.';
   }).finally(() => {
@@ -476,7 +476,7 @@ function setupSearch(sites) {
     const tracked = sites.filter(site => terms.every(term => normalize(site.name).includes(term)));
     function addSites() {
       for (const site of tracked) {
-        addResult(site.name, 'Open sighting', () => { location.hash = encodeURIComponent(site.id); });
+        addResult(site.name, 'View site · ' + labels[latestCheck(site).status], () => { location.hash = encodeURIComponent(site.id); });
       }
     }
     const regionFirst = matches[0]?.score === 0 && !matches[0].place.type.startsWith('City ·');
@@ -563,7 +563,7 @@ async function load() {
     $('#back').hidden = !site;
     $('#message').textContent = 'Loading satellite dates…';
     $('#message').hidden = !site;
-    document.title = 'CH₄SE · ' + (site?.name || 'Methane sightings');
+    document.title = 'CH₄SE · ' + (site?.name || 'Methane monitoring');
     window.scrollTo(0, 0);
     if (site) return displaySite(site);
     if (map) {
