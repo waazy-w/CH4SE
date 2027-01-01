@@ -26,6 +26,24 @@ moment, from the Open-Meteo historical archive. No key is needed.
 from a clean day. Low values can mean methane. Ground that changed between the
 two days can look the same. Missing, cloudy or very dark pixels are left empty.
 
+## Plume and verdict
+
+`find_plume(signal)` finds the largest patch of low signal that reaches the
+source. `judge(plume)` turns it into one of three words:
+
+- `leaking`: a large plume starts at the source.
+- `no_leak_seen`: we looked and saw no leak. This does not prove there is none.
+- `unclear`: too much is hidden, or the picture is too noisy or odd to tell.
+
+These can be missed:
+
+- a weak leak
+- a real leak hidden by ground that changed between the two days
+- a leak that starts more than about 100 m from the listed position
+
+So a person must look at the pictures before anyone says a leak is fixed. The
+limits were set by hand, mostly on one site. They are not an accuracy claim.
+
 ## Run the tests
 
     pytest              # quick tests, no internet
