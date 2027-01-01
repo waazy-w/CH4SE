@@ -8,7 +8,7 @@ CH4SE (say "methane chase") looks for huge methane leaks in free satellite image
 | --- | --- |
 | ![Satellite photo of orange desert with a few tracks and a road](data/images/hassi-messaoud-2019/2019-11-20-photo.png) | ![Dark picture of the same place with a bright streak running north from the centre](data/images/hassi-messaoud-2019/2019-11-20-methane.png) |
 
-Hassi Messaoud oil field, Algeria, 20 November 2019. Both pictures show the same 10 km of desert. The photo looks normal. In the methane picture, a bright streak starts at the centre and drifts north. That is the leak. Other bright spots are ground that changed or noise. Black means no sign of methane.
+Hassi Messaoud oil field, Algeria, 20 November 2019. Both pictures show the same area, 10 km by 10 km. The photo looks normal. In the methane picture, a bright streak starts at the centre and drifts north. That is the leak. Other bright spots are most likely ground that changed or noise. Black here means no sign of methane.
 
 Scientists [published this leak in 2021](https://amt.copernicus.org/articles/14/2771/2021/). Our code saw it again. We did not discover it.
 
@@ -32,7 +32,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 
 The website then shows the photo, the methane picture and the result. Days we have not checked show only a photo.
 
-**Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). We built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
+**Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools ([see below](#how-we-used-ai)), we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
 **Where it stands.** The website has one leak so far, the one above. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
@@ -59,7 +59,7 @@ pip install -r requirements.txt
 python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/
 ```
 
-It should say `leaking` and save the pictures in `data/images/`. To see them on the website, go to the main folder and start a small server:
+It should say `leaking` and save the pictures in `data/images/`. It also warns that the size packages could not be loaded and says `no size`. This is expected with the basic install. To see them on the website, go to the main folder and start a small server:
 
 ```bash
 cd ..
@@ -73,7 +73,7 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 ## Credits and licences
 
 - **Satellite images:** Contains modified Copernicus Sentinel data 2019. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
-- **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The free service is for non-commercial use.
+- **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We change it: we estimate the wind between the hourly values. The free service is for non-commercial use.
 - **Map:** [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause), [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - **Map relief and place search:** Made with [Natural Earth](https://www.naturalearthdata.com/).
 - **Neural network:** [MARS-S2L code](https://github.com/UNEP-IMEO-MARS/marss2l) (LGPL-3.0) and [weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial) by UNEP's International Methane Emissions Observatory. [Paper](https://arxiv.org/abs/2511.21777). The weights are not in this repository.
@@ -83,4 +83,4 @@ Our own code is under the [MIT licence](LICENSE). That does not cover the images
 
 ## How we used AI
 
-Claude (Claude Code) helped plan, write and check the engine, and helped write this page. Codex helped build the website, and [this list](web/AI-use.md) says which parts. The team made the decisions.
+AI tools did much of the work. Claude (Claude Code) wrote most of the engine code and its tests, helped plan, checked the work and helped write this page. Codex wrote most of the website code, and [this list](web/AI-use.md) says which parts. The team made the decisions.
