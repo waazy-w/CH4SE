@@ -15,8 +15,12 @@ function reportInline(parent, text, base) {
   const links = /(!?)\[([^\[\]]*)\]\(((?:[^()\s]|\([^()]*\))*)\)|https?:\/\/\S+/gi;
   let cursor = 0;
   for (const match of text.matchAll(links)) {
-    reportEmphasis(parent, text.slice(cursor, match.index));
     const [raw, image, label, href] = match;
+    const before = text.slice(cursor, match.index);
+    // Adjacent figures share a row. A text space would push the second one down.
+    if (!image || before.trim() || parent.lastElementChild?.localName !== 'figure') {
+      reportEmphasis(parent, before);
+    }
     if (image) {
       parent.append(reportPicture(label, href, base));
     } else if (href === undefined) {
