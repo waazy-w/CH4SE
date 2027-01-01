@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Report regression checks</title>
+<button id="print" hidden></button>
+<pre id="result">Running…</pre>
+<script src="../report.js"></script>
+<script>
+const result = document.querySelector('#result');
+function check(condition, message) {
+  if (!condition) {
+    result.textContent = 'FAIL ' + message;
+    throw new Error(message);
+  }
+}
+const render = text => reportContent(text, location.href);
+const list = render('2019. That year\n\n3. three\n4. four\n   continuation\n7. seven\n\n9. nine');
+check([...list.querySelectorAll('li')].map(li => li.value).join() === '2019,3,4,7,9', 'written numbers');
+const literal = 'a__b__c __init__.py 2 ** 3 ** 4 a**b**c https://x.example/a__b__c https://x.example/**keep**';
+check(render(literal).textContent === literal, 'literal emphasis markers');
+const mixed = render('__init__.py **Real words** __bold__ [**literal**](https://x.example/a__b__c) [bad](http://[) after');
+check(mixed.querySelectorAll('strong').length === 2 && mixed.textContent.startsWith('__init__.py Real words bold') && mixed.querySelector('a').textContent === '**literal**'
+  && mixed.querySelector('a').href.endsWith('a__b__c') && mixed.textContent.endsWith('bad after'), 'bold and links');
+const pair = render('![a](../images/a.png) ![b](../images/b.png)');
+check([...pair.querySelectorAll('img')].map(img => img.alt).join() === 'a,b', 'image pair');
+const brackets = '['.repeat(100000);
+const start = performance.now();
+check(render(brackets).textContent === brackets, 'literal brackets');
+const elapsed = performance.now() - start;
+check(elapsed < 1000, 'slow unmatched brackets');
+result.textContent = 'PASS report formatting, 100,000 brackets in ' + Math.round(elapsed) + ' ms';
+</script>
