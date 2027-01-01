@@ -39,11 +39,27 @@ for (const line of [
   'Site A rose 12%**, site B fell 5%**.', 'Flux 1.2 (0.3)**, 2.5 (0.4)**',
   '"high"**, "low"**.', 'CH4 [ppb](see table 2)', 'Emission [t/h](Varon et al. 2021)',
   'CH4 [ppb](see table 2.1)', 'Rate [kg/h](see Fig. 3)', 'Photo [left](source: https://e.org/a)',
-  '[ppb](the "background")', 'Rate [x](kg/h in 2019)', 'See [time](01/01/2019 at noon)'
+  '[ppb](the "background")', 'Rate [x](kg/h in 2019)', 'See [time](01/01/2019 at noon)',
+  '[Varon et al.](https://e.org/a, accessed 1 January 2027)', '[1](https://e.org/a, p. 5)',
+  'Numbers [t/h](see leaks.json) are estimates.', '[details](see engine/README.md)',
+  '[left](taken from 2019-11-20-photo.png)', '[Study](www.e.org/a b.html)',
+  "Lat: __°__'N, Lon: __°__'E", 'Temperature: __°C (__%)', 'Confidence: __%–__%',
+  '**p<0.01;***p<0.001', '**p<0.01,***p<0.001', '(**p<0.01;***p<0.001)', '"__main__"'
 ]) {
   const output = render(line);
   check(output.textContent === line && !output.querySelector('a, strong, figure'), 'literal report text ' + line);
 }
+const citation = render('Emission [t/h](see [Varon et al.](https://e.org/a)) was high.');
+check(citation.textContent === 'Emission [t/h](see Varon et al.) was high.'
+  && citation.querySelector('a')?.href === 'https://e.org/a', 'study link inside a note');
+const wiki = render('[Methane](wiki/Methane_(greenhouse gas))');
+check(wiki.querySelector('a')?.href.endsWith('/wiki/Methane_(greenhouse%20gas)'), 'parenthesized path');
+const adjacent = render('![Photo](../images/a.png)**Figure 1.** [Source](https://e.org/a)**Study**');
+check(adjacent.querySelector('figure + strong')?.textContent === 'Figure 1.'
+  && adjacent.querySelector('a + strong')?.textContent === 'Study', 'bold immediately after a picture or link');
+const file = render('The file **/data/leaks.json** holds the result. **-**');
+check([...file.querySelectorAll('strong')].map(el => el.textContent).join('|') === '/data/leaks.json|-',
+  'bold path and dash');
 const incomplete = render('![a and [the study](https://e.org/a)');
 check(incomplete.textContent === '![a and the study' && incomplete.querySelector('a')?.href === 'https://e.org/a'
   && !incomplete.querySelector('figure'), 'unfinished caption before a study link');

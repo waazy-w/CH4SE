@@ -9,12 +9,15 @@ function reportTarget(value, base) {
   return null;
 }
 
-// A note like "[ppb](see Fig. 2)" is plain text. For destinations with
-// spaces (including titles), require a URL or a recognizable file path.
+// Treat prose as a note even when it mentions a filename or cites a URL.
+// Keep spaces in file paths, parenthesized page names and quoted titles.
 function reportDestination(value) {
-  if (!/\s/.test(value)) return { href: value };
+  if (value.includes('](')) return null;
+  if (!/\s/.test(value.replace(/\([^()]*\)/g, ''))) return { href: value };
   const title = value.match(/\s(?:"([^"]*)"|'([^']*)')$/);
   const href = title ? value.slice(0, title.index).trimEnd() : value;
+  if (/[,;]\s/.test(href) ||
+      /^(?:www\.|(?:see|refer to|taken from|from|source|adapted from|based on)\s)/i.test(href)) return null;
   const explicitPath = /^(?:https?:\/\/[^\s/]+(?:\/|$)|\.{0,2}\/\S)/i;
   const file = /^[^:?#]+\.(?:png|jpe?g|webp|gif|svg|avif|pdf|csv|md|txt|json|html?)(?:[?#]\S*)?$/i;
   if (!explicitPath.test(href) && !file.test(href)) return null;
@@ -27,11 +30,15 @@ function reportLinks(text) {
   const pattern = /(!?)\[([^\[\]]*)\]\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+/gi;
   const links = [];
   let cursor = 0;
-  for (const match of text.matchAll(pattern)) {
+  for (let match; (match = pattern.exec(text));) {
     const [raw, bang, label, value] = match;
     if (value === undefined) continue; // Do not parse link syntax inside a bare URL.
     const destination = reportDestination(value);
-    if (!destination) continue;
+    if (!destination) {
+      // The note may contain a real link. Resume just inside its opening '('.
+      pattern.lastIndex = match.index + raw.indexOf('](') + 2;
+      continue;
+    }
     const link = { ...destination, image: !!bang, label, start: match.index, end: match.index + raw.length };
     if (!link.image && /\.(?:png|jpe?g|webp|gif|svg|avif)(?:[?#].*)?$/i.test(link.href)) {
       const prefix = text.slice(cursor, link.start).match(/!\[([^\[\]]+)$/);
@@ -72,18 +79,18 @@ function reportBold(text, links) {
     }
     const left = text[index - 1] || '';
     const right = text[index + 2] || '';
-    const closes = /\S/.test(left) && !/[\p{L}\p{N}_/\\]/u.test(right)
+    const closes = /\S/.test(left) && !/[\p{L}\p{N}_*/\\]/u.test(right)
       && !(right === '.' && /\w/.test(text[index + 3] || ''));
-    // Open at a word boundary, never after a measurement or before a
-    // date separator. Three stars may start a bold value like ***5**.
-    const boundary = !left || /[\s([{“‘–—]/u.test(left)
-      || (/["']/.test(left) && (index === 1 || /\s/.test(text[index - 2])));
-    const separator = /[-.:,;]/.test(right) && text.startsWith(marker, index + 3);
-    const beginsValue = /\S/.test(right) && !/[/\\]/.test(right) && !separator;
+    // Triple stars may start a bold value but cannot close the previous
+    // one in a significance legend. Keep blanks before units literal.
+    const boundary = !left || /[\s([{“‘–—]/u.test(left) || links[nextLink - 1]?.end === index
+      || (marker === '**' && /["']/.test(left) && (index === 1 || /\s/.test(text[index - 2])));
+    const blank = marker === '__' && (/[°%‰/\\]/.test(right)
+      || (/[-.:,;]/.test(right) && text.startsWith(marker, index + 3)));
     if (open.has(marker) && closes) {
       spans.push({ start: open.get(marker), close: index });
       open.delete(marker);
-    } else if (index === match.index && boundary && beginsValue) {
+    } else if (index === match.index && boundary && /\S/.test(right) && !blank) {
       open.set(marker, index);
     }
   }
