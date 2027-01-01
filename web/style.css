@@ -97,7 +97,14 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
   #query { padding-block: 10px; font-size: 16px }
 }
 .dates, #timeline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
-#play { background: #181818; color: white; border-color: #181818; min-width: 82px }
+#previous, #next {
+  display: grid; place-items: center; padding: 0; border-radius: 50%; font-size: 22px;
+  width: 44px; height: 44px; border: 1px solid #ccc;
+}
+.dates button:disabled { opacity: .38; cursor: default }
+.dates:has(#day:enabled) { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; max-width: 410px }
+#day:enabled { min-width: 0; width: 100%; font-size: 16px; height: 44px; text-align: center }
+@media (min-width: 801px) { .info:has(#day:enabled) { align-self: start; padding-top: min(4vh, 40px) } }
 #timeline { margin-top: 12px; gap: 0 }
 #timeline button { position: relative; background: none; border: 0; padding: 13px 9px }
 #timeline button::before { content: ''; display: block; width: 11px; height: 11px; background: currentColor; border-radius: 50% }
@@ -195,7 +202,7 @@ html:has(#directory[open]) { overflow: hidden }
 }
 @keyframes menu-in { from { opacity: 0; transform: translateY(9px) } }
 #dismiss:hover, #reset:hover, #print:hover, select:enabled:hover { background-color: #e6e6e6 }
-#play:hover { background: #393939 }
+.dates button:enabled:hover { background: #171717; color: white }
 #timeline button:is(:hover,:focus-visible)::after {
   content: attr(aria-label); position: absolute; left: var(--tip, 50%); bottom: 100%;
   transform: translateX(-50%); padding: 7px 10px; z-index: 2;
@@ -229,7 +236,7 @@ html:has(#directory[open]) { overflow: hidden }
 #home .legend { flex-wrap: wrap }
 @media (max-width: 500px) {
   #date-label:has(+ select:enabled) { display: none }
-  #day { max-width: 66% }
+  #day:enabled { padding-inline: 4px; font-size: 14px }
 }
 @media (prefers-reduced-motion: no-preference) { article:not([hidden]) { animation: sighting-in 260ms ease-out } }
 @keyframes sighting-in { from { opacity: .55 } }

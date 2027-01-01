@@ -57,8 +57,10 @@
         <h1 id="place"></h1>
         <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
         <div class="dates">
-          <label for="day" id="date-label">Last checked</label> <select id="day" aria-label="Satellite check date"></select>
-          <button id="play" hidden>Play</button>
+          <label for="day" id="date-label">Last checked</label>
+          <button id="previous" aria-label="Previous satellite date" title="Previous date" hidden>←</button>
+          <select id="day" aria-label="Satellite date"></select>
+          <button id="next" aria-label="Next satellite date" title="Next date" hidden>→</button>
         </div>
         <div id="timeline" role="group" aria-label="Satellite images by date"></div>
         <p id="archive-summary" hidden></p>

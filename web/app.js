@@ -196,7 +196,9 @@ async function showImages(check) {
   const request = ++frame;
   $('#loading').hidden = false;
   $('#scene').setAttribute('aria-busy', 'true');
-  $('#layers').replaceChildren();
+  const layers = $('#layers');
+  const transition = layers.childElementCount && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  layers.replaceChildren();
   $('#control').hidden = $('#magnify').hidden = true;
   $('#left').textContent = $('#right').textContent = '';
   const pairReady = preparedPair && preparedPair.check === (check.original || check) ? preparedPair.images : loadPair(check);
@@ -213,18 +215,11 @@ async function showImages(check) {
     layer.append(image);
     $('#layers').append(layer);
   }
-  if (!photo && !methane) $('#layers').textContent = 'Images unavailable';
+  if (!photo && !methane) layers.textContent = 'Images unavailable';
+  if (transition) layers.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 250, easing: 'ease-out' });
   $('#left').textContent = photo ? 'Satellite photo' : 'Photo unavailable';
   $('#right').textContent = methane ? 'Methane view' : check.status === 'archive' ? 'No methane check' : 'Methane view unavailable';
   $('#hint').hidden = $('#control').hidden = !pair;
-}
-
-let timer;
-let playing = false;
-function stop() {
-  playing = false;
-  clearTimeout(timer);
-  $('#play').textContent = 'Play';
 }
 
 function measurements(check) {
@@ -280,6 +275,7 @@ function showWeather(capture) {
 function openSite(site) {
   setZoom(1);
   $('#meaning').open = false;
+  $('#layers').replaceChildren();
   $('#place').textContent = site.name;
   const checks = timelineRows(site);
   const newest = latestCheck(site);
@@ -301,8 +297,10 @@ function openSite(site) {
     $('#span').replaceChildren(count, ' between first and last sightings');
   }
 
-  const play = $('#play');
-  play.hidden = checks.length < 2;
+  const previous = $('#previous');
+  const next = $('#next');
+  previous.hidden = next.hidden = picker.disabled;
+  $('#date-label').hidden = !picker.disabled;
   const timeline = $('#timeline');
   timeline.replaceChildren();
   timeline.hidden = checks.length < 2;
@@ -314,11 +312,13 @@ function openSite(site) {
       const rect = button.getBoundingClientRect();
       button.style.setProperty('--tip', Math.min(innerWidth - 116, Math.max(116, rect.left + rect.width / 2)) - rect.left + 'px');
     };
-    button.onclick = () => { stop(); render(index); };
+    button.onclick = () => render(index);
     timeline.append(button);
   });
 
-  async function render(index) {
+  function render(index) {
+    previous.disabled = index === 0;
+    next.disabled = index === checks.length - 1;
     picker.selectedIndex = index;
     const check = checks[index];
     Array.from(timeline.children).forEach((button, i) =>
@@ -333,29 +333,11 @@ function openSite(site) {
     $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + labels[newest.status];
     $('#last').hidden = checks.length === 1;
     measurements(check);
-    const loaded = showImages(check);
-    const current = frame;
-    await loaded;
-    if (current !== frame || !playing) return;
-    if (index === checks.length - 1) return stop();
-    const next = checks[index + 1];
-    preparedPair = { check: next, images: loadPair(next) };
-    timer = setTimeout(() => render(index + 1), 1300);
+    showImages(check);
   }
-  picker.onchange = () => { stop(); render(picker.selectedIndex); };
-  let resumeAt = 0;
-  play.onclick = () => {
-    if (playing) {
-      resumeAt = picker.selectedIndex;
-      stop();
-      play.textContent = 'Resume';
-      return;
-    }
-    const start = play.textContent === 'Resume' ? resumeAt : 0;
-    playing = true;
-    play.textContent = 'Pause';
-    render(start);
-  };
+  picker.onchange = () => render(picker.selectedIndex);
+  previous.onclick = () => render(picker.selectedIndex - 1);
+  next.onclick = () => render(picker.selectedIndex + 1);
   render(picker.selectedIndex);
   $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
   $('#source').href = site.source_url || '';
@@ -544,7 +526,6 @@ async function load() {
   function route() {
     $('#home').classList.remove('approaching');
     if ($('#directory').open) $('#directory').close();
-    stop();
     frame++;
     const site = currentSite();
     loadReport(site);
