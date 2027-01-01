@@ -9,80 +9,90 @@ function reportTarget(value, base) {
   return null;
 }
 
-// Only an image caption can contain a stray opening bracket. A link
-// starts at the bracket immediately before its label, even after "[0, 5)".
+// Resolve bold spans before rendering. An unmatched opener stays literal,
+// and a complete outer span keeps identifiers like __init__ intact.
+function reportBold(text, tokens) {
+  const open = new Map();
+  const pairs = new Map();
+  for (const match of tokens) {
+    if (match[3] !== undefined) continue; // Link or picture
+    let marker = match[0];
+    let index = match.index;
+    if (marker.length > 2) {
+      // The bare URL token may include the closing marker and punctuation.
+      const tail = marker.match(/(?:(?<!\*)\*\*|(?<!_)__)(?=[.,;:!?…’”"')\]}]*$)/u);
+      if (!tail) continue;
+      index += tail.index;
+      marker = tail[0];
+    }
+    const left = text[index - 1] || '';
+    const right = text[index + 2] || '';
+    const closes = /\S/.test(left) && !/[\p{L}\p{N}_/\\]/u.test(right)
+      && !(right === '.' && /\w/.test(text[index + 3] || ''));
+    if (open.has(marker) && closes) {
+      pairs.set(open.get(marker), index);
+      open.delete(marker);
+    } else if (index === match.index && !/[\p{L}\p{N}_/\\]/u.test(left) && /\S/.test(right)) {
+      open.set(marker, index);
+    }
+  }
+  return pairs;
+}
+
 function reportInline(parent, text, base) {
-  const tokens = /(?:!\[([^\[\]]*(?:\[[^\[\]]*)?)\]|\[([^\[\]]*)\])\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+|\*\*|__/gi;
+  // Match only isolated double markers. Longer runs are fill-in lines or
+  // literal symbols. A stray "![" before prose must not eat the next link.
+  const pattern = /(?:!\[((?:[^\s\[\]][^\[\]]*\[)?[^\[\]]*)\]|\[([^\[\]]*)\])\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+|(?<!\*)\*\*(?!\*)|(?<!_)__(?!_)/gi;
+  const tokens = [...text.matchAll(pattern)];
+  const pairs = reportBold(text, tokens);
   let cursor = 0;
-  let delimiter = '';
-  const pending = document.createDocumentFragment();
+  let target = parent;
+  let boldEnd = -1;
 
-  function append(node) {
-    (delimiter ? pending : parent).append(node);
+  function flush(end) {
+    if (cursor < end) target.append(text.slice(cursor, end));
+    cursor = end;
   }
-  function closeBold() {
-    const strong = document.createElement('strong');
-    strong.append(pending);
-    parent.append(strong);
-    delimiter = '';
-  }
-
-  for (const match of text.matchAll(tokens)) {
+  for (const match of tokens) {
     const [raw, caption, label, destination] = match;
     const end = match.index + raw.length;
-    if (raw === '**' || raw === '__') {
-      const left = text[match.index - 1] || '';
-      const right = text[end] || '';
-      const opens = !/[\p{L}\p{N}_/\\]/u.test(left) && /\S/.test(right);
-      const closes = /\S/.test(left) && !/[\p{L}\p{N}_/\\]/u.test(right)
-        && !(right === '.' && /\w/.test(text[end + 1] || ''));
-      // Leave literal markers in the source slice. This also avoids thousands
-      // of tiny text nodes when a report contains a run of stray markers.
-      if (raw === delimiter && closes) {
-        if (cursor < match.index) append(text.slice(cursor, match.index));
-        closeBold();
-      } else if (opens) {
-        if (delimiter) parent.append(delimiter, pending);
-        if (cursor < match.index) parent.append(text.slice(cursor, match.index));
-        delimiter = raw;
-      } else continue;
-      cursor = end;
-      continue;
-    }
-
     if (destination === undefined) {
-      // Keep bare URL characters literal, except for the final closing marker
-      // in a phrase like **Source: https://example.org**.
-      const closing = delimiter && raw.match(/(\*\*|__)[.,;:!?…’”"')\]}]*$/u);
-      if (closing && closing[1] === delimiter) {
-        const stop = match.index + closing.index;
-        append(text.slice(cursor, stop));
-        closeBold();
-        cursor = stop + 2;
+      if (boldEnd >= match.index && boldEnd < end) {
+        flush(boldEnd);
+        cursor += 2;
+        target = parent;
+        boldEnd = -1;
+      } else if (boldEnd < 0 && pairs.has(match.index)) {
+        flush(match.index);
+        cursor += 2;
+        target = document.createElement('strong');
+        parent.append(target);
+        boldEnd = pairs.get(match.index);
       }
       continue;
     }
 
-    const before = text.slice(cursor, match.index);
-    if (before && (caption === undefined || before.trim() || parent.lastElementChild?.localName !== 'figure')) {
-      append(before);
+    const title = destination.match(/\s(?:"([^"]*)"|'([^']*)')$/);
+    const href = title ? destination.slice(0, title.index).trimEnd() : destination;
+    // Keep prose like "[ppb](see table 2)" intact while allowing spaces in paths.
+    if (caption === undefined && /\s/.test(href) && !/[/.]/.test(href)) continue;
+    // Omit only the whitespace between two adjacent figures.
+    if (caption === undefined || target.lastElementChild?.localName !== 'figure' || text.slice(cursor, match.index).trim()) {
+      flush(match.index);
     }
     cursor = end;
-    const titleMatch = destination.match(/\s"([^"]*)"$/);
-    const href = titleMatch ? destination.slice(0, titleMatch.index).trimEnd() : destination;
     if (caption !== undefined) {
-      append(reportPicture(caption, href, base));
+      target.append(reportPicture(caption, href, base));
     } else {
-      const target = reportTarget(href, base);
-      const node = document.createElement(target ? 'a' : 'span');
-      if (target) node.href = target.href;
-      if (titleMatch) node.title = titleMatch[1];
+      const url = reportTarget(href, base);
+      const node = document.createElement(url ? 'a' : 'span');
+      if (url) node.href = url.href;
+      if (title) node.title = title[1] ?? title[2];
       node.textContent = label;
-      append(node);
+      target.append(node);
     }
   }
-  if (delimiter) parent.append(delimiter, pending);
-  if (cursor < text.length) parent.append(text.slice(cursor));
+  flush(text.length);
 }
 
 function reportPicture(label, href, base) {

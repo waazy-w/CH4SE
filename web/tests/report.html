@@ -19,6 +19,25 @@ const list = render('2019. That year\n\n3. three\n4. four\n   continuation\n7. s
 check([...list.querySelectorAll('li')].map(li => li.value).join() === '2019,3,4,7,9', 'written numbers');
 const literal = 'a__b__c __init__.py 2 ** 3 ** 4 a**b**c https://x.example/a__b__c https://x.example/**keep**';
 check(render(literal).textContent === literal, 'literal emphasis markers');
+for (const line of ['Reviewed by: ____', 'Signed ____, dated ____.', 'Reviewed by: ________',
+  'Name ______ Date ______', '**** p < 0.0001', '___ _____', '_'.repeat(100000)]) {
+  const form = render(line);
+  check(form.textContent === line && !form.querySelector('strong'), 'fill-in line ' + line.slice(0, 30));
+}
+check(render('| Key |\n| --- |\n| **** |').querySelector('td').textContent === '****', 'table marker');
+const nested = render('**The __init__ file** is');
+check(nested.querySelector('strong')?.textContent === 'The __init__ file'
+  && nested.textContent === 'The __init__ file is', 'literal underscores inside bold');
+const signed = render('**Signed** ____ and __dated__ ______. **See [study](https://e.org/a)**');
+check(signed.textContent === 'Signed ____ and dated ______. See study'
+  && signed.querySelectorAll('strong').length === 3 && signed.querySelector('strong a'), 'bold next to blanks');
+const strayImage = render('See ![ and [the study](https://e.org/a)');
+check(strayImage.textContent === 'See ![ and the study' && !strayImage.querySelector('figure')
+  && strayImage.querySelector('a')?.href === 'https://e.org/a', 'unmatched image opener');
+const unit = 'CH4 [ppb](see table 2)';
+check(render(unit).textContent === unit && !render(unit).querySelector('a'), 'units in prose');
+const singleTitle = render("[x](https://e.org/x 'Annual')").querySelector('a');
+check(singleTitle?.href === 'https://e.org/x' && singleTitle.title === 'Annual', 'single-quoted title');
 const mixed = render('__init__.py **Real words** __bold__ [**literal**](https://x.example/a__b__c) [bad](http://[) after');
 check(mixed.querySelectorAll('strong').length === 2 && mixed.textContent.startsWith('__init__.py Real words bold') && mixed.querySelector('a').textContent === '**literal**'
   && mixed.querySelector('a').href.endsWith('a__b__c') && mixed.textContent.endsWith('bad after'), 'bold and links');
@@ -73,5 +92,15 @@ const item = paper.querySelector('li');
 const contents = document.createRange();
 contents.selectNodeContents(item);
 check(contents.getClientRects()[0].top - item.getBoundingClientRect().top < 10, 'list starts on first line');
+paper.append(render('**Reviewed by** ________\nSigned ____, dated ____.\n| Key |\n| --- |\n| **** |'));
+if (innerWidth >= 920) {
+  const desktop = document.createElement('div');
+  desktop.style.width = '820px';
+  paper.append(desktop);
+  desktop.append(render('| Day | Time | Site | View | Wind | Size | Check | Source |\n' +
+    '|---|---|---|---|---|---|---|---|\n| 20 | AM | A | B | C | D | E | F |'));
+  const wide = desktop.querySelector('.table-wrap');
+  check(wide.scrollWidth <= wide.clientWidth + 1, 'eight columns fit on desktop');
+}
 result.textContent = 'PASS report formatting, 100,000 brackets in ' + Math.round(elapsed) + ' ms';
 </script>
