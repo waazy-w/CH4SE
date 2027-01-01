@@ -15,11 +15,18 @@
   <main>
     <p id="message" role="status">Loading satellite checks…</p>
     <section id="home" hidden>
-      <h1>Methane sightings</h1>
-      <p>Choose a site to see what the satellite picked up.</p>
+      <div class="heading">
+        <div>
+          <h1>Methane sightings</h1>
+          <p>Choose a site to see what the satellite picked up.</p>
+        </div>
+        <form role="search" id="search">
+          <input type="search" id="query" aria-label="Search tracked locations" placeholder="Search locations" autocomplete="off" aria-controls="results">
+          <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
+        </form>
+      </div>
       <div id="map" aria-label="Map of methane sightings"></div>
-      <p id="offline" hidden>Map unavailable. Choose a site below.</p>
-      <nav id="sites" aria-label="Sites"></nav>
+      <p id="offline" hidden>Map unavailable. Search for a site above.</p>
     </section>
     <article hidden>
       <div class="info">

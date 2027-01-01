@@ -161,6 +161,53 @@ function openSite(site) {
   $('#source').href = site.source_url || '';
 }
 
+function setupSearch(sites) {
+  const form = $('#search');
+  const query = $('#query');
+  const results = $('#results');
+  const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  function update() {
+    const terms = normalize(query.value.trim()).split(/[\s,]+/);
+    results.replaceChildren();
+    for (const site of sites) {
+      if (!terms.every(term => normalize(site.name).includes(term))) continue;
+      const link = document.createElement('a');
+      link.href = '#' + encodeURIComponent(site.id);
+      link.textContent = site.name;
+      results.append(link);
+    }
+    if (!results.childElementCount) results.textContent = 'No matching sites in our records.';
+    results.hidden = false;
+  }
+  query.oninput = query.onfocus = query.onclick = update;
+  form.onsubmit = event => {
+    event.preventDefault();
+    update();
+    results.querySelector('a')?.click();
+  };
+  form.onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      query.focus();
+      results.hidden = true;
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (results.hidden) update();
+      if (event.key === 'ArrowDown') {
+        (event.target === query ? results.firstElementChild : event.target.nextElementSibling)?.focus();
+      } else {
+        (event.target.previousElementSibling || query).focus();
+      }
+    }
+  };
+  form.onfocusout = event => {
+    if (!form.contains(event.relatedTarget)) results.hidden = true;
+  };
+  document.addEventListener('pointerdown', event => {
+    if (!form.contains(event.target)) results.hidden = true;
+  });
+}
+
 async function load() {
   const response = await fetch('../data/leaks.json');
   if (!response.ok) throw new Error(response.status);
@@ -170,12 +217,7 @@ async function load() {
     return;
   }
   $('#message').hidden = true;
-  for (const site of sites) {
-    const link = document.createElement('a');
-    link.href = '#' + encodeURIComponent(site.id);
-    link.textContent = site.name + ' →';
-    $('#sites').append(link);
-  }
+  setupSearch(sites);
   function route() {
     stop();
     frame++;
@@ -189,7 +231,15 @@ async function load() {
     else buildMap(sites);
     window.scrollTo(0, 0);
   }
-  window.onhashchange = route;
+  window.onhashchange = () => {
+    $('#results').hidden = true;
+    $('#query').value = '';
+    if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(route);
+    } else {
+      route();
+    }
+  };
   $('#library').onload = () => { if (!map && !$('#home').hidden) buildMap(sites); };
   $('#library').onerror = () => { $('#offline').hidden = false; };
   window.addEventListener('load', () => {
