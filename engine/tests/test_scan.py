@@ -1061,6 +1061,28 @@ def test_when_the_ai_cannot_judge_the_scan_still_finishes(
     assert ("pip install -r requirements-ai.txt" in out.err) is (why == PACKAGES)
 
 
+def returned_alarm(data):
+    place = {"id": "test-site", "name": "Test", "lat": 31.6585, "lon": 5.9053, "source_url": "u"}
+    return scan.scan(place, "2019-11-20", "2019-10-06", data)[3]
+
+
+@pytest.mark.parametrize("plume", [False, True], ids=["no leak seen", "leaking"])
+@pytest.mark.parametrize("score, alarm", [
+    (0.02, True), (0.98, False), (0.98, np.True_), (0.02, np.False_)])
+def test_scan_hands_back_the_alarm_as_a_plain_yes_or_no(
+        tmp_path, scenes, ai, plume, score, alarm):
+    scenes["2019-11-20"] = fake_scene("2019-11-20", plume=plume)
+    ai.found = SimpleNamespace(score=score, alarm=alarm)
+    assert returned_alarm(tmp_path) is bool(alarm)
+
+
+@pytest.mark.parametrize("part, answer, why", CANNOT_JUDGE.values(), ids=CANNOT_JUDGE)
+def test_scan_hands_back_none_when_the_ai_cannot_judge(tmp_path, scenes, ai, part, answer, why):
+    quiet_day(scenes)
+    setattr(ai, part, answer)
+    assert returned_alarm(tmp_path) is None
+
+
 def test_a_leak_keeps_its_size_when_the_ai_cannot_judge(tmp_path, sizes, ai):
     ai.network = NO_PACKAGES
     run(tmp_path)
