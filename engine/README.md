@@ -1,7 +1,6 @@
 # CH4SE engine
 
-Lists the days that have a free Sentinel-2 satellite image of a place.
-No account or key is needed.
+Gets free Sentinel-2 satellite images. No account or key is needed.
 The catalogue it uses has gaps. It lacks most images from before April 2019 and
 from 2022, and other days can be missing too. So "no image" never proves that
 none was taken.
@@ -16,4 +15,5 @@ You need Python 3.10 or newer. Inside this folder:
 
 ## Run the tests
 
-    pytest   # quick tests, no internet
+    pytest              # quick tests, no internet
+    pytest -m network   # downloads a real satellite image
