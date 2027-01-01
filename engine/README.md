@@ -26,6 +26,12 @@ moment, from the Open-Meteo historical archive. No key is needed.
 from a clean day. Low values can mean methane. Ground that changed between the
 two days can look the same. Missing, cloudy or very dark pixels are left empty.
 
+## Methane picture
+
+`methane_picture(signal)` in `ch4se/pictures.py` turns the signal into colours
+for a PNG. Brighter means a lower signal, and -0.08 or lower is the brightest.
+Empty pixels are black. Each pixel is drawn 2x2, to match the 10 m photo.
+
 ## Plume and verdict
 
 `find_plume(signal)` finds the largest patch of low signal that reaches the
