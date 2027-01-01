@@ -185,6 +185,13 @@ async function readImage(path, alt) {
   }
 }
 
+let preparedPair;
+function loadPair(check) {
+  return Promise.all([
+    readImage(check.photo, 'Satellite photo'), readImage(check.methane, 'Methane view')
+  ]);
+}
+
 async function showImages(check) {
   const request = ++frame;
   $('#loading').hidden = false;
@@ -192,9 +199,9 @@ async function showImages(check) {
   $('#layers').replaceChildren();
   $('#control').hidden = $('#magnify').hidden = true;
   $('#left').textContent = $('#right').textContent = '';
-  const [photo, methane] = await Promise.all([
-    readImage(check.photo, 'Satellite photo'), readImage(check.methane, 'Methane view')
-  ]);
+  const pairReady = preparedPair?.check === check ? preparedPair.images : loadPair(check);
+  preparedPair = null;
+  const [photo, methane] = await pairReady;
   if (request !== frame) return;
   const pair = photo && methane;
   $('#loading').hidden = true;
@@ -469,6 +476,7 @@ async function load() {
   const currentSite = () => sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
 
   function route() {
+    $('#home').classList.remove('approaching');
     if ($('#directory').open) $('#directory').close();
     stop();
     frame++;
@@ -498,21 +506,18 @@ async function load() {
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
       const check = ordered.find(item => item.status === 'leaking') || ordered[0];
-      for (const path of [check.photo, check.methane]) {
-        if (path) new Image().src = '../data/' + path;
-      }
+      preparedPair = { check, images: loadPair(check) };
       $('#home').classList.add('approaching');
       await new Promise(resolve => {
         map.once('moveend', resolve);
         map.flyTo({
           center: [site.lon, site.lat],
           zoom: Math.min(map.getMaxZoom(), Math.max(6, map.getZoom() + 2)),
-          duration: 1050, curve: 1.2
+          duration: 720, curve: 1.2, easing: t => t * t * (3 - 2 * t)
         });
       });
       if (token !== navigation) return;
     }
-    $('#home').classList.remove('approaching');
     if (document.startViewTransition && motion) {
       document.startViewTransition(route);
     } else {
