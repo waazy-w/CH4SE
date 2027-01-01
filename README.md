@@ -25,7 +25,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 ## How it works
 
 1. **Get the images.** Our code downloads free Sentinel-2 satellite images of a place. No account is needed.
-2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place, which we pick by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright.
+2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
 3. **Check the shape.** Does a large patch reach the source? The answer is "leaking", "no leak seen" or "unclear".
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
 5. **Ask a neural network.** A network trained by the UN looks at the same two days and raises an alarm or not. For now this is a separate step, so the website shows no AI result yet.
@@ -38,18 +38,18 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 ## How well it works
 
-We ran one small test on 65 days in 2024, at 33 places. The days come from the [published test list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) of the UN network. A fixed random seed drew them from that list before the run, using only Sentinel-2 days and only places with a listed leak: one day with a leak at each place, and one day without if the list had one. That gave 33 days with a leak and 32 without. None of the places is in the network's training or validation list, or within 5 km of a place that is. For this test a program, not a person, picked the earlier day to compare with: the one with the least cloud or missing data. It did not check that day for leaks. On 11 of the 65 days, the UN's list shows a leak on the comparison day too, and that can hide a leak.
+We ran 65 checks at 33 places across 54 dates in 2024. A check is one place on one date. In every check, the network and our own check used the same satellite images. The checks come from the [published test list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) of the UN network. A fixed random seed drew them from that list before the run, using only Sentinel-2 days and only places with a listed leak: one day with a leak at each place, and one day without if the list had one. That gave 33 checks with a leak and 32 without. None of the places is in the network's training or validation list, or within 5 km of a place that is. For this test a program, not a person, picked the earlier day to compare with: the one with the least cloud or missing data. It did not check that day for leaks. In 11 of the 65 checks, the UN's list shows a leak on the comparison day too, and that can hide a leak.
 
 | | UN network, run by our code | Our own comparison and shape check |
 | --- | --- | --- |
-| Leaks found | 18 of 33 (55%) | 4 of 33 (12%) |
+| Leaks found in checks with a leak | 18 of 33 (55%) | 4 of 33 (12%) |
 | Leaks of 5 tonnes per hour or more | 13 of 17 | 4 of 17 |
 | Smaller leaks | 5 of 16 | 0 of 16 |
-| False alarms on days with no leak | 2 of 32 | 1 of 32 |
-| Days with no clear answer | 11 of 65 | 48 of 65 |
+| False alarms in checks with no leak | 2 of 32 | 1 of 32 |
+| Checks with no clear answer | 11 of 65 | 48 of 65 |
 
 - **The better result is not ours.** We did not make the network. We only ran it on our images.
-- **Our own check did badly.** It could not tell on most days, and it found no leak that the network missed.
+- **Our own check did badly.** It could not tell in most checks, and it found no leak that the network missed.
 - **The test is small.** The 95% interval for the network's 55% runs from 38% to 70%.
 - **"No leak" means the UN's list shows none that day.** A small leak could be missing from the list.
 
