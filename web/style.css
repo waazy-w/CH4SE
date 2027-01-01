@@ -90,11 +90,7 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
 #scene:has(:focus-visible) { outline: 3px solid #2463ba; outline-offset: 4px }
 @media (max-width: 800px) {
   body { font-size: 16px }
-  .imagery-credit { color: #595959; font-size: 14px; padding-bottom: 24px }
-@media print {
-  .imagery-credit { padding: 10pt 0 0; font-size: 9pt; color: #222; break-before: avoid }
-}
-header { padding: 14px 0 }
+  header { padding: 14px 0 }
   article { display: flex; flex-direction: column; align-items: stretch; gap: 20px }
   figure { width: 100% }
   .details { margin: 10px 0 }
