@@ -3,6 +3,7 @@
 import datetime as dt
 import inspect
 import re
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -252,6 +253,8 @@ def test_no_usable_day(sky):
     sky.add("2019-11-10", missing_cols=MID)
     with pytest.raises(NoDayError, match="no usable day .* 2 days"):
         pick()
+    with pytest.raises(NoDayError, match="too cloudy or snowy, or cut off"):
+        pick()
     with pytest.raises(NoDayError, match="launched on 2015-06-23"):
         pick("0001-01-05")
 
@@ -265,6 +268,85 @@ def test_no_day_to_compare_with(sky):
         pick()
     sky.add("2019-08-22")                             # 90 days before
     assert pick().clean == "2019-08-22"
+
+
+def test_the_limit_of_hidden_pixels(sky):  # 30% of the 100 x 100 pixel square
+    sky.add("2019-11-20", hidden=3001)
+    sky.add("2019-11-10", hidden=3000)
+    sky.add("2019-11-05")
+    assert pick().day == "2019-11-10"
+
+
+@pytest.mark.parametrize("ago, found", [(90, True), (91, False)])
+def test_the_default_look_back(sky, ago, found):
+    day = str(dt.date(2019, 11, 20) - dt.timedelta(days=ago))
+    sky.add(day)
+    sky.add("2019-08-01")
+    if found:
+        assert pick().day == day
+    else:
+        with pytest.raises(NoDayError, match="no image"):
+            pick()
+
+
+def test_the_day_to_compare_with_has_the_place_inside(sky):
+    sky.add("2019-11-20")
+    sky.add("2019-11-10", missing_cols=MID + 1)  # half the square is still in the image
+    with pytest.raises(NoDayError, match="no day to compare"):
+        pick()
+
+
+@pytest.mark.parametrize("local_hours", [-12, 14])
+def test_today_is_the_day_in_utc(sky, monkeypatch, local_hours):
+    # A clock whose local day is not the day in UTC.
+    utc_hour = 23 if local_hours > 0 else 1
+    instant = dt.datetime(2019, 11, 20, utc_hour, tzinfo=dt.timezone.utc)
+    local = instant.astimezone(dt.timezone(dt.timedelta(hours=local_hours))).replace(tzinfo=None)
+
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else local
+
+        @classmethod
+        def today(cls):
+            return local
+
+    class Date(dt.date):
+        @classmethod
+        def today(cls):
+            return local.date()
+
+    monkeypatch.setattr(days, "dt", SimpleNamespace(
+        datetime=Clock, date=Date, timedelta=dt.timedelta, timezone=dt.timezone))
+    for day in ("2019-11-21", "2019-11-20", "2019-11-10"):
+        sky.add(day)
+    assert pick_days(LAT, LON).day == "2019-11-20"
+
+
+@pytest.mark.parametrize("failing", ["2019-11-20", "2019-11-10"])  # the day, the one before
+@pytest.mark.parametrize("error", [KeyError, TypeError])
+def test_an_unexpected_error_is_not_swallowed(sky, monkeypatch, failing, error):
+    for day in ("2019-11-20", "2019-11-10", "2019-11-05"):
+        sky.add(day)
+
+    def read(href, lat, lon, size):
+        if href.startswith(failing):
+            raise error("a fault in the code")
+        return sky.reader(href, lat, lon, size)
+
+    monkeypatch.setattr(images, "_read", read)
+    with pytest.raises(error):
+        days.main([str(LAT), str(LON), "--before", "2019-11-20"])
+
+
+def test_days_in_the_future(sky):
+    today = dt.datetime.now(dt.timezone.utc).date()
+    with pytest.raises(NoDayError, match=f"in the future .*today is {today}"):
+        pick(str(today + dt.timedelta(days=200)))
+    sky.add(str(today - dt.timedelta(days=1)))
+    sky.add(str(today - dt.timedelta(days=6)))
+    assert pick(str(today + dt.timedelta(days=5))).day == str(today - dt.timedelta(days=1))
 
 
 @pytest.mark.parametrize("before", ["2019-02-30", "20191120", "yesterday", ""])
@@ -291,7 +373,7 @@ def test_the_command(sky, capsys):
     out = capsys.readouterr().out
     assert "2019-11-20, 0.01% hidden" in out and "2019-11-10, 0.00% hidden" in out
     assert "tile 31SGR, orbit 22" in out and "It may hold a leak too" in out
-    assert re.search(r"python -m ch4se.scan .*--lat -31.6585 --lon -5.9053 --date 2019-11-20 "
+    assert re.search(r"python -m ch4se.scan .*--lat=-31.6585 --lon=-5.9053 --date 2019-11-20 "
                      r"--clean 2019-11-10 --tile 31SGR", out)
 
 

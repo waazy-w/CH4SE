@@ -63,11 +63,15 @@ def _newest_usable(lat, lon, first, last):
             hidden = _hidden(near)
             if near.all() and hidden <= MAX_HIDDEN and _orbit(item) is not None:
                 return item, hidden
+    today = dt.datetime.now(dt.timezone.utc).date()
+    if not days and first > today:
+        raise NoDayError(f"no image can exist yet: {first} to {last} is in the future "
+                         f"(today is {today}, UTC)")
     if not days:
         raise NoDayError(f"the catalogue has no image of {lat}, {lon} from {first} to {last}; "
                          "it has gaps, so one may still exist")
     raise NoDayError(f"no usable day for {lat}, {lon} from {first} to {last}: on all "
-                     f"{len(days)} days with an image the place is too cloudy or cut off")
+                     f"{len(days)} days with an image the place is too cloudy or snowy, or cut off")
 
 
 def _clearest_before(lat, lon, target):
@@ -160,7 +164,7 @@ def main(argv=None):
           f"tile {found.tile}, orbit {found.orbit}\n"
           "The day to compare with is only the clearest earlier day. It may hold a leak too.\n"
           "Next, with your own id, name and source:\n"
-          f"python -m ch4se.scan --id ID --name NAME --lat {lat} --lon {lon} "
+          f"python -m ch4se.scan --id ID --name NAME --lat={lat} --lon={lon} "
           f"--date {found.day} --clean {found.clean} --tile {found.tile} --source-url URL")
 
 
