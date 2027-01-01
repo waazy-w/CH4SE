@@ -1005,6 +1005,16 @@ def test_an_alarm_never_makes_a_leak(tmp_path, scenes, ai):
     assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("unclear", 0.98)
 
 
+def test_an_alarm_never_makes_a_leak_of_an_unclear_plume(tmp_path, sizes, ai, monkeypatch):
+    plumes = []
+    monkeypatch.setattr(scan, "judge", lambda plume: plumes.append(plume) or "unclear")
+    ai.found = PLUME
+    run(tmp_path)
+    assert plumes[0].pixels > 0
+    assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("unclear", 0.98)
+    assert stored_size(tmp_path) == (None,) * 4 and sizes.calls == []
+
+
 @pytest.mark.parametrize("found, text", [(NO_PLUME, NO_PLUME_TEXT), (PLUME, PLUME_TEXT)])
 def test_the_ai_never_lowers_a_leak(tmp_path, sizes, ai, capsys, found, text):
     ai.found = found
