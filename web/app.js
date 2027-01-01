@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector);
-const labels = { leaking: 'Leaking', clear: 'Clear', unclear: 'Unclear' };
+const labels = { leaking: 'Leaking', no_leak_seen: 'No leak seen', unclear: 'Inconclusive' };
+const statusLabel = status => labels[status] ?? 'Unknown';
 const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
   dateStyle: 'long', timeZone: 'UTC'
 });
@@ -88,12 +89,12 @@ function buildMap(sites) {
       pin.href = '#' + encodeURIComponent(site.id);
       pin.className = 'pin';
       const latest = latestCheck(site);
-      pin.dataset.state = latest.status;
-      pin.setAttribute('aria-label', site.name + ', ' + labels[latest.status] + ', ' + dateLabel(latest.date));
+      if (latest.status != null) pin.dataset.state = latest.status;
+      pin.setAttribute('aria-label', site.name + ', ' + statusLabel(latest.status) + ', ' + dateLabel(latest.date));
       const tag = document.createElement('span');
       tag.textContent = site.name;
       const stamp = document.createElement('small');
-      stamp.textContent = labels[latest.status] + ' · ' + dateLabel(latest.date);
+      stamp.textContent = statusLabel(latest.status) + ' · ' + dateLabel(latest.date);
       tag.append(stamp);
       tag.hidden = sites.length > 1;
       pin.append(tag);
@@ -254,7 +255,7 @@ function openSite(site) {
     const days = (Date.parse(sightings.at(-1).date) - Date.parse(sightings[0].date)) / 86400000;
     const count = document.createElement('strong');
     count.textContent = days + (days === 1 ? ' day' : ' days');
-    $('#span').replaceChildren(count, ' between first and last sightings');
+    $('#span').replaceChildren(count, ' between first and last detections');
   }
 
   const play = $('#play');
@@ -265,7 +266,7 @@ function openSite(site) {
   if (!timeline.hidden) checks.forEach((check, index) => {
     const button = document.createElement('button');
     button.dataset.state = check.status;
-    button.setAttribute('aria-label', dateLabel(check.date) + ' · ' + labels[check.status]);
+    button.setAttribute('aria-label', dateLabel(check.date) + ' · ' + statusLabel(check.status));
     button.onmouseenter = button.onfocus = () => {
       const rect = button.getBoundingClientRect();
       button.style.setProperty('--tip', Math.min(innerWidth - 116, Math.max(116, rect.left + rect.width / 2)) - rect.left + 'px');
@@ -280,10 +281,10 @@ function openSite(site) {
     Array.from(timeline.children).forEach((button, i) =>
       button.setAttribute('aria-pressed', String(i === index)));
     $('#status').dataset.state = check.status;
-    $('#status').textContent = labels[check.status] || 'Unknown';
+    $('#status').textContent = statusLabel(check.status);
     $('#review').textContent = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
     const newest = checks.at(-1);
-    $('#last').textContent = 'Last checked ' + dateLabel(newest.date) + ' · ' + labels[newest.status];
+    $('#last').textContent = 'Last checked ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
     $('#last').hidden = checks.length === 1;
     measurements(check);
     const loaded = showImages(check);
@@ -336,13 +337,13 @@ function setupDirectory(sites) {
       description.textContent = site.name;
       const latest = latestCheck(site);
       const stamp = document.createElement('small');
-      stamp.textContent = labels[latest.status] + ' · Last checked ' + dateLabel(latest.date);
+      stamp.textContent = statusLabel(latest.status) + ' · Last checked ' + dateLabel(latest.date);
       description.append(stamp);
       link.append(description);
       list.append(link);
     }
     $('#count').textContent = matches.length + (matches.length === 1 ? ' location' : ' locations');
-    if (!matches.length) list.textContent = 'No sightings match your search.';
+    if (!matches.length) list.textContent = 'No sites match your search.';
     list.scrollTop = 0;
   }
 
@@ -381,7 +382,7 @@ function setupSearch(sites) {
       name, type, bounds, key: normalize(name), aliases: normalize(aliases).split('|'),
       context: normalize(type)
     }));
-    message = 'No matching places or sightings.';
+    message = 'No matching places or sites.';
   }).catch(() => {
     message = 'Place search unavailable. Try a tracked site.';
   }).finally(() => {
@@ -420,7 +421,9 @@ function setupSearch(sites) {
     const tracked = sites.filter(site => terms.every(term => normalize(site.name).includes(term)));
     function addSites() {
       for (const site of tracked) {
-        addResult(site.name, 'Open sighting', () => { location.hash = encodeURIComponent(site.id); });
+        const status = latestCheck(site).status;
+        const label = status == null ? 'Not checked yet' : statusLabel(status);
+        addResult(site.name, 'View site · ' + label, () => { location.hash = encodeURIComponent(site.id); });
       }
     }
     const regionFirst = matches[0]?.score === 0 && !matches[0].place.type.startsWith('City ·');
@@ -486,7 +489,7 @@ async function load() {
     loadReport(site);
     $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
-    document.title = 'CH₄SE · ' + (site?.name || 'Methane sightings');
+    document.title = 'CH₄SE · ' + (site?.name || 'Methane monitoring');
     if (site) openSite(site);
     else if (map) {
       map.resize();

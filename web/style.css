@@ -52,7 +52,7 @@ select:disabled { appearance: none; padding: 0; border: 0; background: none; opa
 b { color: #865500; font-weight: 600 }
 b::before { content: '●'; font-size: .75em; margin-right: 7px }
 [data-state=leaking] { color: #ae361d }
-[data-state=clear] { color: #006956 }
+[data-state=no_leak_seen] { color: #006956 }
 figure { margin: 0; width: min(100%, 75vh); justify-self: end }
 figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
 #scene { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 1; background: #151e22; color: white }
@@ -184,9 +184,22 @@ html:has(#directory[open]) { overflow: hidden }
 .approaching .map-frame { pointer-events: none }
 
 [data-state=leaking] { --marker: #ff8454 }
-[data-state=clear] { --marker: #53d4ac }
+[data-state=no_leak_seen] { --marker: #53d4ac }
 [data-state=unclear] { --marker: #f5c44b }
 .pin:not([data-state]) { --marker: #eee }
+/* Only methane detections pulse. Match pin shapes to the map legend. */
+.pin:is([data-state=no_leak_seen], [data-state=unclear])::before {
+  box-shadow: 0 1px 4px #0009;
+  width: 14px;
+  height: 14px;
+}
+.pin[data-state=no_leak_seen]::before, .legend [data-state=no_leak_seen]::before {
+  border-radius: 2px;
+}
+.pin[data-state=unclear]::before, .legend [data-state=unclear]::before {
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
 .pin span { color: #191919; padding: 9px 13px }
 .pin small, #sightings small { display: block; color: #555; font-size: 13px; font-weight: 500; margin-top: 2px }
 .legend { margin-top: 14px; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: #555 }
