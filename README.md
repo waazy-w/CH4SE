@@ -38,7 +38,7 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 ## How well it works
 
-We ran one small test on 65 days in 2024, at 33 places. The days come from the [published test list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) of the UN network. A fixed random seed drew them from that list before the run: one day with a leak at each place, and one day without if the list had one. That gave 33 days with a leak and 32 without. None of the places is in the network's training or validation list, or within 5 km of a place that is. For this test a program picked the clean day to compare with, not a person.
+We ran one small test on 65 days in 2024, at 33 places. The days come from the [published test list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) of the UN network. A fixed random seed drew them from that list before the run, using only Sentinel-2 days and only places with a listed leak: one day with a leak at each place, and one day without if the list had one. That gave 33 days with a leak and 32 without. None of the places is in the network's training or validation list, or within 5 km of a place that is. For this test a program, not a person, picked the earlier day to compare with: the one with the least cloud or missing data. It did not check that day for leaks. On 11 of the 65 days, the UN's list shows a leak on the comparison day too, and that can hide a leak.
 
 | | UN network, run by our code | Our own comparison and shape check |
 | --- | --- | --- |
