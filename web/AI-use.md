@@ -5,9 +5,12 @@
 - Codex updated the typography, wordmark and white page layout.
 - Codex built the map, site navigation and draggable image comparison.
 - Codex built date playback, the sighting interval and the display of measured ranges and confidence.
-- Codex drafted the Algeria report using the shared check and its linked study and added a printable report view. Human review is pending.
+- Codex built the printable evidence report view. The Algeria draft is local and awaits human review before publication.
 - Codex added search for tracked sites and a short fade between the map and site pages.
 - Codex indexed Natural Earth 1:10m countries, states and provinces, and populated places for map search. Continent bounds and selected mainland views are approximate.
 - Codex styled the map with OpenFreeMap’s Natural Earth relief, adaptive borders and reduced-motion support.
 - Codex built the searchable sightings directory and tested scrolling and sorting with 37 temporary locations.
 - Codex implemented the map approach, latest-check markers, synchronized image magnification, timeline date labels and print styling. It tested the interface in Chrome with simulated touch and a throttled connection and drafted the demo sequence.
+- Codex integrated the date catalog, satellite reader and wind lookup in a local archive exporter. It built and tested the web views for satellite photos without methane results.
+- Codex replaced autoplay with manual date navigation and verified the endpoints across 11 dates in WebKit.
+- Codex replaced the divider with Normal and Infrared controls and added directional slides between satellite dates.

@@ -346,11 +346,53 @@ def test_tile_may_be_lower_case(monkeypatch, tmp_path):
     assert s.tile == "31SGR"
 
 
+def load_with(monkeypatch, tmp_path, properties):
+    item = make_item(tmp_path, "a")
+    item["properties"].update(properties)
+    serve(monkeypatch, [item])
+    return images.load_scene(LAT, LON, "2019-11-20", size_km=0.4)
+
+
+@pytest.mark.parametrize("elevation, incidence, sun, view", [
+    (36.25, 9.5, 53.75, 9.5),
+    (90, 0, 0.0, 0.0),
+])
+def test_load_scene_gives_the_angles(monkeypatch, tmp_path, elevation, incidence,
+                                     sun, view):
+    s = load_with(monkeypatch, tmp_path, {"view:sun_elevation": elevation,
+                                          "view:incidence_angle": incidence})
+    assert (s.sun_zenith, s.view_zenith) == (sun, view)
+    assert type(s.sun_zenith) is type(s.view_zenith) is float
+
+
+def test_load_scene_without_angles(monkeypatch, tmp_path):
+    s = load_with(monkeypatch, tmp_path, {})
+    assert s.sun_zenith is None and s.view_zenith is None
+
+
+@pytest.mark.parametrize("name, field, value", [
+    *[("view:sun_elevation", "sun_zenith", v)
+      for v in (None, NAN, INF, -INF, "36.3", True, [36.3], 0, -5, 90.1, 10**30)],
+    *[("view:incidence_angle", "view_zenith", v)
+      for v in (None, NAN, INF, -INF, "9.9", True, [9.9], 90, -0.1, 180, 10**30)],
+])
+def test_load_scene_leaves_a_bad_angle_empty(monkeypatch, tmp_path, name, field,
+                                             value):
+    good = {"view:sun_elevation": 36.25, "view:incidence_angle": 9.5}
+    s = load_with(monkeypatch, tmp_path, {**good, name: value})
+    assert getattr(s, field) is None
+    other = "view_zenith" if field == "sun_zenith" else "sun_zenith"
+    assert getattr(s, other) is not None
+    assert s.b11.shape == (20, 20)
+
+
 @pytest.mark.network
 def test_real_scene():
     s = images.load_scene(31.6585, 5.9053, "2019-11-20", tile="31SGR")
     assert s.item_id.startswith("S2A_T31SGR_20191120")
     assert s.orbit == 22
+    assert 53 < s.sun_zenith < 55
+    assert 9 < s.view_zenith < 11
     assert s.b11.shape == s.b12.shape == s.bad.shape == (500, 500)
     assert s.rgb.shape == (1000, 1000, 3)
     assert 0.1 < np.nanmedian(s.b11) < 1

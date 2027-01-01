@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const labels = { leaking: 'Leaking', no_leak_seen: 'No leak seen', unclear: 'Inconclusive' };
+const labels = { leaking: 'Leaking', no_leak_seen: 'No leak seen', unclear: 'Inconclusive', archive: 'Photo only' };
 const statusLabel = status => labels[status] ?? 'Unknown';
 const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
   dateStyle: 'long', timeZone: 'UTC'
@@ -8,7 +8,10 @@ let map;
 let frame = 0;
 
 function latestCheck(site) {
-  return site.checks.reduce((last, check) => check.date > last.date ? check : last);
+  return site.checks.reduce((last, check) => {
+    if (check.date === last.date) return check.status === 'leaking' ? check : last;
+    return check.date > last.date ? check : last;
+  });
 }
 
 function worldView() {
@@ -115,15 +118,26 @@ function buildMap(sites) {
   }
 }
 
-function updateSplit() {
-  const percent = Math.round(Number($('#split').value));
-  $('#scene').style.setProperty('--split', $('#split').value + '%');
-  $('#split').setAttribute('aria-valuetext', percent + '% photo, ' + (100 - percent) + '% methane');
+let preferredView = 'normal';
+function selectView(view) {
+  const active = $('#layers').lastElementChild;
+  if (!active) return;
+  for (const image of active.children) {
+    image.hidden = image.dataset.view !== view;
+  }
+  $('#normal').setAttribute('aria-pressed', String(view === 'normal'));
+  $('#infrared').setAttribute('aria-pressed', String(view === 'infrared'));
+  $('#view-caption').textContent = view === 'infrared'
+    ? 'Methane view from processed infrared data'
+    : $('#infrared').disabled ? 'Satellite photo · No methane image available' : 'Natural-color satellite photo';
 }
-$('#split').oninput = updateSplit;
-updateSplit();
+for (const view of ['normal', 'infrared']) {
+  $('#' + view).onclick = () => {
+    preferredView = view;
+    selectView(view);
+  };
+}
 
-// Transform both images together while keeping the divider in viewport coordinates.
 const scene = $('#scene');
 let zoom = 1;
 let offsetX = 0;
@@ -152,10 +166,7 @@ new ResizeObserver(() => moveImages(offsetX, offsetY)).observe(scene);
 
 let drag;
 scene.onpointerdown = event => {
-  if (zoom === 1 || !event.isPrimary || event.button || event.target.closest('#magnify')) return;
-  const x = event.clientX - scene.getBoundingClientRect().left;
-  const divider = scene.clientWidth * Number($('#split').value) / 100;
-  if (!$('#control').hidden && Math.abs(x - divider) <= 28) return;
+  if (zoom === 1 || !event.isPrimary || event.button || event.target.closest('button')) return;
   event.preventDefault();
   scene.setPointerCapture(event.pointerId);
   drag = { x: event.clientX - offsetX, y: event.clientY - offsetY };
@@ -173,11 +184,11 @@ scene.onkeydown = event => {
   }
 };
 
-async function readImage(path, alt) {
+async function readImage(path, alt, base = '../data/') {
   if (!path) return null;
   const image = new Image();
   image.alt = alt;
-  image.src = '../data/' + path;
+  image.src = base + path;
   try {
     await image.decode();
     return image;
@@ -189,43 +200,58 @@ async function readImage(path, alt) {
 let preparedPair;
 function loadPair(check) {
   return Promise.all([
-    readImage(check.photo, 'Satellite photo'), readImage(check.methane, 'Methane view')
+    readImage(check.photo, 'Satellite photo', check.photoBase), readImage(check.methane, 'Methane view')
   ]);
 }
 
 async function showImages(check) {
   const request = ++frame;
+  const layers = $('#layers');
+  const old = layers.lastElementChild;
+  if (old) {
+    old.getAnimations().forEach(animation => animation.cancel());
+    layers.replaceChildren(old);
+  }
   $('#loading').hidden = false;
-  $('#scene').setAttribute('aria-busy', 'true');
-  $('#layers').replaceChildren();
-  $('#control').hidden = $('#magnify').hidden = true;
-  $('#left').textContent = $('#right').textContent = '';
-  const pairReady = preparedPair?.check === check ? preparedPair.images : loadPair(check);
+  scene.setAttribute('aria-busy', 'true');
+  $('#normal').disabled = $('#infrared').disabled = true;
+  $('#view-caption').textContent = '';
+  const pairReady = preparedPair && preparedPair.check === (check.original || check) ? preparedPair.images : loadPair(check);
   preparedPair = null;
   const [photo, methane] = await pairReady;
   if (request !== frame) return;
-  const pair = photo && methane;
   $('#loading').hidden = true;
-  $('#scene').setAttribute('aria-busy', 'false');
-  $('#magnify').hidden = !photo && !methane;
-  for (const image of [photo, methane].filter(Boolean)) {
-    const layer = document.createElement('div');
-    image.draggable = false;
-    layer.append(image);
-    $('#layers').append(layer);
+  scene.setAttribute('aria-busy', 'false');
+  $('#magnify').hidden = $('#control').hidden = !photo && !methane;
+  if (!photo && !methane) {
+    layers.textContent = 'Images unavailable';
+    return;
   }
-  if (!photo && !methane) $('#layers').textContent = 'Images unavailable';
-  $('#left').textContent = photo ? 'Satellite photo' : 'Photo unavailable';
-  $('#right').textContent = methane ? 'Methane view' : 'Methane view unavailable';
-  $('#hint').hidden = $('#control').hidden = !pair;
-}
 
-let timer;
-let playing = false;
-function stop() {
-  playing = false;
-  clearTimeout(timer);
-  $('#play').textContent = 'Play';
+  const incoming = document.createElement('div');
+  incoming.dataset.date = check.date;
+  for (const image of [photo, methane].filter(Boolean)) {
+    image.draggable = false;
+    image.dataset.view = image === photo ? 'normal' : 'infrared';
+    incoming.append(image);
+  }
+  if (!old) layers.replaceChildren();
+  layers.append(incoming);
+  $('#normal').disabled = !photo;
+  $('#infrared').disabled = !methane;
+  selectView(!photo ? 'infrared' : !methane ? 'normal' : preferredView);
+
+  if (!old) return;
+  if (old.dataset.date === check.date || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    old.remove();
+    return;
+  }
+  old.setAttribute('aria-hidden', 'true');
+  const direction = check.date > old.dataset.date ? 1 : -1;
+  const timing = { duration: 370, easing: 'cubic-bezier(.25,.7,.25,1)' };
+  old.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(' + (-100 * direction) + '%)' }], timing)
+    .onfinish = () => old.remove();
+  incoming.animate([{ transform: 'translateX(' + (100 * direction) + '%)' }, { transform: 'translateX(0)' }], timing);
 }
 
 function measurements(check) {
@@ -238,16 +264,97 @@ function measurements(check) {
   for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
+// Archive dates have no detection status. Never include them in map markers,
+// latest checks, or the count of days between actual methane sightings.
+function timelineRows(site) {
+  const captures = new Map();
+  for (const capture of site.archive || []) {
+    const date = capture?.date;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) continue;
+    if (capture.time != null && (typeof capture.time !== 'string' ||
+        !Number.isFinite(Date.parse(capture.time)))) continue;
+    captures.set(date, capture);
+  }
+
+  // Only archive metadata is indexed by date. Two checks can share a day.
+  const rows = site.checks.map(original => ({
+    ...original, original, capture: captures.get(original.date)
+  }));
+  for (const check of site.checks) captures.delete(check.date);
+  for (const [date, capture] of captures) {
+    if (typeof capture.photo !== 'string' || !capture.photo.trim()) continue;
+    rows.push({
+      date, status: 'archive', photo: capture.photo, capture,
+      photoBase: 'archive/' + encodeURIComponent(site.id) + '/'
+    });
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function showWeather(capture) {
+  $('#weather').hidden = $('#credit').hidden = !capture?.time;
+  if (!capture?.time) return;
+  $('#acquired').textContent = new Date(capture.time).toISOString().slice(11, 16) + ' UTC';
+  const link = $('#scene-link');
+  link.hidden = typeof capture.item !== 'string' || !capture.item.trim();
+  if (link.hidden) link.removeAttribute('href');
+  else link.href = 'https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a/items/' +
+    encodeURIComponent(capture.item);
+  const wind = capture.wind;
+  const field = $('#wind');
+  if (!wind || !Number.isFinite(wind.speed) || wind.speed < 0 || !Number.isFinite(wind.bearing)) {
+    field.textContent = 'Unavailable';
+    return;
+  }
+  const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const arrow = document.createElement('span');
+  arrow.className = 'wind-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '↑';
+  arrow.style.transform = 'rotate(' + wind.bearing + 'deg)';
+  const towards = directions[(Math.round(wind.bearing / 45) % 8 + 8) % 8];
+  if (wind.speed < 0.005) field.textContent = 'Calm';
+  else field.replaceChildren(arrow, ' ' + wind.speed.toFixed(2) + ' m/s toward ' + towards);
+}
+
 function openSite(site) {
+  preferredView = 'normal';
   setZoom(1);
   $('#meaning').open = false;
+  $('#layers').replaceChildren();
   $('#place').textContent = site.name;
-  const checks = [...site.checks].sort((a, b) => a.date.localeCompare(b.date));
+  $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
+  $('#source').href = site.source_url || '';
+  return setupDates(site);
+}
+
+// Add late archive dates without resetting the selected check, zoom or image.
+function setupDates(site, selected) {
+  const checks = timelineRows(site);
+  const newest = latestCheck(site);
+  const photosOnly = checks.filter(item => item.status === 'archive').length;
+  $('#archive-summary').hidden = !photosOnly;
+  $('#archive-summary').textContent = photosOnly + (photosOnly === 1 ? ' date' : ' dates') + ' without a methane check';
   const picker = $('#day');
   picker.replaceChildren();
-  for (const check of checks) picker.add(new Option(dateLabel(check.date), check.date));
+  const dayLabels = checks.map((check, index) => {
+    const date = check.date;
+    const repeated = date === checks[index - 1]?.date || date === checks[index + 1]?.date;
+    const label = dateLabel(date) + ' · ' + statusLabel(check.status);
+    if (repeated) {
+      const number = index - checks.findIndex(item => item.date === date) + 1;
+      const name = label + ' (' + number + ')';
+      picker.add(new Option(name, date + '-' + number));
+      return name;
+    }
+    picker.add(new Option(dateLabel(date), date));
+    return label;
+  });
   const sightings = checks.filter(check => check.status === 'leaking');
-  picker.value = (sightings.at(-1) || checks.at(-1)).date;
+  const initial = checks.find(row => selected && row.original === selected) ||
+    sightings.at(-1) || checks.find(row => row.original === newest);
+  picker.selectedIndex = checks.indexOf(initial);
   picker.disabled = checks.length === 1;
   $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
   $('#span').hidden = sightings.length < 2;
@@ -258,63 +365,51 @@ function openSite(site) {
     $('#span').replaceChildren(count, ' between first and last detections');
   }
 
-  const play = $('#play');
-  play.hidden = checks.length < 2;
+  const previous = $('#previous');
+  const next = $('#next');
+  previous.hidden = next.hidden = picker.disabled;
+  $('#date-label').hidden = !picker.disabled;
   const timeline = $('#timeline');
   timeline.replaceChildren();
   timeline.hidden = checks.length < 2;
   if (!timeline.hidden) checks.forEach((check, index) => {
     const button = document.createElement('button');
     button.dataset.state = check.status;
-    button.setAttribute('aria-label', dateLabel(check.date) + ' · ' + statusLabel(check.status));
+    button.setAttribute('aria-label', dayLabels[index]);
     button.onmouseenter = button.onfocus = () => {
       const rect = button.getBoundingClientRect();
       button.style.setProperty('--tip', Math.min(innerWidth - 116, Math.max(116, rect.left + rect.width / 2)) - rect.left + 'px');
     };
-    button.onclick = () => { stop(); render(index); };
+    button.onclick = () => render(index);
     timeline.append(button);
   });
 
-  async function render(index) {
+  function render(index, keepImage = false) {
+    previous.disabled = index === 0;
+    next.disabled = index === checks.length - 1;
     picker.selectedIndex = index;
     const check = checks[index];
     Array.from(timeline.children).forEach((button, i) =>
       button.setAttribute('aria-pressed', String(i === index)));
     $('#status').dataset.state = check.status;
     $('#status').textContent = statusLabel(check.status);
-    $('#review').textContent = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
-    const newest = checks.at(-1);
-    $('#last').textContent = 'Last checked ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
+    const photoOnly = check.status === 'archive';
+    $('#estimates').hidden = $('#meaning').hidden = photoOnly;
+    const review = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
+    const cloudy = check.capture?.mostly_cloudy === true;
+    $('#review').textContent = [photoOnly ? '' : review, cloudy ? 'Mostly cloudy' : ''].filter(Boolean).join(' · ');
+    $('#review').hidden = photoOnly && !cloudy;
+    showWeather(check.capture);
+    $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
     $('#last').hidden = checks.length === 1;
     measurements(check);
-    const loaded = showImages(check);
-    const current = frame;
-    await loaded;
-    if (current !== frame || !playing) return;
-    if (index === checks.length - 1) return stop();
-    const next = checks[index + 1];
-    for (const path of [next.photo, next.methane]) {
-      if (path) new Image().src = '../data/' + path;
-    }
-    timer = setTimeout(() => render(index + 1), 1300);
+    if (!keepImage) showImages(check);
   }
-  picker.onchange = () => { stop(); render(picker.selectedIndex); };
-  let resumeAt = 0;
-  play.onclick = () => {
-    if (playing) {
-      resumeAt = picker.selectedIndex;
-      stop();
-      play.textContent = 'Resume';
-      return;
-    }
-    const start = play.textContent === 'Resume' ? resumeAt : 0;
-    playing = true;
-    play.textContent = 'Pause';
-    render(start);
-  };
-  render(picker.selectedIndex);
-  $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
-  $('#source').href = site.source_url || '';
+  picker.onchange = () => render(picker.selectedIndex);
+  previous.onclick = () => render(picker.selectedIndex - 1);
+  next.onclick = () => render(picker.selectedIndex + 1);
+  render(picker.selectedIndex, !!selected && initial.original === selected);
+  return () => checks[picker.selectedIndex]?.original;
 }
 
 const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
@@ -480,24 +575,49 @@ async function load() {
   let navigation = 0;
   const currentSite = () => sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
 
+  function archiveFor(site) {
+    site.archiveRequest ??= fetch('archive/' + encodeURIComponent(site.id) + '/index.json', {
+      signal: AbortSignal.timeout(5000)
+    }).then(async response => {
+      const rows = response.ok ? await response.json() : null;
+      if (Array.isArray(rows)) site.archive = rows;
+    }).catch(() => {
+      // The real checks remain usable. Reopening the site retries the archive.
+    }).finally(() => { site.archiveRequest = null; });
+    return site.archiveRequest;
+  }
+
+  function displaySite(site) {
+    const version = navigation;
+    const selected = openSite(site);
+    if (site.archive) return;
+    const summary = $('#archive-summary');
+    summary.hidden = false;
+    summary.textContent = 'Loading more dates…';
+    archiveFor(site).then(() => {
+      if (version !== navigation || currentSite() !== site) return;
+      if (site.archive?.length) setupDates(site, selected());
+      else summary.hidden = true;
+    });
+  }
+
   function route() {
     $('#home').classList.remove('approaching');
     if ($('#directory').open) $('#directory').close();
-    stop();
     frame++;
     const site = currentSite();
-    loadReport(site);
     $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
+    loadReport(site);
     document.title = 'CH₄SE · ' + (site?.name || 'Methane monitoring');
-    if (site) openSite(site);
-    else if (map) {
+    window.scrollTo(0, 0);
+    if (site) return displaySite(site);
+    if (map) {
       map.resize();
       if (previousView) map.jumpTo(previousView);
       previousView = null;
     }
     else buildMap(sites);
-    window.scrollTo(0, 0);
   }
   window.onhashchange = async () => {
     const token = ++navigation;
@@ -511,6 +631,7 @@ async function load() {
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
       const check = ordered.find(item => item.status === 'leaking') || ordered[0];
+      if (!site.archive) archiveFor(site);
       preparedPair = { check, images: loadPair(check) };
       $('#home').classList.add('approaching');
       await new Promise(resolve => {
@@ -523,8 +644,12 @@ async function load() {
       });
       if (token !== navigation) return;
     }
-    if (document.startViewTransition && motion) {
-      document.startViewTransition(route);
+    if (document.startViewTransition && motion && !document.hidden) {
+      const transition = document.startViewTransition(route);
+      // A second navigation can skip the animation before it starts.
+      transition.ready.catch(error => {
+        if (error.name !== 'AbortError' && error.name !== 'InvalidStateError') console.error(error);
+      });
     } else {
       route();
     }
