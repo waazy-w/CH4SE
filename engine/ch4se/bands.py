@@ -23,12 +23,12 @@ class Bands:
     bad: np.ndarray     # bool (H, W): cloud, shadow, snow, or any band missing
 
 
-def load_bands(lat, lon, day, tile=None, size_km=2) -> Bands:
+def load_bands(lat, lon, day, tile=None, size_km=2, item_ids=None) -> Bands:
     """The six bands of the same image and ground that load_scene picks.
 
     B11 and B12 only exist at 20 m; they are enlarged without moving them.
     """
-    scene = images.load_scene(lat, lon, day, tile, size_km)
+    scene = images.load_scene(lat, lon, day, tile, size_km, item_ids)
     items = {i["id"]: i for i in images._search(lat, lon, day, day)}
     assets = items[scene.item_id]["assets"]
     size = len(scene.b11)  # pixels at 20 m
