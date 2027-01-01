@@ -1,17 +1,21 @@
 """Offline tests of the scan command with fake scenes."""
 
 import json
+import sys
 import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from ch4se import scan
+from ch4se import scan, size
 from ch4se.images import NoImageError, Scene
 from ch4se.methane import methane_signal
 from ch4se.pictures import methane_picture
+from ch4se.size import CAUTION, Size
+from ch4se.wind import NoWindError, Wind
 
 N = 50  # 20 m pixels
 
@@ -73,6 +77,7 @@ def test_new_file(tmp_path, scenes, capsys):
         "checks": [{
             "date": "2019-11-20", "status": "leaking", "confidence": None,
             "tonnes_per_hour": None, "tonnes_low": None, "tonnes_high": None,
+            "size_note": "the satellite is not Sentinel-2A, 2B or 2C",
             "photo": folder + "photo.png", "methane": folder + "methane.png",
             "checked_by_person": False}],
         "report": None}]
@@ -508,3 +513,249 @@ def test_interrupt_leaves_no_temporary_files(tmp_path, scenes, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         run(tmp_path)
     assert not list(tmp_path.rglob("*.tmp"))
+
+
+SIZES = "tonnes_per_hour", "tonnes_low", "tonnes_high", "size_note"
+
+
+@pytest.fixture
+def sizes(scenes, monkeypatch):
+    """A leak day and a clean day that differ in all a size needs, with fake wind and size.
+
+    Set sizes.wind or sizes.size to an answer or an exception; calls are recorded.
+    """
+    def scene(day, satellite, hour, sun, view):
+        made = fake_scene(day, plume=day == "2019-11-20")
+        made.item_id = f"{satellite}_T31SGR_{day.replace('-', '')}T102000_L2A"
+        made.time = f"{day}T{hour}:20:00Z"
+        made.sun_zenith, made.view_zenith = sun, view
+        return made
+
+    scenes["2019-11-20"] = scene("2019-11-20", "S2A", 10, 53.0, 4.0)
+    scenes["2019-10-06"] = scene("2019-10-06", "S2B", 11, 40.0, 8.0)
+    fake = SimpleNamespace(
+        day=scenes["2019-11-20"], clean=scenes["2019-10-06"], winds=[], calls=[],
+        wind=Wind(u=3.0, v=4.0, speed=5.0, bearing=36.9),
+        size=Size(8.4, 3.1, 13.7, errors={"wind": 4.807}))
+
+    def answer(value):
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    def wind_at(lat, lon, time):
+        fake.winds.append((lat, lon, time))
+        return answer(fake.wind)
+
+    def leak_size(signal, mask, wind_speed, satellite, sun_zenith, view_zenith):
+        fake.calls.append((signal, mask, wind_speed, satellite, sun_zenith, view_zenith))
+        return answer(fake.size)
+
+    monkeypatch.setattr(scan, "wind_at", wind_at)
+    monkeypatch.setattr(scan, "leak_size", leak_size)
+    return fake
+
+
+def stored(data):
+    (check,) = read(data)[0]["checks"]
+    return check
+
+
+def stored_size(data):
+    return tuple(stored(data)[key] for key in SIZES)
+
+
+def test_size_is_stored_and_printed_with_its_caution(tmp_path, sizes, capsys):
+    run(tmp_path)
+    assert stored_size(tmp_path) == (8.4, 3.1, 13.7, CAUTION)
+    assert list(stored(tmp_path)) == [
+        "date", "status", "confidence", "tonnes_per_hour", "tonnes_low", "tonnes_high",
+        "size_note", "photo", "methane", "checked_by_person"]
+    out = capsys.readouterr()
+    assert f"; size 3.1 to 13.7 tonnes per hour. {CAUTION}\n" in out.out
+    assert out.out.count("\n") == 1 and out.err == ""
+
+
+def test_size_is_made_from_the_leak_day(tmp_path, sizes):
+    run(tmp_path)
+    assert sizes.winds == [(31.6585, 5.9053, "2019-11-20T10:20:00Z")]
+    ((signal, mask, *numbers),) = sizes.calls
+    expected = methane_signal(sizes.day, sizes.clean)
+    np.testing.assert_array_equal(signal, expected)
+    np.testing.assert_array_equal(mask, scan.find_plume(expected, 20, source=(25, 25)).mask)
+    assert numbers == [5.0, "S2A", 53.0, 4.0]  # wind speed, satellite, sun, view
+
+
+def test_the_real_leak_size_accepts_what_scan_gives(tmp_path, scenes, sizes, monkeypatch):
+    # Only the converter is a stand-in: a signal of -0.1 is 1000 ppb.
+    monkeypatch.setattr(size, "_converter", lambda *scene: (lambda r: (1 - r) * 10000, -0.3))
+    monkeypatch.setattr(scan, "leak_size", size.leak_size)
+    rng = np.random.default_rng(0)
+    for scene in (sizes.day, sizes.clean):  # a wider map, to measure its noise
+        scene.b11 = np.full((150, 150), 0.4)
+        scene.b12 = 0.3 + rng.normal(0, 0.001, (150, 150))
+        scene.bad = np.zeros((150, 150), bool)
+    sizes.day.b12[68:83, 72:87] *= 0.9
+    run(tmp_path)
+    middle, low, high, note = stored_size(tmp_path)
+    assert 0 < low < middle < high and note == CAUTION
+
+
+@pytest.mark.parametrize("day, status", [
+    (fake_scene("2019-11-20"), "no_leak_seen"),
+    (fake_scene("2019-11-20", cloudy=True), "unclear")])
+def test_only_a_leak_gets_a_size(tmp_path, scenes, sizes, capsys, day, status):
+    day.item_id, day.sun_zenith, day.view_zenith = sizes.day.item_id, 53.0, 4.0
+    scenes["2019-11-20"] = day
+    run(tmp_path)
+    assert stored(tmp_path)["status"] == status
+    assert stored_size(tmp_path) == (None,) * 4
+    assert sizes.winds == [] and sizes.calls == []
+    assert "size" not in capsys.readouterr().out
+
+
+def test_an_unclear_plume_gets_no_size(tmp_path, sizes, monkeypatch):
+    monkeypatch.setattr(scan, "judge", lambda plume: "unclear")
+    run(tmp_path)
+    assert stored_size(tmp_path) == (None,) * 4
+    assert sizes.winds == [] and sizes.calls == []
+
+
+def test_a_refused_size_says_why_and_hides_its_errors(tmp_path, sizes, capsys):
+    why = "the error is as large as the leak"
+    sizes.size = Size(None, None, None, why, errors={"wind": 4.807})
+    run(tmp_path)
+    assert stored_size(tmp_path) == (None, None, None, why)
+    out = capsys.readouterr()
+    assert out.out.endswith(f"; no size: {why}\n")
+    for text in (out.out, out.err, (tmp_path / "leaks.json").read_text(encoding="utf-8")):
+        assert "4.807" not in text and "errors" not in text
+
+
+@pytest.mark.parametrize("changes, why", [
+    ({"sun_zenith": None}, "does not give the angles"),
+    ({"view_zenith": None}, "does not give the angles"),
+    ({"item_id": "S2D_T31SGR_20191120T102000_L2A"}, "the satellite is not"),
+    ({"item_id": ""}, "the satellite is not")])
+def test_no_size_without_angles_or_a_known_satellite(tmp_path, sizes, capsys, changes, why):
+    for key, value in changes.items():
+        setattr(sizes.day, key, value)
+    sizes.wind = RuntimeError("not needed, so not looked up")
+    run(tmp_path)
+    *numbers, note = stored_size(tmp_path)
+    assert numbers == [None] * 3 and why in note and sizes.calls == []
+    assert stored(tmp_path)["status"] == "leaking"
+    assert capsys.readouterr().out.endswith(f"; no size: {note}\n")
+
+
+@pytest.mark.parametrize("satellite", ["S2A", "S2B", "S2C"])
+def test_known_satellites_get_a_size(tmp_path, sizes, satellite):
+    sizes.day.item_id = sizes.day.item_id.replace("S2A", satellite)
+    run(tmp_path)
+    assert sizes.calls[0][3] == satellite and stored(tmp_path)["tonnes_per_hour"] == 8.4
+
+
+def test_an_overhead_view_is_not_a_missing_angle(tmp_path, sizes):
+    sizes.day.view_zenith = 0.0
+    run(tmp_path)
+    assert sizes.calls[0][-1] == 0.0 and stored(tmp_path)["tonnes_per_hour"] == 8.4
+
+
+def test_no_wind_in_the_archive_gives_no_size(tmp_path, sizes, capsys):
+    sizes.wind = NoWindError("no wind for that hour")
+    run(tmp_path)
+    assert stored_size(tmp_path) == (None, None, None, "no wind for that hour")
+    assert capsys.readouterr().out.endswith("; no size: no wind for that hour\n")
+
+
+def test_without_marss2l_the_scan_finishes_and_says_what_to_install(
+        tmp_path, sizes, capsys, monkeypatch):
+    for name in ("marss2l", "marss2l.mars_sentinel2"):
+        monkeypatch.setitem(sys.modules, name, None)  # importing it now fails
+    monkeypatch.setattr(scan, "leak_size", size.leak_size)
+    run(tmp_path)
+    assert stored_size(tmp_path) == (
+        None, None, None, "the packages in requirements-size.txt were not installed")
+    out = capsys.readouterr()
+    assert "; no size: the packages in requirements-size.txt" in out.out
+    assert out.err.startswith("warning: ") and out.err.count("\n") == 1
+    assert "pip install -r requirements-size.txt" in out.err
+
+
+def test_the_text_of_an_import_error_is_not_stored(tmp_path, sizes):
+    sizes.size = ImportError("cannot import it from /home/someone/marss2l.py")
+    run(tmp_path)
+    assert "/home/" not in (tmp_path / "leaks.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("part, failure", [
+    ("wind", RuntimeError("wind lookup failed:\nno network")),
+    ("wind", ValueError("time is in the future")),
+    ("size", ValueError("signal and mask must be 2D maps"))])
+def test_other_failures_stop_before_anything_is_written(tmp_path, sizes, part, failure):
+    setattr(sizes, part, failure)
+    with pytest.raises(SystemExit) as stop:
+        run(tmp_path / "data")
+    assert stop.value.code == "error: " + " ".join(str(failure).split())
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("new", [
+    None, Size(8.5, 3.1, 13.7), Size(8.4, 3.2, 13.7), Size(8.4, 3.1, 13.8),
+    Size(None, None, None, "the plume mask is empty")])
+def test_a_persons_check_needs_the_same_size(tmp_path, sizes, new):
+    run(tmp_path)
+    mark_checked(tmp_path)
+    sizes.size = new or sizes.size
+    run(tmp_path)
+    assert stored(tmp_path)["checked_by_person"] is (new is None)
+
+
+def test_a_persons_check_needs_the_same_note(tmp_path, sizes):
+    run(tmp_path)
+    mark_checked(tmp_path, size_note="all fine")
+    run(tmp_path)
+    assert stored(tmp_path)["size_note"] == CAUTION
+    assert stored(tmp_path)["checked_by_person"] is False
+
+
+def drop_note(data, **changes):
+    """Make the stored check look like one from before size_note existed."""
+    mark_checked(data, **changes)
+    leaks = read(data)
+    del leaks[0]["checks"][0]["size_note"]
+    (data / "leaks.json").write_text(json.dumps(leaks))
+    return leaks[0]["checks"][0]
+
+
+def test_an_old_check_without_a_note_is_left_alone(tmp_path, scenes, sizes):
+    run(tmp_path)
+    old = drop_note(tmp_path, tonnes_per_hour=None, tonnes_low=None, tonnes_high=None)
+    scenes["2019-11-25"] = fake_scene("2019-11-25")
+    run(tmp_path, date="2019-11-25")
+    checks = read(tmp_path)[0]["checks"]
+    assert checks[0] == old and "size_note" not in checks[0] and len(checks) == 2
+
+
+def test_an_old_check_that_now_gets_a_size_must_be_checked_again(tmp_path, sizes):
+    run(tmp_path)
+    drop_note(tmp_path, tonnes_per_hour=None, tonnes_low=None, tonnes_high=None)
+    run(tmp_path)
+    assert stored_size(tmp_path) == (8.4, 3.1, 13.7, CAUTION)
+    assert stored(tmp_path)["checked_by_person"] is False
+
+
+def test_a_person_never_saw_the_caution_of_a_size_without_a_note(tmp_path, sizes):
+    run(tmp_path)
+    drop_note(tmp_path)  # the same numbers, but no caution
+    run(tmp_path)
+    assert stored(tmp_path)["checked_by_person"] is False
+
+
+def test_an_old_check_with_nothing_new_stays_checked(tmp_path, scenes):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+    run(tmp_path)
+    drop_note(tmp_path)
+    run(tmp_path)
+    assert stored_size(tmp_path) == (None,) * 4
+    assert stored(tmp_path)["checked_by_person"] is True

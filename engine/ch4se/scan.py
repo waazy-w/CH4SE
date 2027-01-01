@@ -13,9 +13,12 @@ from PIL import Image
 from ch4se.images import NoImageError, load_scene
 from ch4se.methane import find_plume, judge, methane_signal
 from ch4se.pictures import methane_picture
+from ch4se.size import leak_size
+from ch4se.wind import NoWindError, wind_at
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 PIXEL_M = 20
+SATELLITES = "S2A", "S2B", "S2C"  # the ones leak_size knows
 
 
 def check_arguments(leak_id, name, source_url, lat, lon, days):
@@ -101,8 +104,36 @@ def prepare_pictures(data, pictures):
     return ready, same
 
 
+def size_fields(place, scene, signal, plume):
+    """The size of the leak as stored in a check: a range with its caution, or why there is none.
+
+    Size.errors is left out on purpose: it gives a refused size back.
+    """
+    def fields(note, middle=None, low=None, high=None):
+        return {"tonnes_per_hour": middle, "tonnes_low": low, "tonnes_high": high,
+                "size_note": note}
+
+    satellite = scene.item_id.split("_")[0]
+    if satellite not in SATELLITES:
+        return fields("the satellite is not Sentinel-2A, 2B or 2C")
+    if scene.sun_zenith is None or scene.view_zenith is None:
+        return fields("the image catalogue does not give the angles of the sun and the satellite")
+    try:
+        wind = wind_at(place["lat"], place["lon"], scene.time)
+    except NoWindError as e:
+        return fields(str(e))
+    try:
+        size = leak_size(signal, plume.mask, wind.speed, satellite,
+                         scene.sun_zenith, scene.view_zenith)
+    except ImportError as e:  # its text can hold local paths, so it is not stored
+        print("warning: " + " ".join(str(e).split()), file=sys.stderr)
+        return fields("the packages in requirements-size.txt were not installed")
+    return fields(size.caution or size.why,
+                  size.tonnes_per_hour, size.tonnes_low, size.tonnes_high)
+
+
 def scan(place, date, clean, data=DATA, tile=None):
-    """Check one day against a clean day. Returns (status, plume or None)."""
+    """Check one day against a clean day. Returns (stored check, plume or None)."""
     data = Path(data)
     json_path = data / "leaks.json"
     # Fail before the download.
@@ -122,6 +153,9 @@ def scan(place, date, clean, data=DATA, tile=None):
         status = judge(plume)
     except ValueError:  # no usable signal, for example all cloud
         plume, status = None, "unclear"
+    size = dict.fromkeys(("tonnes_per_hour", "tonnes_low", "tonnes_high", "size_note"))
+    if status == "leaking":
+        size = size_fields(place, day_scene, signal, plume)
 
     photo = f"images/{place['id']}/{date}-photo.png"
     methane = f"images/{place['id']}/{date}-methane.png"
@@ -142,17 +176,16 @@ def scan(place, date, clean, data=DATA, tile=None):
             "date": date,
             "status": status,
             "confidence": None,
-            "tonnes_per_hour": None,
-            "tonnes_low": None,
-            "tonnes_high": None,
+            **size,
             "photo": photo,
             "methane": methane,
             "checked_by_person": False,
         }
         # A person's check still counts only if the pictures and every stored value are
-        # exactly what they saw.
+        # exactly what they saw. Checks from before size_note existed had no note.
         check["checked_by_person"] = (unchanged and old.get("checked_by_person") is True
-                                      and old == {**check, "checked_by_person": True})
+                                      and {"size_note": None, **old}
+                                      == {**check, "checked_by_person": True})
         others = [c for c in leak["checks"] if c["date"] != date]
         leak["checks"] = sorted(others + [check], key=lambda c: c["date"])
 
@@ -168,15 +201,22 @@ def scan(place, date, clean, data=DATA, tile=None):
             with contextlib.suppress(OSError):  # not made, or not a file
                 temporary.unlink()
         raise
-    return status, plume
+    return check, plume
 
 
-def summary(date, status, plume):
+def summary(check, plume):
+    start = f"{check['date']} {check['status']}: "
     if plume is None:
-        return f"{date} {status}: no usable signal"
+        return start + "no usable signal"
     bearing = "none" if plume.bearing is None else f"{plume.bearing:.0f} deg"
-    return (f"{date} {status}: plume {plume.pixels} px, length {plume.length_m:.0f} m, "
-            f"strength {plume.strength:.1f}, bearing {bearing}")
+    text = start + (f"plume {plume.pixels} px, length {plume.length_m:.0f} m, "
+                    f"strength {plume.strength:.1f}, bearing {bearing}")
+    if check["tonnes_per_hour"] is not None:
+        text += (f"; size {check['tonnes_low']} to {check['tonnes_high']} tonnes per hour. "
+                 f"{check['size_note']}")
+    elif check["size_note"] is not None:
+        text += f"; no size: {check['size_note']}"
+    return text
 
 
 def main(argv=None):
@@ -196,10 +236,10 @@ def main(argv=None):
                                    [args.date, args.clean])
         place = {"id": args.id, "name": args.name, "lat": lat, "lon": lon,
                  "source_url": args.source_url}
-        status, plume = scan(place, args.date, args.clean, args.data, args.tile)
+        check, plume = scan(place, args.date, args.clean, args.data, args.tile)
     except (NoImageError, RuntimeError, ValueError, OSError) as e:
         sys.exit("error: " + " ".join(str(e).split()))
-    print(summary(args.date, status, plume))
+    print(summary(check, plume))
 
 
 if __name__ == "__main__":
