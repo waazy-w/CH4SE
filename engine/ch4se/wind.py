@@ -70,6 +70,10 @@ def wind_at(lat, lon, time) -> Wind:
             speed, direction = table.get(stamp, (None, None))
             if speed is None or direction is None:
                 raise NoWindError(f"no wind for {lat}, {lon} at {stamp} UTC")
+            if not (math.isfinite(speed) and math.isfinite(direction)):
+                raise RuntimeError(
+                    f"wind lookup failed: {speed} m/s from {direction} "
+                    f"degrees at {stamp} UTC is not a real wind")
             # direction is where the wind comes FROM, so the air moves opposite.
             angle = math.radians(direction)
             vectors.append((-speed * math.sin(angle),

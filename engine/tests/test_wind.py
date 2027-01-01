@@ -153,6 +153,17 @@ def test_an_odd_answer_is_one_clear_error(monkeypatch, answer):
         wind.wind_at(31.6, 5.9, NOON)
 
 
+@pytest.mark.parametrize("bad", [
+    (float("nan"), 270), (float("inf"), 270), (float("-inf"), 270),
+    (2, float("nan")), (2, float("inf")),
+])
+def test_refuses_numbers_that_are_not_real(monkeypatch, bad):
+    serve(monkeypatch, {"2019-11-20T12:00": (2, 270),
+                        "2019-11-20T13:00": bad})
+    with pytest.raises(RuntimeError, match="not a real wind"):
+        wind.wind_at(31.6, 5.9, NOON.replace(minute=30))
+
+
 @pytest.mark.parametrize("failure", [
     Reply({}, 503), Reply({}, 429), requests.ConnectionError("dropped")])
 def test_retries_a_passing_failure(monkeypatch, failure):
