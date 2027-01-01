@@ -130,6 +130,28 @@ So a person must look at the pictures before anyone says there is a leak or that
 one is fixed. The limits were set by hand, mostly on one site. They are not an
 accuracy claim.
 
+## Pick the days
+
+Find the newest usable day of a place, and an earlier day to compare it with.
+Inside this folder:
+
+    python -m ch4se.days 31.6585 5.9053 --before 2019-11-20
+
+It prints both days, the satellite tile, how much of each day is hidden, and the
+`ch4se.scan` command to run next. `--before` is the last day it may pick.
+Without it, that is today. In Python, use `pick_days(lat, lon)` in
+`ch4se/days.py`.
+
+- The day to check is the newest one of the last 90 days on which the 2 km square
+  around the place is fully inside the image and at most 30% of it is hidden by
+  cloud, shadow, snow or missing data.
+- The day to compare with is the one with the least hidden in that square, up to
+  90 days earlier, in the same tile and orbit. If days tie, the nearest wins.
+
+**The day to compare with is only the clearest earlier day. Nobody has checked it
+for a leak.** It may hold one too, and then a steady leak can be missed. It can
+also still be partly hidden, so look at the share that is printed.
+
 ## Check a place
 
 Compare a day with a day that had no leak. Inside this folder:
