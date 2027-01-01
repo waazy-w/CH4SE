@@ -5,6 +5,7 @@ is 1000 ppb of methane, and its table ends at -0.3. The last ones use the real c
 without marss2l.
 """
 
+import dataclasses
 import subprocess
 import sys
 from pathlib import Path
@@ -72,6 +73,34 @@ def test_matches_a_sum_done_by_hand(simple):
     assert simple == [("S2A", 40, 5)]  # satellite, sun and view, in order
 
 
+def test_every_number_comes_with_the_caution(simple):
+    result = run(*plume())
+    assert "dark patch of ground can look like methane" in result.caution
+    assert "range does not cover" in result.caution
+    assert "person must check the picture" in result.caution
+    assert dataclasses.asdict(result)["caution"] == result.caution
+    assert result.caution in repr(result)
+
+
+def test_a_number_cannot_lose_its_caution(simple):
+    result = run(*plume())
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        result.caution = ""
+    with pytest.raises(TypeError):
+        size.Size(8.4, 3.0, 13.8, caution="")
+    with pytest.raises(ValueError):
+        dataclasses.replace(result, caution="")
+    assert dataclasses.replace(result, why="x").caution == size.CAUTION
+    for numbers in (0.0, None, None), (None, 3.0, None), (None, None, 13.8):
+        assert size.Size(*numbers).caution == size.CAUTION
+
+
+def test_no_size_needs_no_caution(simple):
+    result = run(*plume(), wind=0)
+    assert result.why
+    assert result.caution == ""
+
+
 @pytest.mark.parametrize("elsewhere", [-0.01, 0.01])
 def test_a_noisy_or_tilted_map_widens_the_range(simple, elsewhere):
     signal, mask = plume()
@@ -87,6 +116,15 @@ def test_unseen_places_do_not_pass_for_clean_ones(simple, unseen):
     signal[100:] = unseen
     assert run(signal, mask).errors["map noise"] == pytest.approx(
         0.8391, abs=1e-3)
+
+
+@pytest.mark.parametrize("row, col", [(190, 0), (0, 180)])
+def test_noise_at_the_far_edges_of_the_map_counts(simple, row, col):
+    signal, mask = plume()
+    signal[row:row + 10, col:col + 20] = -0.1  # as much methane as the plume
+    # in 1 of 199 places: 20 x 10 of them, less the plume's own
+    assert run(signal, mask).errors["map noise"] == pytest.approx(
+        8.391 * (1 / 199) ** 0.5, abs=1e-3)
 
 
 def test_noise_is_measured_with_the_plumes_own_shape(simple):
@@ -173,6 +211,19 @@ def test_a_larger_unseen_patch_touching_the_plume_gives_no_size(simple):
     assert result.tonnes_per_hour is None
 
 
+@pytest.mark.parametrize("row, col, down, right", [
+    (49, 79, -1, -1), (49, 100, -1, 1), (60, 79, 1, -1), (60, 100, 1, 1)])
+def test_an_unseen_patch_touching_only_diagonally_counts(
+        simple, row, col, down, right):
+    # A slanted line of single pixels that starts at a corner of the plume.
+    signal, mask = plume()
+    for step in range(10):  # 5 % of 200
+        signal[row + step * down, col + step * right] = np.nan
+    assert run(signal, mask).tonnes_per_hour == 8.4
+    signal[row + 10 * down, col + 10 * right] = np.nan
+    assert "unseen ground touches" in run(signal, mask).why
+
+
 def change(signal, mask, what):
     if what == "empty":
         mask[:] = False
@@ -204,6 +255,12 @@ def test_says_why_there_is_no_size(simple, what, why):
     assert why in result.why
     assert (result.tonnes_low, result.tonnes_per_hour,
             result.tonnes_high) == (None, None, None)
+
+
+def test_ten_places_are_just_enough(simple):
+    signal, mask = change(*plume(), "few places")  # 9 places
+    signal[40:50, :20] = 0  # and one more
+    assert run(signal, mask).tonnes_per_hour == 8.4
 
 
 def test_a_leak_lost_in_the_noise_has_no_size(simple):

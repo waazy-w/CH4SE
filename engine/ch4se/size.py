@@ -10,10 +10,13 @@ IME is the methane mass in the plume (kg), L the square root of the plume area
 
 The range is one standard error to each side, about 68 % if the errors are
 bell shaped. The README lists every assumption.
+
+Dark ground can look like methane, and the range does NOT cover that mistake.
+So every size carries a caution: a person must check the picture first.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Real
 
 import numpy as np
@@ -44,14 +47,25 @@ KG_PER_M2_PER_PPB = 1e-9 * 101325 / (9.80665 * 0.0289647) * 0.016043
 
 NEIGHBOURS = np.ones((3, 3), dtype=bool)
 
+CAUTION = ("A dark patch of ground can look like methane, and the low-to-high "
+           "range does not cover that mistake. A person must check the picture "
+           "before this number is used.")
 
-@dataclass
+
+@dataclass(frozen=True)
 class Size:
     tonnes_per_hour: float | None
     tonnes_low: float | None
     tonnes_high: float | None
     why: str = ""              # why there is no reliable size
     errors: dict | None = None  # one standard error of each source, t/h
+    # Comes with every number. It cannot be passed in, so not left out either.
+    caution: str = field(init=False)
+
+    def __post_init__(self):
+        numbers = self.tonnes_per_hour, self.tonnes_low, self.tonnes_high
+        sized = any(number is not None for number in numbers)
+        object.__setattr__(self, "caution", CAUTION if sized else "")
 
 
 def leak_size(signal, mask, wind_speed, satellite, sun_zenith,
@@ -62,6 +76,9 @@ def leak_size(signal, mask, wind_speed, satellite, sun_zenith,
     methane, NaN means unseen, 20 m pixels. mask is True on the plume.
     wind_speed is in m/s at 10 m, satellite is "S2A", "S2B" or "S2C" and the
     angles of the sun and the view are degrees from straight up.
+
+    Dark ground can look like methane, and the range does not cover that. A
+    person must check the picture before the size is used: see its caution.
     """
     if np.ma.isMaskedArray(signal) or np.ma.isMaskedArray(mask):
         raise ValueError("no masked arrays: set unseen pixels to NaN")

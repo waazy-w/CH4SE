@@ -27,6 +27,10 @@ moment, from the Open-Meteo historical archive. No key is needed.
 methane per hour: `tonnes_low`, `tonnes_per_hour` and `tonnes_high`. When there
 is no reliable size all three are `None` and `why` says why.
 
+**A dark patch of ground can look like methane, so a person must check the
+picture before a size is used.** The low-to-high range does not cover this
+mistake. Every size says so in `caution`: always show it next to the number.
+
 The angles are in the image catalogue: `sun_zenith` is 90 minus
 `view:sun_elevation` and `view_zenith` is `view:incidence_angle`. `load_scene`
 does not return them yet.
@@ -58,8 +62,9 @@ There is no size when:
   for 2 to 7 m/s, and find that below 2 m/s it tends to be one-sided, which this
   range cannot show. Just above 2 m/s the range is very wide.
 - The wind is 32.7 m/s (hurricane force) or more. That is more likely km/h by
-  mistake. The formula was made with winds of 2 to 8 m/s, so a strong wind below
-  this limit is a guess too.
+  mistake. Varon et al. 2018 simulated winds of 2 to 8 m/s for this method. The
+  2021 paper, where our formula comes from, names no wind range. So a strong
+  wind below this limit is a guess too.
 - More than 5 % of the methane is in pixels too dark for marss2l's table. The
   table ends near 6,500 ppb, a signal of -0.07 to -0.14 depending on the
   satellite and the angles. Such dark pixels are often ground, not methane. Up
@@ -73,8 +78,9 @@ There is no size when:
 
 Other assumptions:
 
-- Dark ground that stays inside the table looks the same as methane here, and
-  makes the size too large.
+- Dark ground that stays inside the table looks the same as methane here. It
+  makes the size too large, or gives a size where there is no leak at all. The
+  range does not cover this.
 - Pixels brighter than on the clean day count as negative methane, as much as an
   equally darker pixel would be positive. The table hardly covers them.
 - The Ueff formula was fitted for GEOS-FP wind and a plume outlined in another
