@@ -29,6 +29,10 @@ class UnusableImageError(Exception):
     """Can't tell: a leak could be under the cloud or missing pixels."""
 
 
+class WeightsError(RuntimeError):
+    """The network's weights could not be downloaded or read."""
+
+
 @dataclass
 class Detection:
     day: str
@@ -110,23 +114,32 @@ def load_network():
 
     The first call ever downloads the weights (163 MB, no account needed).
     """
+    needs = "The AI detector needs more packages: pip install -r requirements-ai.txt"
     try:
         from georeader.geotensor import GeoTensor
         from huggingface_hub import hf_hub_download
         from marss2l.mars_sentinel2.plume_detection_model import MODELS, MARSS2LModel
     except ImportError as e:
-        raise ImportError("The AI detector needs more packages: "
-                          "pip install -r requirements-ai.txt") from e
+        raise ImportError(needs) from e
+    except Exception:  # a damaged install can raise anything, with local paths in its text
+        raise ImportError(needs) from None
     from rasterio.transform import from_origin
 
     # The package's own loader always takes the newest weights, so fetch the
     # pinned ones here and hand them over with the package's own settings.
     settings = dict(MODELS["MARS-S2L"])
-    path = hf_hub_download(WEIGHTS, settings["weights"], repo_type="dataset",
-                           revision=REVISION, token=False)
+    weights = settings["weights"]
     names = ("bands", "multipass", "wind", "cloud_mask", "cat_mbmp", "norm_wind",
              "norm_data", "threshold_prediction", "threshold_pixels")
-    model = MARSS2LModel(weights=path, **{n: settings[n] for n in names})
+    options = {n: settings[n] for n in names}
+    try:
+        path = hf_hub_download(WEIGHTS, weights, repo_type="dataset",
+                               revision=REVISION, token=False)
+        model = MARSS2LModel(weights=path, **options)
+    except (ImportError, TypeError, NameError, AttributeError):  # not a bad file
+        raise
+    except Exception as e:  # the download and the file reader have many kinds of errors
+        raise WeightsError("the network's weights could not be loaded") from e
 
     def on_map(a):
         # Both images share one pixel grid, so any map position will do.

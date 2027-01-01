@@ -10,6 +10,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from ch4se.bands import load_bands
+from ch4se.detector import UnusableImageError, WeightsError, detect, load_network
 from ch4se.images import NoImageError, load_scene
 from ch4se.methane import find_plume, judge, methane_signal
 from ch4se.pictures import methane_picture
@@ -104,7 +106,46 @@ def prepare_pictures(data, pictures):
     return ready, same
 
 
-def size_fields(place, scene, signal, plume):
+def look_up_wind(place, scene):
+    """The wind at the time of the image, or the error that says why there is none."""
+    try:
+        return wind_at(place["lat"], place["lon"], scene.time)
+    except (NoWindError, RuntimeError) as e:
+        return e
+
+
+def ask_ai(place, days, tile, wind):
+    """(confidence, alarm, text for the summary). Confidence is None if the AI could not judge."""
+    def cannot_judge(why, hint=""):
+        print(f"warning: the AI could not judge: {why}{hint}", file=sys.stderr)
+        return None, False, f"the AI could not judge: {why}"
+
+    if isinstance(wind, NoWindError):
+        return cannot_judge(str(wind))
+    if isinstance(wind, RuntimeError):
+        return cannot_judge("the wind could not be looked up")
+    try:
+        load_network()  # first, so nothing is downloaded when the packages are missing
+        try:
+            images = [load_bands(place["lat"], place["lon"], day, tile=tile) for day in days]
+        except (NoImageError, RuntimeError, OSError):  # the text can hold long addresses
+            return cannot_judge("its images could not be read")
+        found = detect(*images, wind.u, wind.v)
+    except ImportError:  # missing or broken; its text can hold local paths, so it is not shown
+        return cannot_judge("the packages in requirements-ai.txt could not be loaded",
+                            ". To install them (Python 3.12 or newer): "
+                            "pip install -r requirements-ai.txt")
+    except WeightsError as e:
+        return cannot_judge(str(e))
+    except UnusableImageError as e:
+        return cannot_judge(str(e))
+    if not 0 <= found.score <= 1:  # also true for NaN, which JSON does not have
+        return cannot_judge("its score is not a number from 0 to 1")
+    score = round(float(found.score), 4)
+    return score, found.alarm, f"AI score {score} of 1, {'alarm' if found.alarm else 'no alarm'}"
+
+
+def size_fields(scene, signal, plume, wind):
     """The size of the leak as stored in a check: a range with its caution, or why there is none.
 
     Size.errors is left out on purpose: it gives a refused size back.
@@ -118,10 +159,10 @@ def size_fields(place, scene, signal, plume):
         return fields("the satellite is not Sentinel-2A, 2B or 2C")
     if scene.sun_zenith is None or scene.view_zenith is None:
         return fields("the image catalogue does not give the angles of the sun and the satellite")
-    try:
-        wind = wind_at(place["lat"], place["lon"], scene.time)
-    except NoWindError as e:
-        return fields(str(e))
+    if isinstance(wind, NoWindError):
+        return fields(str(wind))
+    if isinstance(wind, RuntimeError):
+        raise wind
     try:
         size = leak_size(signal, plume.mask, wind.speed, satellite,
                          scene.sun_zenith, scene.view_zenith)
@@ -135,7 +176,7 @@ def size_fields(place, scene, signal, plume):
 
 
 def scan(place, date, clean, data=DATA, tile=None):
-    """Check one day against a clean day. Returns (stored check, plume or None)."""
+    """Check one day against a clean day. Returns (stored check, plume or None, AI result)."""
     data = Path(data)
     json_path = data / "leaks.json"
     # Fail before the download.
@@ -155,9 +196,13 @@ def scan(place, date, clean, data=DATA, tile=None):
         status = judge(plume)
     except ValueError:  # no usable signal, for example all cloud
         plume, status = None, "unclear"
+    wind = look_up_wind(place, day_scene)
     size = dict.fromkeys(("tonnes_per_hour", "tonnes_low", "tonnes_high", "size_note"))
     if status == "leaking":
-        size = size_fields(place, day_scene, signal, plume)
+        size = size_fields(day_scene, signal, plume, wind)
+    confidence, alarm, ai = ask_ai(place, (date, clean), day_scene.tile, wind)
+    if alarm and status == "no_leak_seen":
+        status = "unclear"
 
     photo = f"images/{place['id']}/{date}-photo.png"
     methane = f"images/{place['id']}/{date}-methane.png"
@@ -177,7 +222,7 @@ def scan(place, date, clean, data=DATA, tile=None):
         check = {
             "date": date,
             "status": status,
-            "confidence": None,
+            "confidence": confidence,
             **size,
             "photo": photo,
             "methane": methane,
@@ -203,16 +248,16 @@ def scan(place, date, clean, data=DATA, tile=None):
             with contextlib.suppress(OSError):  # not made, or not a file
                 temporary.unlink()
         raise
-    return check, plume
+    return check, plume, ai
 
 
-def summary(check, plume):
+def summary(check, plume, ai):
     start = f"{check['date']} {check['status']}: "
     if plume is None:
-        return start + "no usable signal"
+        return start + f"no usable signal; {ai}"
     bearing = "none" if plume.bearing is None else f"{plume.bearing:.0f} deg"
     text = start + (f"plume {plume.pixels} px, length {plume.length_m:.0f} m, "
-                    f"strength {plume.strength:.1f}, bearing {bearing}")
+                    f"strength {plume.strength:.1f}, bearing {bearing}; {ai}")
     if check["tonnes_per_hour"] is not None:
         text += (f"; size {check['tonnes_low']} to {check['tonnes_high']} tonnes per hour. "
                  f"{check['size_note']}")
@@ -238,10 +283,10 @@ def main(argv=None):
                                    [args.date, args.clean])
         place = {"id": args.id, "name": args.name, "lat": lat, "lon": lon,
                  "source_url": args.source_url}
-        check, plume = scan(place, args.date, args.clean, args.data, args.tile)
+        check, plume, ai = scan(place, args.date, args.clean, args.data, args.tile)
     except (NoImageError, RuntimeError, ValueError, OSError) as e:
         sys.exit("error: " + " ".join(str(e).split()))
-    print(summary(check, plume))
+    print(summary(check, plume, ai))
 
 
 if __name__ == "__main__":

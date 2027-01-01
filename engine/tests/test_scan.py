@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ch4se import scan, size
+from ch4se import detector, scan, size
 from ch4se.images import NoImageError, Scene
 from ch4se.methane import methane_signal
 from ch4se.pictures import methane_picture
@@ -32,8 +32,44 @@ def fake_scene(day, plume=False, orbit=8, cloudy=False):
                  rgb=np.full((2 * N, 2 * N, 3), 100, "uint8"))
 
 
+NO_PLUME, PLUME = (SimpleNamespace(score=s, alarm=a) for s, a in ((0.1234567, False), (0.98, True)))
+NO_PLUME_TEXT, PLUME_TEXT = "AI score 0.1235 of 1, no alarm", "AI score 0.98 of 1, alarm"
+
+
 @pytest.fixture
-def scenes(monkeypatch):
+def ai(monkeypatch):
+    """Fake detector, bands and wind. Set a part to an answer or an exception; it records calls."""
+    fake = SimpleNamespace(wind=Wind(u=3.0, v=4.0, speed=5.0, bearing=36.9), network=None,
+                           bands=None, found=NO_PLUME, winds=[], loads=[], calls=[])
+
+    def answer(value):
+        if isinstance(value, BaseException):
+            raise value
+        return value
+
+    def wind_at(lat, lon, time):
+        fake.winds.append((lat, lon, time))
+        return answer(fake.wind)
+
+    def load_bands(lat, lon, day, tile=None, size_km=2):
+        fake.loads.append((lat, lon, day, tile, size_km))
+        answer(fake.bands)
+        return f"bands of {day}"
+
+    def detect(day, reference, u, v):
+        fake.calls.append((day, reference, u, v))
+        return answer(fake.found)
+
+    # Not raising: on a scan.py without the detector the tests fail on what it stores.
+    monkeypatch.setattr(scan, "wind_at", wind_at)
+    monkeypatch.setattr(scan, "load_network", lambda: answer(fake.network), raising=False)
+    monkeypatch.setattr(scan, "load_bands", load_bands, raising=False)
+    monkeypatch.setattr(scan, "detect", detect, raising=False)
+    return fake
+
+
+@pytest.fixture
+def scenes(monkeypatch, ai):
     """Fake load_scene. Set scenes[day] to a Scene or an exception; calls are recorded."""
     class Scenes(dict):
         calls = []
@@ -76,7 +112,7 @@ def test_new_file(tmp_path, scenes, capsys):
         "id": "test-site", "name": "Béchar, Algeria", "lat": 31.6585, "lon": 5.9053,
         "source_url": "https://example.org/paper",
         "checks": [{
-            "date": "2019-11-20", "status": "leaking", "confidence": None,
+            "date": "2019-11-20", "status": "leaking", "confidence": 0.1235,
             "tonnes_per_hour": None, "tonnes_low": None, "tonnes_high": None,
             "size_note": "the satellite is not Sentinel-2A, 2B or 2C",
             "photo": folder + "photo.png", "methane": folder + "methane.png",
@@ -402,7 +438,7 @@ def test_all_masked(tmp_path, scenes, capsys):
     with Image.open(tmp_path / "images/test-site/2019-11-20-methane.png") as methane:
         assert methane.getextrema() == ((0, 0), (0, 0), (0, 0))
     assert (tmp_path / "images/test-site/2019-11-20-photo.png").exists()
-    assert capsys.readouterr().out == "2019-11-20 unclear: no usable signal\n"
+    assert capsys.readouterr().out == f"2019-11-20 unclear: no usable signal; {NO_PLUME_TEXT}\n"
 
 
 def test_flat_view_is_saved_as_unclear(tmp_path, scenes, capsys):
@@ -410,7 +446,7 @@ def test_flat_view_is_saved_as_unclear(tmp_path, scenes, capsys):
     scenes["2019-11-20"] = fake_scene("2019-10-06")
     run(tmp_path)
     assert read(tmp_path)[0]["checks"][0]["status"] == "unclear"
-    assert capsys.readouterr().out == "2019-11-20 unclear: no usable signal\n"
+    assert capsys.readouterr().out == f"2019-11-20 unclear: no usable signal; {NO_PLUME_TEXT}\n"
 
 
 @pytest.mark.parametrize("day, failure", [
@@ -611,7 +647,7 @@ def test_only_a_leak_gets_a_size(tmp_path, scenes, sizes, capsys, day, status):
     run(tmp_path)
     assert stored(tmp_path)["status"] == status
     assert stored_size(tmp_path) == (None,) * 4
-    assert sizes.winds == [] and sizes.calls == []
+    assert sizes.calls == []
     assert "size" not in capsys.readouterr().out
 
 
@@ -619,7 +655,7 @@ def test_an_unclear_plume_gets_no_size(tmp_path, sizes, monkeypatch):
     monkeypatch.setattr(scan, "judge", lambda plume: "unclear")
     run(tmp_path)
     assert stored_size(tmp_path) == (None,) * 4
-    assert sizes.winds == [] and sizes.calls == []
+    assert sizes.calls == []
 
 
 def test_a_refused_size_says_why_and_hides_its_errors(tmp_path, sizes, capsys):
@@ -641,7 +677,7 @@ def test_a_refused_size_says_why_and_hides_its_errors(tmp_path, sizes, capsys):
 def test_no_size_without_angles_or_a_known_satellite(tmp_path, sizes, capsys, changes, why):
     for key, value in changes.items():
         setattr(sizes.day, key, value)
-    sizes.wind = RuntimeError("not needed, so not looked up")
+    sizes.wind = RuntimeError("not needed for the size")
     run(tmp_path)
     *numbers, note = stored_size(tmp_path)
     assert numbers == [None] * 3 and why in note and sizes.calls == []
@@ -862,3 +898,149 @@ def test_an_old_check_with_nothing_new_stays_checked(tmp_path, scenes):
     run(tmp_path)
     assert stored_size(tmp_path) == (None,) * 4
     assert stored(tmp_path)["checked_by_person"] is True
+
+
+def quiet_day(scenes):
+    scenes["2019-11-20"] = fake_scene("2019-11-20")
+
+
+def test_the_score_is_stored_as_a_plain_rounded_number(tmp_path, scenes, ai, capsys):
+    quiet_day(scenes)
+    ai.found = SimpleNamespace(score=np.float32(0.1234567), alarm=False)
+    run(tmp_path)
+    assert stored(tmp_path)["confidence"] == 0.1235
+    assert '"confidence": 0.1235,' in (tmp_path / "leaks.json").read_text(encoding="utf-8")
+    out = capsys.readouterr()
+    assert out.out.startswith("2019-11-20 no_leak_seen: ") and NO_PLUME_TEXT in out.out
+    assert out.out.count("\n") == 1 and out.err == ""
+
+
+@pytest.mark.parametrize("score", [0.0, 1.0])
+def test_the_ends_of_the_scale_are_scores(tmp_path, scenes, ai, score):
+    quiet_day(scenes)
+    ai.found = SimpleNamespace(score=score, alarm=False)
+    run(tmp_path)
+    assert stored(tmp_path)["confidence"] == score
+
+
+def test_the_ai_gets_the_same_days_tile_and_wind(tmp_path, sizes, ai):
+    ai.wind = None  # the wind comes from sizes
+    run(tmp_path)
+    assert ai.loads == [(31.6585, 5.9053, "2019-11-20", "31SGR", 2),
+                        (31.6585, 5.9053, "2019-10-06", "31SGR", 2)]
+    assert ai.calls == [("bands of 2019-11-20", "bands of 2019-10-06", 3.0, 4.0)]
+    assert sizes.winds == [(31.6585, 5.9053, "2019-11-20T10:20:00Z")]  # once, for both
+    assert stored(tmp_path)["tonnes_per_hour"] == 8.4
+
+
+def test_an_alarm_turns_no_leak_seen_into_unclear(tmp_path, scenes, sizes, ai, capsys):
+    quiet_day(scenes)
+    ai.found = PLUME
+    run(tmp_path)
+    check = stored(tmp_path)
+    assert (check["status"], check["confidence"]) == ("unclear", 0.98)
+    assert stored_size(tmp_path) == (None,) * 4 and sizes.calls == []
+    out = capsys.readouterr().out
+    assert out.startswith("2019-11-20 unclear: ") and PLUME_TEXT in out
+
+
+def test_an_alarm_never_makes_a_leak(tmp_path, scenes, ai):
+    scenes["2019-11-20"] = fake_scene("2019-11-20", cloudy=True)
+    ai.found = PLUME
+    run(tmp_path)
+    assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("unclear", 0.98)
+
+
+@pytest.mark.parametrize("found, text", [(NO_PLUME, NO_PLUME_TEXT), (PLUME, PLUME_TEXT)])
+def test_the_ai_never_lowers_a_leak(tmp_path, sizes, ai, capsys, found, text):
+    ai.found = found
+    run(tmp_path)
+    assert stored(tmp_path)["status"] == "leaking"
+    assert stored(tmp_path)["confidence"] == round(found.score, 4)
+    assert stored_size(tmp_path) == (8.4, 3.1, 13.7, CAUTION)
+    assert f"; {text}; size 3.1 to 13.7 " in capsys.readouterr().out
+
+
+PACKAGES = "the packages in requirements-ai.txt could not be loaded"
+LOCAL = "/home/someone/file"
+CANNOT_JUDGE = {
+    "packages": ("network", ImportError(LOCAL), PACKAGES),
+    "packages, later": ("found", ImportError(LOCAL), PACKAGES),
+    "weights": ("network", detector.WeightsError("the network's weights could not be loaded"),
+                "the network's weights could not be loaded"),
+    "no wind": ("wind", NoWindError("no wind for that hour"), "no wind for that hour"),
+    "wind lookup": ("wind", RuntimeError(LOCAL), "the wind could not be looked up"),
+    "cloud": ("found", detector.UnusableImageError("Cloud hides 9 pixels"), "Cloud hides 9 pixels"),
+    "no image": ("bands", NoImageError(LOCAL), "its images could not be read"),
+    "image lookup": ("bands", RuntimeError(LOCAL), "its images could not be read"),
+    "image file": ("bands", OSError(LOCAL), "its images could not be read"),
+    **{f"score {s}": ("found", SimpleNamespace(score=s, alarm=True),
+                      "its score is not a number from 0 to 1")
+       for s in (float("nan"), float("inf"), -0.1, 1.1)},
+}
+
+
+@pytest.mark.parametrize("part, answer, why", CANNOT_JUDGE.values(), ids=CANNOT_JUDGE)
+def test_when_the_ai_cannot_judge_the_scan_still_finishes(
+        tmp_path, scenes, ai, capsys, part, answer, why):
+    quiet_day(scenes)
+    setattr(ai, part, answer)
+    run(tmp_path)
+    check = stored(tmp_path)
+    assert (check["status"], check["confidence"]) == ("no_leak_seen", None)
+    out = capsys.readouterr()
+    assert f"; the AI could not judge: {why}" in out.out and out.out.count("\n") == 1
+    assert out.err.startswith(f"warning: the AI could not judge: {why}")
+    assert out.err.count("\n") == 1 and "/home/" not in out.out + out.err
+    assert ("pip install -r requirements-ai.txt" in out.err) is (why == PACKAGES)
+
+
+def test_a_leak_keeps_its_size_when_the_ai_cannot_judge(tmp_path, sizes, ai):
+    ai.network = ImportError()
+    run(tmp_path)
+    assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("leaking", None)
+    assert stored_size(tmp_path) == (8.4, 3.1, 13.7, CAUTION)
+
+
+def test_nothing_is_downloaded_for_the_ai_without_its_packages(tmp_path, scenes, ai):
+    quiet_day(scenes)
+    ai.network = ImportError()
+    run(tmp_path)
+    assert stored(tmp_path)["confidence"] is None
+    assert ai.loads == [] and ai.calls == []
+
+
+@pytest.mark.parametrize("part", ["network", "bands", "found"])
+@pytest.mark.parametrize("failure", [TypeError, KeyError, AttributeError, KeyboardInterrupt])
+def test_mistakes_in_the_code_are_not_hidden(tmp_path, scenes, ai, part, failure):
+    quiet_day(scenes)
+    setattr(ai, part, failure("a mistake"))
+    with pytest.raises(failure):
+        run(tmp_path / "data")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_wrong_input_to_the_ai_stops_the_scan(tmp_path, scenes, ai):
+    quiet_day(scenes)
+    ai.found = ValueError("The two images must show the same place and tile")
+    with pytest.raises(SystemExit, match="error: The two images"):
+        run(tmp_path / "data")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("before, after, kept", [
+    (0.98, 0.98, True), (None, None, True),
+    (0.98, 0.97, False), (0.98, None, False), (None, 0.98, False)])
+def test_a_persons_check_needs_the_same_confidence(tmp_path, sizes, ai, before, after, kept):
+    def answer(score):
+        return detector.UnusableImageError("cloud") if score is None else SimpleNamespace(
+            score=score, alarm=True)
+
+    ai.found = answer(before)
+    run(tmp_path)
+    assert stored(tmp_path)["confidence"] == before
+    mark_checked(tmp_path)
+    ai.found = answer(after)
+    run(tmp_path)
+    assert stored(tmp_path)["confidence"] == after
+    assert stored(tmp_path)["checked_by_person"] is kept

@@ -153,6 +153,21 @@ For any other result all four are `null`. The size needs the packages in
 `requirements-size.txt` (see "Leak size"). Without them the scan still works, but
 saves no size.
 
+Every scan also asks the AI detector, which needs its own packages:
+
+    pip install -r requirements-ai.txt
+
+- `confidence` is the detector's score from 0 to 1: how strongly it thinks the
+  image contains a methane plume. It is not the chance that there is a leak.
+- The status comes from our own methane signal, with one exception: if that says
+  `no_leak_seen` but the detector gives an alarm, the scan saves `unclear`. An
+  alarm never makes a result `leaking`, and no alarm never lowers `leaking`.
+- `confidence` is `null` when the detector could not judge, for example without
+  its packages, without wind data or with cloud in the way. The scan still
+  finishes and prints a warning that says why.
+
+A person must check every alarm (see "AI detector").
+
 Run one scan at a time; scans that finish at the same moment can damage
 `leaks.json`. If a scan stops with an error while saving, run it again, because
 the pictures and `leaks.json` may not match until you do.
@@ -164,8 +179,9 @@ the pictures and `leaks.json` may not match until you do.
 
 ## AI detector
 
-`ch4se/detector.py` looks for a plume with a neural network that the UN trained.
-It needs Python 3.12 or newer and about 2 GB of extra packages:
+`ch4se/detector.py` looks for a plume with a neural network. The UN made and
+trained it, not us. `python -m ch4se.scan` runs it on every check. It needs
+Python 3.12 or newer and about 2 GB of extra packages:
 
     pip install -r requirements-ai.txt
 
