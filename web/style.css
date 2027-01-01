@@ -1,48 +1,61 @@
 * { box-sizing: border-box }
+[hidden] { display: none !important }
 body {
-  margin: auto;
-  width: min(90%, 1360px);
-  background: #f5f5f5;
-  color: #171717;
+  margin: auto; width: min(90%, 1360px); background: #f5f5f5; color: #171717;
   font: 18px/1.45 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
 }
-header, footer, .details { display: flex; align-items: center; gap: 18px; flex-wrap: wrap }
-header, footer { justify-content: space-between }
-header { padding: 24px 0; border-bottom: 1px solid #e4e4e4 }
-strong { color: #000; font-size: 31px; font-weight: 700; letter-spacing: -.035em }
-strong sub { font-size: .66em; line-height: 0; vertical-align: -.24em }
-#sample { color: #854800; font-weight: 600 }
-main { padding: clamp(32px, 5vh, 64px) 0 }
-h1 { margin: 0; font-size: clamp(34px, 4vw, 62px); font-weight: 600; letter-spacing: -.045em; line-height: 1.13 }
-.details { margin: 14px 0 32px; color: #585858 }
-select {
-  font: inherit; color: #171717; background: #fff; border: 1px solid #aaa;
-  border-radius: 5px; padding: 8px 12px; cursor: pointer;
+a { color: inherit; text-underline-offset: 4px }
+header, figcaption, .details, #sites { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap }
+header { padding: 22px 0; border-bottom: 1px solid #ddd }
+.logo { color: #000; font-size: 31px; font-weight: 700; letter-spacing: -.035em; text-decoration: none }
+.logo sub { font-size: .66em; line-height: 0; vertical-align: -.24em }
+main { padding: clamp(30px, 5vh, 64px) 0 }
+h1 { margin: 0; font-size: clamp(36px, 4vw, 64px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1 }
+p { color: #555; margin: 12px 0 24px }
+#map { height: clamp(360px, 56vh, 690px); background: #151e22; border-radius: 12px }
+#sites { margin-top: 18px; justify-content: flex-start }
+#sites a { font-weight: 600; text-decoration: none }
+#sites a:hover, #back:hover { text-decoration: underline }
+.pin { width: 44px; height: 44px; display: grid; place-items: center }
+.pin::before {
+  content: ''; width: 14px; height: 14px; border-radius: 50%; background: #ff8661;
+  border: 2px solid white; box-shadow: 0 0 0 8px #fa764344, 0 0 32px 8px #ff603a99;
 }
-select:focus-visible { outline: 2px solid #333; outline-offset: 3px }
-select:disabled { appearance: none; padding: 0; border: 0; color: inherit; opacity: 1; cursor: default }
+.pin span { position: absolute; bottom: 110%; white-space: nowrap; padding: 6px 12px; background: white; color: black; border-radius: 5px; font: 600 15px/1.4 "Avenir Next", sans-serif }
+.pin:hover span, .pin:focus span { display: block !important }
+article { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 5% }
+.info { min-width: 0 }
+.details { margin: 18px 0; justify-content: flex-start; color: #585858 }
+#back, #source { font-size: 16px }
+select, button { font: inherit; color: inherit; background: #fff; border: 1px solid #bbb; border-radius: 7px; padding: 9px 12px; cursor: pointer }
+select:disabled { appearance: none; padding: 0; border: 0; background: none; opacity: 1; cursor: default }
 b { color: #865500; font-weight: 600 }
 b::before { content: '●'; font-size: .75em; margin-right: 7px }
 [data-state=leaking] { color: #ae361d }
 [data-state=clear] { color: #006956 }
-.views { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
-figure { min-width: 0; margin: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 10px }
-figcaption { font-weight: 600 }
-figure span, figure img {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: contain;
-  background: #151e22;
-  border-radius: 10px;
+figure { margin: 0; width: min(100%, 77vh); justify-self: end }
+figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
+#scene { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 1; background: #151e22; color: white }
+#layers, #layers img, #control, #split { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; object-fit: contain }
+#layers { display: grid; place-items: center }
+#layers img + img { clip-path: inset(0 0 0 var(--split)) }
+#split { opacity: 0; cursor: ew-resize; touch-action: pan-y; appearance: none }
+#split::-webkit-slider-thumb { appearance: none; width: 1px; height: 100% }
+#split::-moz-range-thumb { width: 1px; border: 0 }
+.line { position: absolute; top: 0; bottom: 0; left: var(--split); width: 2px; background: white; transform: translateX(-50%) }
+.line::after {
+  content: '‹ ›'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 48px; height: 48px; border-radius: 50%; background: white; color: #141414;
+  font: 500 29px/44px Arial, sans-serif; text-align: center; box-shadow: 0 1px 10px #0004;
 }
-figure span { display: grid; place-items: center; color: #bac7cb }
-footer { margin-top: 24px; color: #585858; font-size: 16px }
-a { color: #222; text-underline-offset: 4px }
-@media (max-width: 740px) {
+#scene:has(:focus-visible) { outline: 3px solid #2463ba; outline-offset: 4px }
+@media (max-width: 800px) {
+  body { font-size: 16px }
   header { padding: 14px 0 }
-  .views { grid-template-columns: 1fr; gap: 22px }
-  .details { gap: 10px; font-size: 14px; margin: 14px 0 22px }
-  select:enabled { width: 100% }
-  figure { gap: 6px }
-  figcaption { font-size: 16px }
+  article { display: flex; flex-direction: column; align-items: stretch; gap: 20px }
+  figure { width: 100% }
+  .details { margin: 10px 0 }
+  #hint { margin: 12px 0; font-size: 15px }
+  figcaption { font-size: 14px }
+  #map { height: 46vh }
 }
