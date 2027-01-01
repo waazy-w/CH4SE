@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Satellite archive regression checks</title>
+<pre id="result">Running…</pre>
+<iframe title="Site under test" width="100%" height="700"></iframe>
+<script>
+const frame = document.querySelector('iframe');
+const result = document.querySelector('#result');
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function test() {
+  const w = frame.contentWindow;
+  const q = selector => w.document.querySelector(selector);
+  const ready = () => new Promise(resolve => {
+    function finish() {
+      if (q('#scene').getAttribute('aria-busy') !== 'false') return;
+      observer.disconnect();
+      resolve();
+    }
+    const observer = new MutationObserver(finish);
+    observer.observe(q('#scene'), {attributes: true});
+    finish();
+  });
+  await ready();
+  const date = '2019-11-20';
+  const site = {id: 'hassi-messaoud-2019', name: 'Test site'};
+  const base = 'images/' + site.id + '/' + date;
+  const leak = {date, status: 'leaking', photo: base + '-photo.png', methane: base + '-methane.png'};
+  const other = {date, status: 'no_leak_seen'};
+  const valid = {date: '2019-11-10', mostly_cloudy: true, photo: '2019-11-10.jpg'};
+  for (const checks of [[leak, other], [other, leak]]) {
+    w.openSite({...site, checks, archive: [{date}, valid]});
+    await ready();
+    const picker = q('#day');
+    check(picker.length === 3 && picker.options[1].text !== picker.options[2].text, 'separate dates');
+    check(q('#status').textContent === 'Leaking' && !q('#infrared').disabled, 'initial leaking check');
+    q(checks[0] === leak ? '#next' : '#previous').click();
+    check(q('#status').textContent === 'No leak seen', 'other same-day check');
+  }
+  for (const bad of [null, {}, {date:'2019-02-31'}, {date, time:'broken'}, {date, time:[]}]) {
+    w.openSite({...site, checks:[leak], archive:[valid, bad]});
+    await ready();
+    check(q('#day').length === 2 && q('#status').textContent === 'Leaking', 'bad archive row');
+    check(!q('#normal').disabled && !q('#infrared').disabled && q('#weather').hidden, 'real images');
+    q('#previous').click();
+    check(q('#review').textContent === 'Mostly cloudy' && !q('#review').hidden, 'cloud label');
+  }
+  const weather = {date, time:'2019-11-20T10:00:00Z', wind:{speed:2, bearing:-90}};
+  w.openSite({...site, checks:[leak], archive:[weather, {...valid, photo:null}]});
+  check(q('#day').length === 1, 'no empty photo dates');
+  check(q('#scene-link').hidden && !q('#scene-link').hasAttribute('href'), 'no broken record');
+  check(q('#wind').textContent.endsWith('toward W'), 'negative wind direction');
+  result.textContent = 'PASS duplicate dates, bad archive rows, real images and cloud labels';
+}
+frame.onload = () => test().catch(error => { result.textContent = 'FAIL ' + error.message; });
+frame.src = '../#hassi-messaoud-2019';
+</script>

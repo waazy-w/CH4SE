@@ -1,0 +1,2 @@
+# Optional: only for the leak size (ch4se/size.py). LGPL-3.0, pulls in torch.
+marss2l==0.2.14

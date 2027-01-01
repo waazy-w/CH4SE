@@ -20,6 +20,79 @@ moment, from the Open-Meteo historical archive. No key is needed.
 
 [Weather data by Open-Meteo.com](https://open-meteo.com/)
 
+## Leak size
+
+`leak_size(signal, mask, wind_speed, satellite, sun_zenith, view_zenith)` in
+`ch4se/size.py` turns a methane map, the plume on it and the wind into tonnes of
+methane per hour: `tonnes_low`, `tonnes_per_hour` and `tonnes_high`. When there
+is no reliable size all three are `None` and `why` says why.
+
+**A dark patch of ground can look like methane, so a person must check the
+picture before a size is used.** The low-to-high range does not cover this
+mistake. Every size says so in `caution`: always show it next to the number.
+
+The angles are in the image catalogue: `sun_zenith` is 90 minus
+`view:sun_elevation` and `view_zenith` is `view:incidence_angle`. `load_scene`
+returns both, or `None` for one the catalogue does not give.
+
+It uses the integrated mass enhancement method of
+[Varon et al. 2021](https://amt.copernicus.org/articles/14/2771/2021/):
+size = Ueff x methane mass / square root of plume area, with
+Ueff = 0.33 x wind at 10 m + 0.45 m/s.
+
+It also needs [marss2l](https://pypi.org/project/marss2l/) (LGPL-3.0) to turn
+the signal into methane. That is a large install and needs Python 3.12 or newer:
+
+    pip install -r requirements-size.txt
+
+The range is one standard error to each side. These errors are combined as
+independent ones (square root of the sum of squares):
+
+| Error | How big | Where from |
+| --- | --- | --- |
+| Wind | 2.5 m/s | [Varon et al. 2018](https://amt.copernicus.org/articles/11/5673/2018/), section 7, for a plume 5 minutes old (2.0 m/s for one an hour old). Our three test plumes are 5 to 10 minutes old. Measured for GEOS-FP weather data at US airports. Not checked for Open-Meteo. |
+| Map noise | measured on each map | The plume's shape moved to other parts of the map (Varon et al. 2021). At least 10 places. |
+| Plume edge | measured on each map | The plume one pixel wider and narrower, as its 3x3 filter can move the edge that far. |
+| Method | 0.17 t/h + 12 % | Varon et al. 2018, table 1, at 5 % instrument noise. Ours is likely noisier, and this partly counts the noise twice. |
+| Clean day | 20 % | Varon et al. 2021: sizes made with other clean days differ by 20 % (root mean square), at Hassi Messaoud only. |
+
+There is no size when:
+
+- The wind is below 2 m/s. Varon et al. 2018 give the error the wind causes only
+  for 2 to 7 m/s, and find that below 2 m/s it tends to be one-sided, which this
+  range cannot show. Just above 2 m/s the range is very wide.
+- The wind is 32.7 m/s (hurricane force) or more. That is more likely km/h by
+  mistake. Varon et al. 2018 simulated winds of 2 to 8 m/s for this method. The
+  2021 paper, where our formula comes from, names no wind range. So a strong
+  wind below this limit is a guess too.
+- More than 5 % of the methane is in pixels too dark for marss2l's table. The
+  table ends near 6,500 ppb, a signal of -0.07 to -0.14 depending on the
+  satellite and the angles. Such dark pixels are often ground, not methane. Up
+  to 5 % they count as the end of the table. 5 % is our choice: it is small
+  beside the 23 % or more that the method and the clean day add to the range.
+- The light path, 1/cos(sun) + 1/cos(view), is longer than 3.92, where the table
+  ends too. That is a sun about 70 degrees from straight up.
+- The plume touches the edge of the map, or unseen pixels that touch it are more
+  than 5 % of its size. Part of the leak may then be missing.
+- The low end of the range would be 0.0 or less.
+
+Other assumptions:
+
+- Dark ground that stays inside the table looks the same as methane here. It
+  makes the size too large, or gives a size where there is no leak at all. The
+  range does not cover this.
+- Pixels brighter than on the clean day count as negative methane, as much as an
+  equally darker pixel would be positive. The table hardly covers them.
+- The Ueff formula was fitted for GEOS-FP wind and a plume outlined in another
+  way than ours.
+- The converter's ratio is taken as 1 + signal, which holds where the clean
+  day's signal is near 0.
+- Air pressure is that at sea level. Higher ground has less air, so the size
+  there is a little too high.
+- The mass is the signal summed inside the mask. No background is subtracted.
+- The converter was made for top-of-atmosphere images. Ours are surface
+  reflectance.
+
 ## Methane signal
 
 `methane_signal(day, clean)` in `ch4se/methane.py` compares a scene with one
@@ -57,7 +130,64 @@ So a person must look at the pictures before anyone says there is a leak or that
 one is fixed. The limits were set by hand, mostly on one site. They are not an
 accuracy claim.
 
+## Check a place
+
+Compare a day with a day that had no leak. Inside this folder:
+
+    python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/
+
+It saves a photo and a methane picture in `data/images/` and adds the result to
+`data/leaks.json`. A day with no usable signal is saved as `unclear`. Checking a
+day again replaces it, and `checked_by_person` stays true only if the pictures
+and every stored value are the same. Use `--data` for another folder and
+`--tile` to pick a satellite tile. If `leaks.json` has two checks for that
+place and day, nothing changes until you keep only one.
+
+When the result is `leaking`, it also looks up the wind and saves the leak size:
+
+- `tonnes_low`, `tonnes_per_hour` and `tonnes_high`: the range and its middle
+- `size_note`: the warning to show next to the size. If there is no size, it
+  says why, and the three numbers are `null`.
+
+For any other result all four are `null`. The size needs the packages in
+`requirements-size.txt` (see "Leak size"). Without them the scan still works, but
+saves no size.
+
+Run one scan at a time; scans that finish at the same moment can damage
+`leaks.json`. If a scan stops with an error while saving, run it again, because
+the pictures and `leaks.json` may not match until you do.
+
 ## Run the tests
 
     pytest              # quick tests, no internet
     pytest -m network   # downloads a real satellite image
+
+## AI detector
+
+`ch4se/detector.py` looks for a plume with a neural network that the UN trained.
+It needs Python 3.12 or newer and about 2 GB of extra packages:
+
+    pip install -r requirements-ai.txt
+
+The network is MARS-S2L by the UN Environment Programme's International Methane
+Emissions Observatory (IMEO). The first check downloads its
+[weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) (163 MB). They are
+licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
+give credit, no commercial use, and share changed versions under the same
+licence. They are not part of this repository. The `marss2l` package is LGPL-3.0.
+
+`detect` has three outcomes: alarm, no alarm, or can't tell (it raises
+`UnusableImageError`). It only says "no alarm" when no pixel of the 2 km square
+is hidden on either day, because a small cloud can cover a whole plume.
+
+"No alarm" is not proof that there is no leak. Hidden pixels are only the ones
+that the satellite's own cloud mask flags or that are missing or broken. If the
+mask misses a cloud, a leak under it can still come back as "no alarm".
+
+The network can be wrong. A person must check every alarm.
+
+- It learned from images of light at the top of the atmosphere (L1C). We give it
+  images corrected to the ground (L2A), so its published accuracy may not hold
+  for us.
+- Hassi Messaoud, our first site, was in its training data, so a hit there
+  proves little.
