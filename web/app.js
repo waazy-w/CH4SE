@@ -452,6 +452,8 @@ function setupSearch(sites) {
       }
     }
   };
+  // Safari blurs the input before a result button receives its click.
+  results.onmousedown = event => event.preventDefault();
   form.onfocusout = event => {
     if (!form.contains(event.relatedTarget)) results.hidden = true;
   };
