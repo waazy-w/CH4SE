@@ -37,6 +37,7 @@ Nobody edits the other person's folder. The two halves meet in one place, `data/
         "tonnes_per_hour": null,
         "tonnes_low": null,
         "tonnes_high": null,
+        "size_note": null,
         "photo": "images/hassi-messaoud-2019/2019-11-20-photo.png",
         "methane": "images/hassi-messaoud-2019/2019-11-20-methane.png",
         "checked_by_person": false
@@ -51,7 +52,8 @@ Nobody edits the other person's folder. The two halves meet in one place, `data/
 
 - `confidence` goes from 0 to 1. Any size, picture, confidence or report can be missing.
 - Picture and report paths are inside `data/`.
-- The photo and methane picture of one check cover the same area at the same pixel size, so the slider lines up.
+- The photo and methane picture of one check cover the same area at the same pixel size, so switching between Normal and Infrared lines up.
+- With a size, `size_note` holds the warning that must be shown next to the number. When a leak has no size it says why. Otherwise it is `null`. The older sample entry does not have the key yet.
 - One exception to the folder rule: B writes `data/reports/` in phase 3.
 
 ## Phases
@@ -68,7 +70,7 @@ One short branch per phase. Merge both before the next phase starts.
 ### Phase 1: See a leak, January 3-5
 
 - A, `engine/scan`: give it a place and a date, get the photo, the methane picture and a line of data.
-- B, `web/map`: world map of leaks, and a leak page with a slider between the photo and the methane picture.
+- B, `web/map`: world map of leaks, and a leak page with Normal and Infrared buttons that switch between the photo and the methane picture.
 - Done when: the real 2019 Algeria leak is on the live site.
 
 ### Phase 2: Add the AI, January 6-8
@@ -127,7 +129,7 @@ One short branch per phase. Merge both before the next phase starts.
 ## Video outline
 
 1. An ordinary desert photo. "Nothing to see here."
-2. Drag the slider. The plume appears. "This is methane. You can't see it, and neither could they."
+2. Switch to Infrared. The plume appears. "This is methane. You can't see it, and neither could they."
 3. Play the dates. The plume swings with the wind, and it is still there five weeks later (October 31 to December 5, 2019). Say "months" only if the AI confirms the weaker 2020 dates.
 4. Why it matters, and that only about 12% of UN satellite alerts got a response in 2025.
 5. How our AI finds it, how often it is right, and where it fails.
