@@ -136,12 +136,16 @@ dd { margin: 0; font-weight: 600 }
 #paper figure + figure { margin-left: 2% }
 #paper { overflow-wrap: anywhere }
 #paper :is(ul, ol) { padding-left: 1.4em; margin: 10px 0 }
-#paper ol { list-style-position: inside; padding-left: 0 }
+#paper ol { padding-left: 0 }
 #paper li + li { margin-top: 5px }
 #paper .table-wrap { overflow-x: auto; margin: 14px 0 }
-#paper table { overflow-wrap: normal; width: 100%; border-collapse: collapse; font-size: .94em }
+#paper table { width: 100%; border-collapse: collapse; font-size: .94em }
 #paper th, #paper td { padding: 8px; border-bottom: 1px solid #ccc; text-align: left; vertical-align: top }
 #paper th { background: #e9e9e9 }
+@media screen {
+  /* Let URLs wrap, but keep a readable column width in wide tables. */
+  #paper th, #paper td { min-width: 11ch }
+}
 @media print {
   #paper .table-wrap { overflow: visible }
   #paper table { table-layout: fixed; overflow-wrap: anywhere }

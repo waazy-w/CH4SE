@@ -1,8 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Report regression checks</title>
+<link rel="stylesheet" href="../style.css">
 <button id="print" hidden></button>
 <pre id="result">Running…</pre>
+<div id="paper" style="width:351px"></div>
 <script src="../report.js"></script>
 <script>
 const result = document.querySelector('#result');
@@ -31,6 +33,27 @@ const images = render('![Photo](../images/my photo.png) ![One [x](../images/a.pn
 check(images.querySelector('img')?.src.endsWith('my%20photo.png')
   && images.querySelectorAll('img')[1]?.alt === 'One [x', 'spaces and brackets');
 check(render('3000000000. big').textContent === '3000000000. big', 'large number');
+const range = render('Range [0, 5) km, see [the study](https://e.org/a) now.');
+check(range.querySelector('a').textContent === 'the study'
+  && range.textContent === 'Range [0, 5) km, see the study now.', 'stray bracket');
+for (const [source, bold] of [
+  ['Marked **: significant. **Status**: leaking', 'Status'],
+  ['Call f(**kwargs) then **check** it', 'check'],
+  ['**Source: https://e.org/x**. Status: **Leaking**', 'Source: https://e.org/x|Leaking']
+]) {
+  check([...render(source).querySelectorAll('strong')].map(el => el.textContent).join('|') === bold, source);
+}
+const titled = render('[the study](https://e.org/x "Annual report")').querySelector('a');
+check(titled.href === 'https://e.org/x' && titled.title === 'Annual report', 'link title');
+const globs = 'src/**/*.js and lib/**/*.css';
+check(render(globs).textContent === globs, 'file patterns');
+for (const seed of ['**a', '__ ']) {
+  const line = seed.repeat(33334);
+  const began = performance.now();
+  const unpaired = render(line);
+  check(unpaired.textContent === line.trimEnd() && unpaired.querySelector('p').childNodes.length < 5
+    && performance.now() - began < 1000, 'large literal input ' + seed);
+}
 const pipes = '|'.repeat(100000);
 const rowStart = performance.now();
 const table = render('|Header|\n|---|\n' + pipes + '\n|Next row|');
@@ -41,5 +64,14 @@ const start = performance.now();
 check(render(brackets).textContent === brackets, 'literal brackets');
 const elapsed = performance.now() - start;
 check(elapsed < 1000, 'slow unmatched brackets');
+const paper = document.querySelector('#paper');
+const url = 'https://amt.copernicus.org/articles/14/2771/2021/amt-14-2771-2021.html';
+paper.append(render('| Source | Link |\n| --- | --- |\n| Study | ' + url + ' |\n\n1. ' + url));
+const wrapper = paper.querySelector('.table-wrap');
+check(wrapper.scrollWidth <= wrapper.clientWidth + 1, 'long table URL at phone width');
+const item = paper.querySelector('li');
+const contents = document.createRange();
+contents.selectNodeContents(item);
+check(contents.getClientRects()[0].top - item.getBoundingClientRect().top < 10, 'list starts on first line');
 result.textContent = 'PASS report formatting, 100,000 brackets in ' + Math.round(elapsed) + ' ms';
 </script>

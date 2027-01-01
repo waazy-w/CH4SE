@@ -9,10 +9,10 @@ function reportTarget(value, base) {
   return null;
 }
 
-// Treat links as indivisible tokens so emphasis can span one without
-// rewriting its label or address. Limit unmatched opening brackets per token.
+// Only an image caption can contain a stray opening bracket. A link
+// starts at the bracket immediately before its label, even after "[0, 5)".
 function reportInline(parent, text, base) {
-  const tokens = /(!?)\[([^\[\]]*(?:\[[^\[\]]*)?)\]\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+|\*\*|__/gi;
+  const tokens = /(?:!\[([^\[\]]*(?:\[[^\[\]]*)?)\]|\[([^\[\]]*)\])\(((?:[^()]|\([^()]*\))*)\)|https?:\/\/\S+|\*\*|__/gi;
   let cursor = 0;
   let delimiter = '';
   const pending = document.createDocumentFragment();
@@ -28,39 +28,57 @@ function reportInline(parent, text, base) {
   }
 
   for (const match of text.matchAll(tokens)) {
-    const [raw, image, label, href] = match;
+    const [raw, caption, label, destination] = match;
+    const end = match.index + raw.length;
+    if (raw === '**' || raw === '__') {
+      const left = text[match.index - 1] || '';
+      const right = text[end] || '';
+      const opens = !/[\p{L}\p{N}_/\\]/u.test(left) && /\S/.test(right);
+      const closes = /\S/.test(left) && !/[\p{L}\p{N}_/\\]/u.test(right)
+        && !(right === '.' && /\w/.test(text[end + 1] || ''));
+      // Leave literal markers in the source slice. This also avoids thousands
+      // of tiny text nodes when a report contains a run of stray markers.
+      if (raw === delimiter && closes) {
+        if (cursor < match.index) append(text.slice(cursor, match.index));
+        closeBold();
+      } else if (opens) {
+        if (delimiter) parent.append(delimiter, pending);
+        if (cursor < match.index) parent.append(text.slice(cursor, match.index));
+        delimiter = raw;
+      } else continue;
+      cursor = end;
+      continue;
+    }
+
+    if (destination === undefined) {
+      // Keep bare URL characters literal, except for the final closing marker
+      // in a phrase like **Source: https://example.org**.
+      const closing = delimiter && raw.match(/(\*\*|__)[.,;:!?…’”"')\]}]*$/u);
+      if (closing && closing[1] === delimiter) {
+        const stop = match.index + closing.index;
+        append(text.slice(cursor, stop));
+        closeBold();
+        cursor = stop + 2;
+      }
+      continue;
+    }
+
     const before = text.slice(cursor, match.index);
-    if (before && (!image || before.trim() || parent.lastElementChild?.localName !== 'figure')) {
+    if (before && (caption === undefined || before.trim() || parent.lastElementChild?.localName !== 'figure')) {
       append(before);
     }
-    cursor = match.index + raw.length;
-    if (image) {
-      append(reportPicture(label, href, base));
-    } else if (href !== undefined) {
+    cursor = end;
+    const titleMatch = destination.match(/\s"([^"]*)"$/);
+    const href = titleMatch ? destination.slice(0, titleMatch.index).trimEnd() : destination;
+    if (caption !== undefined) {
+      append(reportPicture(caption, href, base));
+    } else {
       const target = reportTarget(href, base);
       const node = document.createElement(target ? 'a' : 'span');
       if (target) node.href = target.href;
+      if (titleMatch) node.title = titleMatch[1];
       node.textContent = label;
       append(node);
-    } else if (raw.length > 2) {
-      // With **Source: https://example.org** the closing marker touches the URL.
-      if (delimiter && raw.endsWith(delimiter)) {
-        append(raw.slice(0, -2));
-        closeBold();
-      } else append(raw);
-    } else {
-      const left = text[match.index - 1] || '';
-      const right = text[cursor] || '';
-      if (delimiter === raw && /\S/.test(left) && !/[\p{L}\p{N}_]/u.test(right)
-          && !(right === '.' && /\w/.test(text[cursor + 1] || ''))) {
-        closeBold();
-      } else if (delimiter === raw) {
-        // A literal pair such as __init__.py must not capture later bold text.
-        parent.append(delimiter, pending, raw);
-        delimiter = '';
-      } else if (!delimiter && !/[\p{L}\p{N}_]/u.test(left) && /\S/.test(right)) {
-        delimiter = raw;
-      } else append(raw);
     }
   }
   if (delimiter) parent.append(delimiter, pending);
@@ -137,7 +155,11 @@ function reportContent(markdown, url) {
         content.append(list);
       }
       const li = document.createElement('li');
-      if (type === 'ol') li.value = Number(item[1].slice(0, -1));
+      if (type === 'ol') {
+        li.value = Number(item[1].slice(0, -1));
+        // Reserve room for the written number even when the first word is a URL.
+        li.style.marginInlineStart = (item[1].length + 1) + 'ch';
+      }
       reportInline(li, item[2], url);
       list.append(li);
       continue;
