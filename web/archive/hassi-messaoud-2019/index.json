@@ -34,6 +34,7 @@
   },
   {
     "date": "2019-11-10",
+    "mostly_cloudy": true,
     "time": "2019-11-10T10:22:09.625000Z",
     "item": "S2A_T31SGR_20191110T102126_L2A",
     "tile": "31SGR",
@@ -56,6 +57,7 @@
   },
   {
     "date": "2019-11-15",
+    "mostly_cloudy": true,
     "time": "2019-11-15T10:22:05.821000Z",
     "item": "S2B_T31SGR_20191115T101753_L2A",
     "tile": "31SGR",
@@ -89,6 +91,7 @@
   },
   {
     "date": "2019-11-23",
+    "mostly_cloudy": true,
     "time": "2019-11-23T10:32:04.131000Z",
     "item": "S2A_T31SGR_20191123T102417_L2A",
     "tile": "31SGR",
@@ -100,6 +103,7 @@
   },
   {
     "date": "2019-11-28",
+    "mostly_cloudy": true,
     "time": "2019-11-28T10:31:59.328000Z",
     "item": "S2B_T31SGR_20191128T102255_L2A",
     "tile": "31SGR",

@@ -8,7 +8,10 @@ let map;
 let frame = 0;
 
 function latestCheck(site) {
-  return site.checks.reduce((last, check) => check.date > last.date ? check : last);
+  return site.checks.reduce((last, check) => {
+    if (check.date === last.date) return check.status === 'leaking' ? check : last;
+    return check.date > last.date ? check : last;
+  });
 }
 
 function worldView() {
@@ -264,18 +267,28 @@ function measurements(check) {
 // Archive dates have no detection status. Never include them in map markers,
 // latest checks, or the count of days between actual methane sightings.
 function timelineRows(site) {
-  const byDate = new Map(site.checks.map(check => [check.date, check]));
+  const captures = new Map();
   for (const capture of site.archive || []) {
-    const check = byDate.get(capture.date);
-    byDate.set(capture.date, {
-      ...(check || {
-        date: capture.date, status: 'archive', photo: capture.photo,
-        photoBase: 'archive/' + encodeURIComponent(site.id) + '/'
-      }),
-      capture, original: check
+    const date = capture?.date;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) continue;
+    if (capture.time != null && (typeof capture.time !== 'string' ||
+        !Number.isFinite(Date.parse(capture.time)))) continue;
+    captures.set(date, capture);
+  }
+
+  // Only archive metadata is indexed by date. Two checks can share a day.
+  const rows = site.checks.map(original => ({
+    ...original, original, capture: captures.get(original.date)
+  }));
+  for (const check of site.checks) captures.delete(check.date);
+  for (const [date, capture] of captures) {
+    rows.push({
+      date, status: 'archive', photo: capture.photo, capture,
+      photoBase: 'archive/' + encodeURIComponent(site.id) + '/'
     });
   }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function showWeather(capture) {
@@ -314,9 +327,22 @@ function openSite(site) {
   $('#archive-summary').textContent = photosOnly + (photosOnly === 1 ? ' date' : ' dates') + ' without a methane check';
   const picker = $('#day');
   picker.replaceChildren();
-  for (const check of checks) picker.add(new Option(dateLabel(check.date) + (check.status === 'archive' ? ' · Photo only' : ''), check.date));
+  const dayLabels = checks.map((check, index) => {
+    const date = check.date;
+    const repeated = date === checks[index - 1]?.date || date === checks[index + 1]?.date;
+    const label = dateLabel(date) + ' · ' + statusLabel(check.status);
+    if (repeated) {
+      const number = index - checks.findIndex(item => item.date === date) + 1;
+      const name = label + ' (' + number + ')';
+      picker.add(new Option(name, date + '-' + number));
+      return name;
+    }
+    picker.add(new Option(check.original ? dateLabel(date) : label, date));
+    return label;
+  });
   const sightings = checks.filter(check => check.status === 'leaking');
-  picker.value = (sightings.at(-1) || newest).date;
+  const initial = sightings.at(-1) || checks.find(row => row.original === newest);
+  picker.selectedIndex = checks.indexOf(initial);
   picker.disabled = checks.length === 1;
   $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
   $('#span').hidden = sightings.length < 2;
@@ -337,7 +363,7 @@ function openSite(site) {
   if (!timeline.hidden) checks.forEach((check, index) => {
     const button = document.createElement('button');
     button.dataset.state = check.status;
-    button.setAttribute('aria-label', dateLabel(check.date) + ' · ' + statusLabel(check.status));
+    button.setAttribute('aria-label', dayLabels[index]);
     button.onmouseenter = button.onfocus = () => {
       const rect = button.getBoundingClientRect();
       button.style.setProperty('--tip', Math.min(innerWidth - 116, Math.max(116, rect.left + rect.width / 2)) - rect.left + 'px');
@@ -355,10 +381,12 @@ function openSite(site) {
       button.setAttribute('aria-pressed', String(i === index)));
     $('#status').dataset.state = check.status;
     $('#status').textContent = statusLabel(check.status);
-    $('#review').textContent = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
     const photoOnly = check.status === 'archive';
     $('#estimates').hidden = $('#meaning').hidden = photoOnly;
-    $('#review').hidden = photoOnly;
+    const review = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
+    const cloudy = check.capture?.mostly_cloudy === true;
+    $('#review').textContent = [photoOnly ? '' : review, cloudy ? 'Mostly cloudy' : ''].filter(Boolean).join(' · ');
+    $('#review').hidden = photoOnly && !cloudy;
     showWeather(check.capture);
     $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
     $('#last').hidden = checks.length === 1;
