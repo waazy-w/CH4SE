@@ -47,7 +47,7 @@ Nobody edits the other person's folder. The two halves meet in one place, `data/
 ]
 ```
 
-`status` is `leaking`, `clear` or `unclear`. `clear` means we looked and saw no leak. `null` means not filled in yet.
+`status` is `leaking`, `no_leak_seen` or `unclear`. `no_leak_seen` means we looked and saw no leak, which does not prove there is none. `null` means not filled in yet.
 
 - `confidence` goes from 0 to 1. Any size, picture, confidence or report can be missing.
 - Picture and report paths are inside `data/`.
