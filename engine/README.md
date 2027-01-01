@@ -13,6 +13,13 @@ You need Python 3.10 or newer. Inside this folder:
     source .venv/bin/activate
     pip install -r requirements.txt
 
+## Wind
+
+`wind_at(lat, lon, time)` in `ch4se/wind.py` gives the wind at a place and past
+moment, from the Open-Meteo historical archive. No key is needed.
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/)
+
 ## Run the tests
 
     pytest              # quick tests, no internet
