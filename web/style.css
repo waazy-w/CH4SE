@@ -112,6 +112,8 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
 .evidence { border-top: 1px solid #d7d7d7; padding-top: 18px; font-size: 16px }
 dl { margin: 0 0 22px }
 dl div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 5px 0 }
+#size { font-variant-numeric: tabular-nums }
+#size-caution { margin: -6px 0 20px; padding-left: 12px; border-left: 3px solid #aa5719; color: #493422; font-size: 15px }
 dt { color: #565656 }
 dd { margin: 0; font-weight: 600 }
 @media (max-width: 800px) {

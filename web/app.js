@@ -231,10 +231,15 @@ function stop() {
 function measurements(check) {
   const empty = 'Not measured yet';
   const {confidence, tonnes_low: low, tonnes_high: high} = check;
-  $('#confidence').textContent = Number.isFinite(confidence)
+  $('#confidence').textContent = Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
     ? confidence.toLocaleString('en', { style: 'percent', maximumFractionDigits: 2 }) : empty;
-  $('#size').textContent = Number.isFinite(low) && Number.isFinite(high)
-    ? low + '–' + high + ' tonnes/hour' : empty;
+  const measured = check.status === 'leaking' && Number.isFinite(low) && Number.isFinite(high)
+    && low >= 0 && low < high;
+  $('#size').textContent = measured ? low + '–' + high + ' tonnes per hour' : empty;
+  $('#size-caution').hidden = !measured;
+  const caution = typeof check.caution === 'string' ? check.caution.trim() : '';
+  $('#size-caution').textContent = caution ||
+    'Dark ground can look like methane. The range does not cover that mistake. A person must check the image before this estimate is used.';
   for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
