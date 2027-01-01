@@ -487,6 +487,8 @@ function setupSearch(sites) {
   function addResult(name, type, select) {
     const button = document.createElement('button');
     button.type = 'button';
+    // Arrow keys move between suggestions. Tab leaves the search.
+    button.tabIndex = -1;
     const detail = document.createElement('small');
     detail.textContent = type;
     button.append(name, detail);
@@ -536,7 +538,9 @@ function setupSearch(sites) {
     if (query.value.trim()) results.querySelector('button')?.click();
   };
   form.onkeydown = event => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Tab') {
+      results.hidden = true;
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       query.focus();
       results.hidden = true;
