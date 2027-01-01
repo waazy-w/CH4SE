@@ -5,3 +5,4 @@
 - Codex updated the typography, wordmark and white page layout.
 - Codex built the map, site navigation and draggable image comparison.
 - Codex built date playback, the sighting interval and the display of measured ranges and confidence.
+- Codex drafted the Algeria report using the shared check and its linked study and added a printable report view. Human review is pending.

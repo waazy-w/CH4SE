@@ -8,6 +8,7 @@ let frame = 0;
 
 function buildMap(sites) {
   if (!window.maplibregl) return;
+  $('#offline').hidden = true;
   try {
     map = new maplibregl.Map({
       container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
@@ -27,7 +28,9 @@ function buildMap(sites) {
       pin.append(tag);
       new maplibregl.Marker({ element: pin }).setLngLat([site.lon, site.lat]).addTo(map);
     }
-    map.on('error', () => { if (!map.isStyleLoaded()) $('#offline').hidden = false; });
+    map.on('error', event => {
+      if (!event.tile && !map.getStyle()?.layers?.length) $('#offline').hidden = false;
+    });
     map.on('load', () => $('#offline').hidden = true);
   } catch {
     $('#offline').hidden = false;
@@ -177,6 +180,7 @@ async function load() {
     stop();
     frame++;
     const site = sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
+    loadReport(site);
     $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
     document.title = 'CH₄SE · ' + (site?.name || 'Methane sightings');
@@ -187,7 +191,11 @@ async function load() {
   }
   window.onhashchange = route;
   $('#library').onload = () => { if (!map && !$('#home').hidden) buildMap(sites); };
-  $('#offline').hidden = !!window.maplibregl;
+  $('#library').onerror = () => { $('#offline').hidden = false; };
+  window.addEventListener('load', () => {
+    if (!window.maplibregl) $('#offline').hidden = false;
+  });
+  if (document.readyState === 'complete' && !window.maplibregl) $('#offline').hidden = false;
   route();
 }
 load().catch(() => {

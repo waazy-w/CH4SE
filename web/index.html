@@ -6,6 +6,7 @@
   <title>CH₄SE · Methane sightings</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
+  <script src="report.js" defer></script>
   <script src="app.js" defer></script>
   <script async src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.js" id="library"></script>
 </head>
@@ -37,6 +38,7 @@
             <div><dt>Leak size</dt><dd id="size"></dd></div>
           </dl>
           <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
+          <a id="read" href="#report" hidden>Read evidence report ↓</a>
         </div>
       </div>
       <figure>
@@ -50,6 +52,10 @@
         <figcaption><span id="left">Satellite photo</span><span id="right">Methane view</span></figcaption>
       </figure>
     </article>
+    <section id="report" hidden>
+      <button id="print">Print report</button>
+      <div id="paper"></div>
+    </section>
   </main>
 </body>
 </html>
