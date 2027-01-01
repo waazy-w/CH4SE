@@ -15,7 +15,7 @@ function zoomTo(name, bounds) {
     $('#area').textContent = 'Map unavailable. Try again when the map has loaded.';
     return;
   }
-  const options = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700 };
+  const options = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 950 };
   if (bounds.length === 2) {
     map.easeTo({ ...options, center: bounds, zoom: 10 });
   } else {
@@ -32,15 +32,51 @@ $('#reset').onclick = () => {
   $('#reset').hidden = true;
 };
 
+// Keep OpenFreeMap's vector features, fonts, sprites and attribution.
+// The style also provides Natural Earth shaded relief for regional views.
+function midnightTerrain(_, style) {
+  for (const layer of style.layers) {
+    const paint = layer.paint ||= {};
+    if (layer.type === 'background') paint['background-color'] = '#152e48';
+    if (layer.id === 'water') paint['fill-color'] = '#071629';
+    if (layer.id.startsWith('landcover_')) paint['fill-color'] = '#283e50';
+    if (layer.id.startsWith('boundary_')) {
+      paint['line-color'] = layer.id === 'boundary_state' ? '#647f93' : '#839cb4';
+      paint['line-opacity'] = layer.id === 'boundary_state'
+        ? ['interpolate', ['linear'], ['zoom'], 2, 0, 6, 0.6] : 0.78;
+      paint['line-blur'] = 0.15;
+    }
+    if (layer.type === 'symbol' && layer.layout?.['text-field']) {
+      paint['text-color'] = layer.id.startsWith('place_country') ? '#e2ebf2' : '#afc6d7';
+      paint['text-halo-color'] = '#0a1a2c';
+      paint['text-halo-width'] = 1.3;
+    }
+  }
+  const water = style.layers.findIndex(layer => layer.id === 'water');
+  if (water > 0 && style.sources.ne2_shaded) {
+    style.layers.splice(water, 0, {
+      id: 'terrain-relief', type: 'raster', source: 'ne2_shaded',
+      paint: {
+        'raster-saturation': -1,
+        'raster-contrast': 0.6,
+        'raster-brightness-max': 0.64,
+        'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.26, 6, 0.32, 9, 0]
+      }
+    });
+  }
+  return style;
+}
+
 function buildMap(sites) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
   try {
     map = new maplibregl.Map({
-      container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
+      container: 'map',
       ...worldView(),
       renderWorldCopies: false, attributionControl: false
     });
+    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: midnightTerrain });
     map.addControl(new maplibregl.AttributionControl({ compact: false }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     for (const site of sites) {
