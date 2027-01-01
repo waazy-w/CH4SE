@@ -1,8 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Report regression checks</title>
+<link rel="stylesheet" href="../style.css">
 <button id="print" hidden></button>
 <pre id="result">Running…</pre>
+<div id="paper" style="width:351px"></div>
 <script src="../report.js"></script>
 <script>
 const result = document.querySelector('#result');
@@ -17,15 +19,129 @@ const list = render('2019. That year\n\n3. three\n4. four\n   continuation\n7. s
 check([...list.querySelectorAll('li')].map(li => li.value).join() === '2019,3,4,7,9', 'written numbers');
 const literal = 'a__b__c __init__.py 2 ** 3 ** 4 a**b**c https://x.example/a__b__c https://x.example/**keep**';
 check(render(literal).textContent === literal, 'literal emphasis markers');
+for (const line of ['Reviewed by: ____', 'Signed ____, dated ____.', 'Reviewed by: ________',
+  'Name ______ Date ______', '**** p < 0.0001', '___ _____', '_'.repeat(100000)]) {
+  const form = render(line);
+  check(form.textContent === line && !form.querySelector('strong'), 'fill-in line ' + line.slice(0, 30));
+}
+check(render('| Key |\n| --- |\n| **** |').querySelector('td').textContent === '****', 'table marker');
+const nested = render('**The __init__ file** is');
+check(nested.querySelector('strong')?.textContent === 'The __init__ file'
+  && nested.textContent === 'The __init__ file is', 'literal underscores inside bold');
+const signed = render('**Signed** ____ and __dated__ ______. **See [study](https://e.org/a)**');
+check(signed.textContent === 'Signed ____ and dated ______. See study'
+  && signed.querySelectorAll('strong').length === 3 && signed.querySelector('strong a'), 'bold next to blanks');
+const strayImage = render('See ![ and [the study](https://e.org/a)');
+check(strayImage.textContent === 'See ![ and the study' && !strayImage.querySelector('figure')
+  && strayImage.querySelector('a')?.href === 'https://e.org/a', 'unmatched image opener');
+for (const line of [
+  'Date: __/__/__', 'Time: __:__:__', 'Day:__, month:__, year:__.',
+  'Site A rose 12%**, site B fell 5%**.', 'Flux 1.2 (0.3)**, 2.5 (0.4)**',
+  '"high"**, "low"**.', 'CH4 [ppb](see table 2)', 'Emission [t/h](Varon et al. 2021)',
+  'CH4 [ppb](see table 2.1)', 'Rate [kg/h](see Fig. 3)', 'Photo [left](source: https://e.org/a)',
+  '[ppb](the "background")', 'Rate [x](kg/h in 2019)', 'See [time](01/01/2019 at noon)',
+  '[Varon et al.](https://e.org/a, accessed 1 January 2027)', '[1](https://e.org/a, p. 5)',
+  'Numbers [t/h](see leaks.json) are estimates.', '[details](see engine/README.md)',
+  '[left](taken from 2019-11-20-photo.png)', '[Study](www.e.org/a b.html)',
+  "Lat: __°__'N, Lon: __°__'E", 'Temperature: __°C (__%)', 'Confidence: __%–__%',
+  '**p<0.01;***p<0.001', '**p<0.01,***p<0.001', '(**p<0.01;***p<0.001)', '"__main__"'
+]) {
+  const output = render(line);
+  check(output.textContent === line && !output.querySelector('a, strong, figure'), 'literal report text ' + line);
+}
+const citation = render('Emission [t/h](see [Varon et al.](https://e.org/a)) was high.');
+check(citation.textContent === 'Emission [t/h](see Varon et al.) was high.'
+  && citation.querySelector('a')?.href === 'https://e.org/a', 'study link inside a note');
+const wiki = render('[Methane](wiki/Methane_(greenhouse gas))');
+check(wiki.querySelector('a')?.href.endsWith('/wiki/Methane_(greenhouse%20gas)'), 'parenthesized path');
+const adjacent = render('![Photo](../images/a.png)**Figure 1.** [Source](https://e.org/a)**Study**');
+check(adjacent.querySelector('figure + strong')?.textContent === 'Figure 1.'
+  && adjacent.querySelector('a + strong')?.textContent === 'Study', 'bold immediately after a picture or link');
+const file = render('The file **/data/leaks.json** holds the result. **-**');
+check([...file.querySelectorAll('strong')].map(el => el.textContent).join('|') === '/data/leaks.json|-',
+  'bold path and dash');
+const incomplete = render('![a and [the study](https://e.org/a)');
+check(incomplete.textContent === '![a and the study' && incomplete.querySelector('a')?.href === 'https://e.org/a'
+  && !incomplete.querySelector('figure'), 'unfinished caption before a study link');
+const note = render('[**note**](see table 2)');
+check(note.textContent === '[note](see table 2)' && note.querySelector('strong')?.textContent === 'note',
+  'bold text inside a note');
+check(render('(***5**').querySelector('strong')?.textContent === '*5', 'star inside a bold value');
+const symbols = render('Size: **—**. **% change** and **1.5**–**3.2**');
+check([...symbols.querySelectorAll('strong')].map(el => el.textContent).join('|') === '—|% change|1.5|3.2',
+  'bold symbols and range endpoints');
+const spaced = render('![Normal](satellite photos/normal.png) ![Methane](satellite photos/methane.png)');
+check(spaced.querySelectorAll('img').length === 2 && spaced.querySelector('img').src.endsWith('satellite%20photos/normal.png'),
+  'spaces in image folders');
+const paths = render('[table](my results.csv) and [study](../reports/field notes.md#study)');
+check(paths.querySelector('a')?.href.endsWith('/my%20results.csv')
+  && paths.querySelectorAll('a')[1]?.href.endsWith('/reports/field%20notes.md#study'), 'relative paths with spaces');
+const singleTitle = render("[x](https://e.org/x 'Annual')").querySelector('a');
+check(singleTitle?.href === 'https://e.org/x' && singleTitle.title === 'Annual', 'single-quoted title');
 const mixed = render('__init__.py **Real words** __bold__ [**literal**](https://x.example/a__b__c) [bad](http://[) after');
 check(mixed.querySelectorAll('strong').length === 2 && mixed.textContent.startsWith('__init__.py Real words bold') && mixed.querySelector('a').textContent === '**literal**'
   && mixed.querySelector('a').href.endsWith('a__b__c') && mixed.textContent.endsWith('bad after'), 'bold and links');
 const pair = render('![a](../images/a.png) ![b](../images/b.png)');
 check([...pair.querySelectorAll('img')].map(img => img.alt).join() === 'a,b', 'image pair');
+const rich = render('**See [the study](https://e.org/a b) now** and **Source: https://e.org/x**');
+check(rich.querySelector('strong a')?.href === 'https://e.org/a%20b'
+  && rich.textContent === 'See the study now and Source: https://e.org/x', 'links inside bold');
+const words = render("**Leaking**—seen **Methane**'s **Wind**-driven **3**% \"**quoted**\"");
+check(words.querySelectorAll('strong').length === 5, 'punctuation');
+const images = render('![Photo](../images/my photo.png) ![One [x](../images/a.png)');
+check(images.querySelector('img')?.src.endsWith('my%20photo.png')
+  && images.querySelectorAll('img')[1]?.alt === 'One [x', 'spaces and brackets');
+check(render('3000000000. big').textContent === '3000000000. big', 'large number');
+const range = render('Range [0, 5) km, see [the study](https://e.org/a) now.');
+check(range.querySelector('a').textContent === 'the study'
+  && range.textContent === 'Range [0, 5) km, see the study now.', 'stray bracket');
+for (const [source, bold] of [
+  ['Marked **: significant. **Status**: leaking', 'Status'],
+  ['Call f(**kwargs) then **check** it', 'check'],
+  ['**Source: https://e.org/x**. Status: **Leaking**', 'Source: https://e.org/x|Leaking']
+]) {
+  check([...render(source).querySelectorAll('strong')].map(el => el.textContent).join('|') === bold, source);
+}
+const titled = render('[the study](https://e.org/x "Annual report")').querySelector('a');
+check(titled.href === 'https://e.org/x' && titled.title === 'Annual report', 'link title');
+const globs = 'src/**/*.js and lib/**/*.css';
+check(render(globs).textContent === globs, 'file patterns');
+for (const seed of ['**a', '__ ']) {
+  const line = seed.repeat(33334);
+  const began = performance.now();
+  const unpaired = render(line);
+  check(unpaired.textContent === line.trimEnd() && unpaired.querySelector('p').childNodes.length < 5
+    && performance.now() - began < 1000, 'large literal input ' + seed);
+}
+const pipes = '|'.repeat(100000);
+const rowStart = performance.now();
+const table = render('|Header|\n|---|\n' + pipes + '\n|Next row|');
+check(table.querySelectorAll('td').length === 2 && table.textContent.includes(pipes)
+  && performance.now() - rowStart < 1000, 'large table row');
 const brackets = '['.repeat(100000);
 const start = performance.now();
 check(render(brackets).textContent === brackets, 'literal brackets');
 const elapsed = performance.now() - start;
 check(elapsed < 1000, 'slow unmatched brackets');
+const paper = document.querySelector('#paper');
+const url = 'https://amt.copernicus.org/articles/14/2771/2021/amt-14-2771-2021.html';
+paper.append(render('| Source | Link |\n| --- | --- |\n| Study | ' + url + ' |\n\n1. ' + url));
+const wrapper = paper.querySelector('.table-wrap');
+check(wrapper.scrollWidth <= wrapper.clientWidth + 1, 'long table URL at phone width');
+const item = paper.querySelector('li');
+const contents = document.createRange();
+contents.selectNodeContents(item);
+check(contents.getClientRects()[0].top - item.getBoundingClientRect().top < 10, 'list starts on first line');
+paper.append(render('**Reviewed by** ________\nSigned ____, dated ____.\n| Key |\n| --- |\n| **** |'));
+paper.append(render('**Date** __/__/__\nTime: __:__:__\nRate [kg/h](see Fig. 3)\n[**note**](see table 2)'));
+if (innerWidth >= 920) {
+  const desktop = document.createElement('div');
+  desktop.style.width = '820px';
+  paper.append(desktop);
+  desktop.append(render('| Day | Time | Site | View | Wind | Size | Check | Source |\n' +
+    '|---|---|---|---|---|---|---|---|\n| 20 | AM | A | B | C | D | E | F |'));
+  const wide = desktop.querySelector('.table-wrap');
+  check(wide.scrollWidth <= wide.clientWidth + 1, 'eight columns fit on desktop');
+}
 result.textContent = 'PASS report formatting, 100,000 brackets in ' + Math.round(elapsed) + ' ms';
 </script>
