@@ -3,22 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>CH4SE · Methane sightings</title>
+  <title>CH₄SE · Methane sightings</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
+  <script async src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.js" id="library"></script>
 </head>
 <body>
-  <header><strong>CH<span>4</span>SE</strong><span id="sample" hidden>Sample data</span></header>
+  <header><a class="logo" href="#">CH<sub>4</sub>SE</a><a href="#" id="back" hidden>← World map</a></header>
   <main>
     <p id="message" role="status">Loading satellite checks…</p>
+    <section id="home" hidden>
+      <h1>Methane sightings</h1>
+      <p>Choose a site to see what the satellite picked up.</p>
+      <div id="map" aria-label="Map of methane sightings"></div>
+      <p id="offline" hidden>Map unavailable. Choose a site below.</p>
+      <nav id="sites" aria-label="Sites"></nav>
+    </section>
     <article hidden>
-      <h1></h1>
-      <div class="details"><select id="day" aria-label="Satellite check date"></select><b id="status" aria-live="polite"></b><span id="review"></span></div>
-      <div class="views">
-        <figure id="photo"><figcaption>Satellite photo</figcaption></figure>
-        <figure id="methane"><figcaption>Methane view</figcaption></figure>
+      <div class="info">
+        <h1 id="place"></h1>
+        <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
+        <select id="day" aria-label="Satellite check date"></select>
+        <p id="hint">Drag the line to reveal methane over the same ground.</p>
+        <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
       </div>
-      <footer><span id="note"></span><a hidden>View published study ↗</a></footer>
+      <figure>
+        <div id="scene">
+          <div id="layers"></div>
+          <div id="control" hidden>
+            <div class="line"></div>
+            <input id="split" type="range" min="0" max="100" value="36" aria-label="Photo and methane comparison">
+          </div>
+        </div>
+        <figcaption><span id="left">Satellite photo</span><span id="right">Methane view</span></figcaption>
+      </figure>
     </article>
   </main>
 </body>
