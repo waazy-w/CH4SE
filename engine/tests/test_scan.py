@@ -1027,9 +1027,11 @@ def test_the_ai_never_lowers_a_leak(tmp_path, sizes, ai, capsys, found, text):
 
 PACKAGES = "the packages in requirements-ai.txt could not be loaded"
 LOCAL = "/home/someone/file"
+NO_PACKAGES = ImportError(LOCAL)
+NO_PACKAGES.from_network = True  # as the real detector marks it
 CANNOT_JUDGE = {
-    "packages": ("network", ImportError(LOCAL), PACKAGES),
-    "packages, later": ("found", ImportError(LOCAL), PACKAGES),
+    "packages": ("network", NO_PACKAGES, PACKAGES),
+    "packages, later": ("found", NO_PACKAGES, PACKAGES),
     "weights": ("network", detector.WeightsError("the network's weights could not be loaded"),
                 "the network's weights could not be loaded"),
     "no wind": ("wind", NoWindError("no wind for that hour"), "no wind for that hour"),
@@ -1060,7 +1062,7 @@ def test_when_the_ai_cannot_judge_the_scan_still_finishes(
 
 
 def test_a_leak_keeps_its_size_when_the_ai_cannot_judge(tmp_path, sizes, ai):
-    ai.network = ImportError()
+    ai.network = NO_PACKAGES
     run(tmp_path)
     assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("leaking", None)
     assert stored_size(tmp_path) == (8.4, 3.1, 13.7, CAUTION)
@@ -1068,14 +1070,15 @@ def test_a_leak_keeps_its_size_when_the_ai_cannot_judge(tmp_path, sizes, ai):
 
 def test_nothing_is_downloaded_for_the_ai_without_its_packages(tmp_path, scenes, ai):
     quiet_day(scenes)
-    ai.network = ImportError()
+    ai.network = NO_PACKAGES
     run(tmp_path)
     assert stored(tmp_path)["confidence"] is None
     assert ai.loads == [] and ai.calls == []
 
 
 @pytest.mark.parametrize("part", ["network", "bands", "found"])
-@pytest.mark.parametrize("failure", [TypeError, KeyError, AttributeError, KeyboardInterrupt])
+@pytest.mark.parametrize("failure", [
+    TypeError, KeyError, AttributeError, ImportError, KeyboardInterrupt])
 def test_mistakes_in_the_code_are_not_hidden(tmp_path, scenes, ai, part, failure):
     quiet_day(scenes)
     setattr(ai, part, failure("a mistake"))

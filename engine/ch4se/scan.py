@@ -133,10 +133,6 @@ def ask_ai(place, scenes, wind):
         except (NoImageError, RuntimeError, OSError):  # the text can hold long addresses
             return cannot_judge("its images could not be read")
         found = detect(*images, wind.u, wind.v)
-    except ImportError:  # missing or broken; its text can hold local paths, so it is not shown
-        return cannot_judge("the packages in requirements-ai.txt could not be loaded",
-                            ". To install them (Python 3.12 or newer): "
-                            "pip install -r requirements-ai.txt")
     except WeightsError as e:
         return cannot_judge(str(e))
     except UnusableImageError as e:
@@ -144,6 +140,10 @@ def ask_ai(place, scenes, wind):
     except BaseException as e:  # damaged packages can raise anything, also while the network runs
         if not getattr(e, "from_network", False):  # Ctrl-C, or a mistake in our own code
             raise
+        if isinstance(e, ImportError):  # its text can hold local paths, so it is not shown
+            return cannot_judge("the packages in requirements-ai.txt could not be loaded",
+                                ". To install them (Python 3.12 or newer): "
+                                "pip install -r requirements-ai.txt")
         return cannot_judge(f"the network or its packages failed ({type(e).__name__})")
     if not 0 <= found.score <= 1:  # also true for NaN, which JSON does not have
         return cannot_judge("its score is not a number from 0 to 1")
