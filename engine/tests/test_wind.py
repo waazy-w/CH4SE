@@ -32,7 +32,10 @@ def serve(monkeypatch, hours, *failures):
         assert timeout and headers["User-Agent"] == "ch4se"
         sent.append(params)
         if failures:
-            return failures.pop(0)
+            failure = failures.pop(0)
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
         return Reply({"hourly": {
             "time": list(hours),
             "wind_speed_10m": [s for s, _ in hours.values()],
@@ -123,8 +126,37 @@ def test_bad_input_is_refused_before_any_request(monkeypatch, name, args):
     assert not sent
 
 
-def test_retries_a_503(monkeypatch):
-    sent = serve(monkeypatch, {"2019-11-20T12:00": (2, 270)}, Reply({}, 503))
+def test_refuses_an_hour_that_is_not_over(monkeypatch):
+    # Just after the last full hour, the next one is still a forecast.
+    last = dt.datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    sent = serve(monkeypatch, {
+        (last + dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M"): (2, 270)
+        for h in (-1, 0, 1)})
+    with pytest.raises(wind.NoWindError, match="no wind yet"):
+        wind.wind_at(31.6, 5.9, last + dt.timedelta(microseconds=1))
+    assert not sent
+    assert wind.wind_at(31.6, 5.9, last).u == pytest.approx(2)
+    just_before = last - dt.timedelta(microseconds=1)
+    assert wind.wind_at(31.6, 5.9, just_before).u == pytest.approx(2)
+
+
+@pytest.mark.parametrize("answer", [
+    {}, {"error": True}, {"hourly": {}}, {"hourly": None}, [],
+    {"hourly": {"time": ["2019-11-20T12:00"], "wind_speed_10m": ["fast"],
+                "wind_direction_10m": [270]}},
+    {"hourly": {"time": ["2019-11-20T12:00"], "wind_speed_10m": [2],
+                "wind_direction_10m": ["west"]}},
+])
+def test_an_odd_answer_is_one_clear_error(monkeypatch, answer):
+    serve(monkeypatch, {}, Reply(answer))
+    with pytest.raises(RuntimeError, match="wind lookup failed: odd answer"):
+        wind.wind_at(31.6, 5.9, NOON)
+
+
+@pytest.mark.parametrize("failure", [
+    Reply({}, 503), Reply({}, 429), requests.ConnectionError("dropped")])
+def test_retries_a_passing_failure(monkeypatch, failure):
+    sent = serve(monkeypatch, {"2019-11-20T12:00": (2, 270)}, failure)
     assert wind.wind_at(31.6, 5.9, NOON).u == pytest.approx(2)
     assert len(sent) == 2
 

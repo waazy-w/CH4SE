@@ -30,6 +30,7 @@ def wind_at(lat, lon, time) -> Wind:
     """Wind 10 m above the ground, interpolated between the two hours around.
 
     time is a datetime with a timezone, or ISO text such as Scene.time.
+    Values of the last days are model estimates that may still change.
     """
     if not -90 <= lat <= 90:
         raise ValueError(f"lat must be -90 to 90: {lat}")
@@ -40,14 +41,17 @@ def wind_at(lat, lon, time) -> Wind:
     if time.utcoffset() is None:
         raise ValueError(f"time needs a timezone: {time}")
     time = time.astimezone(dt.timezone.utc)
-    # The archive also answers for hours to come, with a forecast.
-    if time > dt.datetime.now(dt.timezone.utc):
+    now = dt.datetime.now(dt.timezone.utc)
+    if time > now:
         raise ValueError(f"time is in the future: {time}")
 
     first = time.replace(minute=0, second=0, microsecond=0)
     part = (time - first) / HOUR
     hours = [first, first + HOUR] if part else [first]
-    hourly = _get({
+    # The archive also answers for hours to come, with a forecast.
+    if hours[-1] > now:
+        raise NoWindError(f"no wind yet for {time}: try again in an hour")
+    answer = _get({
         "latitude": lat,
         "longitude": lon,
         "start_date": str(hours[0].date()),
@@ -55,18 +59,24 @@ def wind_at(lat, lon, time) -> Wind:
         "hourly": "wind_speed_10m,wind_direction_10m",
         "wind_speed_unit": "ms",
         "timezone": "UTC",
-    })["hourly"]
-    table = dict(zip(hourly["time"], zip(hourly["wind_speed_10m"],
-                                         hourly["wind_direction_10m"])))
-    vectors = []
-    for hour in hours:
-        stamp = hour.strftime("%Y-%m-%dT%H:%M")
-        speed, direction = table.get(stamp, (None, None))
-        if speed is None or direction is None:
-            raise NoWindError(f"no wind for {lat}, {lon} at {stamp} UTC")
-        # direction is where the wind comes FROM, so the air moves opposite.
-        angle = math.radians(direction)
-        vectors.append((-speed * math.sin(angle), -speed * math.cos(angle)))
+    })
+    try:
+        hourly = answer["hourly"]
+        table = dict(zip(hourly["time"], zip(hourly["wind_speed_10m"],
+                                             hourly["wind_direction_10m"])))
+        vectors = []
+        for hour in hours:
+            stamp = hour.strftime("%Y-%m-%dT%H:%M")
+            speed, direction = table.get(stamp, (None, None))
+            if speed is None or direction is None:
+                raise NoWindError(f"no wind for {lat}, {lon} at {stamp} UTC")
+            # direction is where the wind comes FROM, so the air moves opposite.
+            angle = math.radians(direction)
+            vectors.append((-speed * math.sin(angle),
+                            -speed * math.cos(angle)))
+    except (KeyError, TypeError) as e:
+        raise RuntimeError(
+            f"wind lookup failed: odd answer {str(answer)[:200]}") from e
 
     u, v = (a + part * (b - a) for a, b in zip(vectors[0], vectors[-1]))
     # The second % 360 turns a rounded-up 360.0 into 0.
