@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <title>CH₄SE · Methane sightings</title>
+  <title>CH₄SE · Methane monitoring</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
   <script src="report.js" defer></script>
@@ -18,36 +18,36 @@
     <section id="home" hidden>
       <div class="heading">
         <div>
-          <h1>Methane sightings</h1>
-          <p>Select a marker to compare the satellite photo and methane view.</p>
+          <h1>Methane monitoring</h1>
+          <p>Select a site to view its satellite checks.</p>
         </div>
         <button id="browse" aria-haspopup="dialog" aria-controls="directory">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M1 4h2m3 0h11M1 9h2m3 0h11M1 14h2m3 0h11" stroke="currentColor" stroke-width="1.7"/></svg>
-          Browse sightings
+          Browse sites
         </button>
       </div>
       <dialog id="directory" aria-labelledby="directory-title">
         <div class="directory-heading">
-          <h2 id="directory-title">Browse sightings</h2>
-          <button id="dismiss" aria-label="Close sightings">×</button>
+          <h2 id="directory-title">Browse sites</h2>
+          <button id="dismiss" aria-label="Close sites">×</button>
         </div>
-        <input type="search" id="filter" aria-label="Search sightings by location" placeholder="Search by place or country" autocomplete="off" autofocus>
+        <input type="search" id="filter" aria-label="Search sites by location" placeholder="Search by place or country" autocomplete="off" autofocus>
         <div class="directory-summary"><span id="count" role="status"></span><span>A–Z</span></div>
-        <nav id="sightings" aria-label="Sightings by location"></nav>
+        <nav id="sightings" aria-label="Sites by location"></nav>
       </dialog>
       <div class="map-frame">
         <form role="search" id="search">
-          <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places or sightings" autocomplete="off" aria-controls="results">
+          <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places or sites" autocomplete="off" aria-controls="results">
           <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
         </form>
-        <div id="map" aria-label="Map of methane sightings"></div>
+        <div id="map" aria-label="Map of monitored sites"></div>
         <button id="reset" hidden>↶ World view</button>
       </div>
       <div class="legend" aria-label="Latest observation">
         Latest check
         <span data-state="leaking">Leaking</span>
-        <span data-state="clear">Clear</span>
-        <span data-state="unclear">Unclear</span>
+        <span data-state="clear">No plume seen</span>
+        <span data-state="unclear">Inconclusive</span>
       </div>
       <div id="area" role="status"></div>
       <p id="offline" hidden>Map unavailable. Search for a site above.</p>
