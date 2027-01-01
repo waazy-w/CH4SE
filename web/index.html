@@ -57,15 +57,21 @@
         <h1 id="place"></h1>
         <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
         <div class="dates">
-          <label for="day" id="date-label">Last checked</label> <select id="day" aria-label="Satellite check date"></select>
-          <button id="play" hidden>Play</button>
+          <label for="day" id="date-label">Last checked</label>
+          <button id="previous" aria-label="Previous satellite date" title="Previous date" hidden>←</button>
+          <select id="day" aria-label="Satellite date"></select>
+          <button id="next" aria-label="Next satellite date" title="Next date" hidden>→</button>
         </div>
-        <div id="timeline" role="group" aria-label="Checks by date"></div>
+        <div id="timeline" role="group" aria-label="Satellite images by date"></div>
+        <p id="archive-summary" role="status" hidden></p>
         <p id="last"></p>
-        <p id="hint">Drag the divider to compare the two views.</p>
         <div class="evidence">
           <p id="span" hidden></p>
-          <dl>
+          <dl id="weather" hidden>
+            <div><dt>Captured</dt><dd id="acquired"></dd></div>
+            <div><dt>Wind at 10 m</dt><dd id="wind"></dd></div>
+          </dl>
+          <dl id="estimates">
             <div><dt>AI confidence</dt><dd id="confidence"></dd></div>
             <div><dt>Leak size</dt><dd id="size"></dd></div>
           </dl>
@@ -75,6 +81,7 @@
             <p>Leak size estimates how much methane escaped per hour at the time of the check. The range shows the uncertainty in that estimate.</p>
             <p>“Not measured yet” means no estimate is available. “No leak seen” means we checked this image and saw no leak. It doesn’t prove there was no leak.</p>
           </details>
+          <p id="credit" hidden><a id="scene-link" target="_blank" rel="noopener">Sentinel-2 image record ↗</a>Historical wind estimate from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo ↗</a></p>
           <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
           <a id="read" href="#report" hidden>Read evidence report ↓</a>
         </div>
@@ -83,12 +90,9 @@
         <div id="scene">
           <div id="layers"></div>
           <div id="loading" role="status" hidden>Loading satellite images…</div>
-          <div id="control" hidden>
-            <div class="line"></div>
-            <div class="handle" aria-hidden="true">
-              <svg viewBox="0 0 32 20" width="32" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4l-6 6 6 6M22 4l6 6-6 6"/></svg>
-            </div>
-            <input id="split" type="range" step="0.1" min="0" max="100" value="36" aria-label="Photo and methane comparison">
+          <div id="control" role="group" aria-label="Satellite view">
+            <button id="normal" aria-pressed="true">Normal</button>
+            <button id="infrared" aria-pressed="false">Infrared</button>
           </div>
           <div id="magnify" role="group" aria-label="Image zoom" hidden>
             <button id="minus" aria-label="Zoom out">−</button>
@@ -96,7 +100,7 @@
             <button id="plus" aria-label="Zoom in">+</button>
           </div>
         </div>
-        <figcaption><span id="left">Satellite photo</span><span id="right">Methane view</span></figcaption>
+        <figcaption id="view-caption" aria-live="polite"></figcaption>
       </figure>
     </article>
     <section id="report" hidden>
