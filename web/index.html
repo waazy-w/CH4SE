@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <title>CH₄SE · Methane sightings</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
@@ -18,7 +19,7 @@
       <div class="heading">
         <div>
           <h1>Methane sightings</h1>
-          <p>Select an orange dot to compare the satellite photo and methane view.</p>
+          <p>Select a marker to compare the satellite photo and methane view.</p>
         </div>
         <button id="browse" aria-haspopup="dialog" aria-controls="directory">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M1 4h2m3 0h11M1 9h2m3 0h11M1 14h2m3 0h11" stroke="currentColor" stroke-width="1.7"/></svg>
@@ -42,6 +43,12 @@
         <div id="map" aria-label="Map of methane sightings"></div>
         <button id="reset" hidden>↶ World view</button>
       </div>
+      <div class="legend" aria-label="Latest observation">
+        Latest check
+        <span data-state="leaking">Leaking</span>
+        <span data-state="clear">Clear</span>
+        <span data-state="unclear">Unclear</span>
+      </div>
       <div id="area" role="status"></div>
       <p id="offline" hidden>Map unavailable. Search for a site above.</p>
     </section>
@@ -50,17 +57,24 @@
         <h1 id="place"></h1>
         <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
         <div class="dates">
-          <select id="day" aria-label="Satellite check date"></select>
+          <label for="day" id="date-label">Last checked</label> <select id="day" aria-label="Satellite check date"></select>
           <button id="play" hidden>Play</button>
         </div>
         <div id="timeline" role="group" aria-label="Checks by date"></div>
-        <p id="hint">Drag the line to reveal methane over the same ground.</p>
+        <p id="last"></p>
+        <p id="hint">Drag the divider to compare the two views.</p>
         <div class="evidence">
           <p id="span" hidden></p>
           <dl>
             <div><dt>AI confidence</dt><dd id="confidence"></dd></div>
             <div><dt>Leak size</dt><dd id="size"></dd></div>
           </dl>
+          <details id="meaning">
+            <summary>What do these numbers mean?</summary>
+            <p>AI confidence shows how strongly the model thinks this image contains a methane plume. A person still needs to check the result.</p>
+            <p>Leak size estimates how much methane escaped per hour at the time of the check. The range shows the uncertainty in that estimate.</p>
+            <p>“Not measured yet” means no estimate is available. A clear check means no plume was visible in that image.</p>
+          </details>
           <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
           <a id="read" href="#report" hidden>Read evidence report ↓</a>
         </div>
@@ -68,15 +82,25 @@
       <figure>
         <div id="scene">
           <div id="layers"></div>
+          <div id="loading" role="status" hidden>Loading satellite images…</div>
           <div id="control" hidden>
             <div class="line"></div>
-            <input id="split" type="range" min="0" max="100" value="36" aria-label="Photo and methane comparison">
+            <div class="handle" aria-hidden="true">
+              <svg viewBox="0 0 32 20" width="32" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4l-6 6 6 6M22 4l6 6-6 6"/></svg>
+            </div>
+            <input id="split" type="range" step="0.1" min="0" max="100" value="36" aria-label="Photo and methane comparison">
+          </div>
+          <div id="magnify" role="group" aria-label="Image zoom" hidden>
+            <button id="minus" aria-label="Zoom out">−</button>
+            <button id="scale" aria-label="Reset image zoom">1×</button>
+            <button id="plus" aria-label="Zoom in">+</button>
           </div>
         </div>
         <figcaption><span id="left">Satellite photo</span><span id="right">Methane view</span></figcaption>
       </figure>
     </article>
     <section id="report" hidden>
+      <div class="report-heading"><strong>CH<sub>4</sub>SE</strong> Evidence report</div>
       <button id="print">Print report</button>
       <div id="paper"></div>
     </section>

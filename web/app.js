@@ -6,6 +6,10 @@ const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
 let map;
 let frame = 0;
 
+function latestCheck(site) {
+  return site.checks.reduce((last, check) => check.date > last.date ? check : last);
+}
+
 function worldView() {
   return { center: [8, 22], zoom: Math.max(0, Math.log2($('#map').clientWidth / 512)) };
 }
@@ -83,9 +87,14 @@ function buildMap(sites) {
       const pin = document.createElement('a');
       pin.href = '#' + encodeURIComponent(site.id);
       pin.className = 'pin';
-      pin.setAttribute('aria-label', site.name);
+      const latest = latestCheck(site);
+      pin.dataset.state = latest.status;
+      pin.setAttribute('aria-label', site.name + ', ' + labels[latest.status] + ', ' + dateLabel(latest.date));
       const tag = document.createElement('span');
       tag.textContent = site.name;
+      const stamp = document.createElement('small');
+      stamp.textContent = labels[latest.status] + ' · ' + dateLabel(latest.date);
+      tag.append(stamp);
       tag.hidden = sites.length > 1;
       pin.append(tag);
       new maplibregl.Marker({ element: pin }).setLngLat([site.lon, site.lat]).addTo(map);
@@ -106,12 +115,62 @@ function buildMap(sites) {
 }
 
 function updateSplit() {
-  const percent = Number($('#split').value);
-  $('#scene').style.setProperty('--split', percent + '%');
+  const percent = Math.round(Number($('#split').value));
+  $('#scene').style.setProperty('--split', $('#split').value + '%');
   $('#split').setAttribute('aria-valuetext', percent + '% photo, ' + (100 - percent) + '% methane');
 }
 $('#split').oninput = updateSplit;
 updateSplit();
+
+// Transform both images together while keeping the divider in viewport coordinates.
+const scene = $('#scene');
+let zoom = 1;
+let offsetX = 0;
+let offsetY = 0;
+function moveImages(x, y) {
+  const limit = scene.clientWidth * (zoom - 1) / 2;
+  offsetX = Math.max(-limit, Math.min(limit, x));
+  offsetY = Math.max(-limit, Math.min(limit, y));
+  scene.style.setProperty('--view', 'translate(' + offsetX + 'px,' + offsetY + 'px) scale(' + zoom + ')');
+}
+function setZoom(level) {
+  const ratio = level / zoom;
+  zoom = level;
+  moveImages(offsetX * ratio, offsetY * ratio);
+  scene.classList.toggle('zoomed', zoom > 1);
+  $('#scale').textContent = zoom + '×';
+  $('#minus').disabled = $('#scale').disabled = zoom === 1;
+  $('#plus').disabled = zoom === 4;
+  scene.tabIndex = zoom === 1 ? -1 : 0;
+  scene.setAttribute('aria-label', zoom === 1 ? 'Satellite comparison' : 'Drag or use arrow keys to pan');
+}
+$('#minus').onclick = () => setZoom(zoom - 1);
+$('#scale').onclick = () => setZoom(1);
+$('#plus').onclick = () => setZoom(zoom + 1);
+new ResizeObserver(() => moveImages(offsetX, offsetY)).observe(scene);
+
+let drag;
+scene.onpointerdown = event => {
+  if (zoom === 1 || !event.isPrimary || event.button || event.target.closest('#magnify')) return;
+  const x = event.clientX - scene.getBoundingClientRect().left;
+  const divider = scene.clientWidth * Number($('#split').value) / 100;
+  if (!$('#control').hidden && Math.abs(x - divider) <= 28) return;
+  event.preventDefault();
+  scene.setPointerCapture(event.pointerId);
+  drag = { x: event.clientX - offsetX, y: event.clientY - offsetY };
+};
+scene.onpointermove = event => {
+  if (drag && scene.hasPointerCapture(event.pointerId)) moveImages(event.clientX - drag.x, event.clientY - drag.y);
+};
+scene.onlostpointercapture = () => { drag = null; };
+scene.onkeydown = event => {
+  if (event.target !== scene || zoom === 1) return;
+  const delta = { ArrowLeft: [40,0], ArrowRight: [-40,0], ArrowUp: [0,40], ArrowDown: [0,-40] }[event.key];
+  if (delta) {
+    event.preventDefault();
+    moveImages(offsetX + delta[0], offsetY + delta[1]);
+  }
+};
 
 async function readImage(path, alt) {
   if (!path) return null;
@@ -128,14 +187,25 @@ async function readImage(path, alt) {
 
 async function showImages(check) {
   const request = ++frame;
-  $('#control').hidden = true;
-  $('#layers').textContent = 'Loading images…';
+  $('#loading').hidden = false;
+  $('#scene').setAttribute('aria-busy', 'true');
+  $('#layers').replaceChildren();
+  $('#control').hidden = $('#magnify').hidden = true;
+  $('#left').textContent = $('#right').textContent = '';
   const [photo, methane] = await Promise.all([
     readImage(check.photo, 'Satellite photo'), readImage(check.methane, 'Methane view')
   ]);
   if (request !== frame) return;
   const pair = photo && methane;
-  $('#layers').replaceChildren(...[photo, methane].filter(Boolean));
+  $('#loading').hidden = true;
+  $('#scene').setAttribute('aria-busy', 'false');
+  $('#magnify').hidden = !photo && !methane;
+  for (const image of [photo, methane].filter(Boolean)) {
+    const layer = document.createElement('div');
+    image.draggable = false;
+    layer.append(image);
+    $('#layers').append(layer);
+  }
   if (!photo && !methane) $('#layers').textContent = 'Images unavailable';
   $('#left').textContent = photo ? 'Satellite photo' : 'Photo unavailable';
   $('#right').textContent = methane ? 'Methane view' : 'Methane view unavailable';
@@ -157,9 +227,12 @@ function measurements(check) {
     ? confidence.toLocaleString('en', { style: 'percent', maximumFractionDigits: 2 }) : empty;
   $('#size').textContent = Number.isFinite(low) && Number.isFinite(high)
     ? low + '–' + high + ' tonnes/hour' : empty;
+  for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
 function openSite(site) {
+  setZoom(1);
+  $('#meaning').open = false;
   $('#place').textContent = site.name;
   const checks = [...site.checks].sort((a, b) => a.date.localeCompare(b.date));
   const picker = $('#day');
@@ -168,6 +241,7 @@ function openSite(site) {
   const sightings = checks.filter(check => check.status === 'leaking');
   picker.value = (sightings.at(-1) || checks.at(-1)).date;
   picker.disabled = checks.length === 1;
+  $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
   $('#span').hidden = sightings.length < 2;
   if (sightings.length >= 2) {
     const days = (Date.parse(sightings.at(-1).date) - Date.parse(sightings[0].date)) / 86400000;
@@ -184,8 +258,11 @@ function openSite(site) {
   if (!timeline.hidden) checks.forEach((check, index) => {
     const button = document.createElement('button');
     button.dataset.state = check.status;
-    button.title = dateLabel(check.date) + ' · ' + labels[check.status];
-    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-label', dateLabel(check.date) + ' · ' + labels[check.status]);
+    button.onmouseenter = button.onfocus = () => {
+      const rect = button.getBoundingClientRect();
+      button.style.setProperty('--tip', Math.min(innerWidth - 116, Math.max(116, rect.left + rect.width / 2)) - rect.left + 'px');
+    };
     button.onclick = () => { stop(); render(index); };
     timeline.append(button);
   });
@@ -198,6 +275,9 @@ function openSite(site) {
     $('#status').dataset.state = check.status;
     $('#status').textContent = labels[check.status] || 'Unknown';
     $('#review').textContent = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
+    const newest = checks.at(-1);
+    $('#last').textContent = 'Last checked ' + dateLabel(newest.date) + ' · ' + labels[newest.status];
+    $('#last').hidden = checks.length === 1;
     measurements(check);
     const loaded = showImages(check);
     const current = frame;
@@ -245,7 +325,13 @@ function setupDirectory(sites) {
     for (const site of matches) {
       const link = document.createElement('a');
       link.href = '#' + encodeURIComponent(site.id);
-      link.textContent = site.name;
+      const description = document.createElement('span');
+      description.textContent = site.name;
+      const latest = latestCheck(site);
+      const stamp = document.createElement('small');
+      stamp.textContent = labels[latest.status] + ' · Last checked ' + dateLabel(latest.date);
+      description.append(stamp);
+      link.append(description);
       list.append(link);
     }
     $('#count').textContent = matches.length + (matches.length === 1 ? ' location' : ' locations');

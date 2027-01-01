@@ -11,7 +11,15 @@ function reportContent(markdown, url) {
         const image = new Image();
         image.alt = link[2];
         image.src = target.href;
-        content.append(image);
+        const figure = document.createElement('figure');
+        const caption = document.createElement('figcaption');
+        caption.textContent = link[2];
+        image.onerror = () => {
+          image.remove();
+          caption.textContent += ' unavailable';
+        };
+        figure.append(image, caption);
+        content.append(figure);
       } else if (['http:', 'https:'].includes(target.protocol)) {
         const anchor = document.createElement('a');
         anchor.href = target.href;
