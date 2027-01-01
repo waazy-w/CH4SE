@@ -3,12 +3,14 @@
 import datetime as dt
 import inspect
 import re
+import shlex
+import sys
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from ch4se import days, images
+from ch4se import days, images, scan
 from ch4se.days import NoDayError, pick_days
 
 LAT, LON = 31.6585, 5.9053
@@ -375,6 +377,41 @@ def test_the_command(sky, capsys):
     assert "tile 31SGR, orbit 22" in out and "It may hold a leak too" in out
     assert re.search(r"python -m ch4se.scan .*--lat=-31.6585 --lon=-5.9053 --date 2019-11-20 "
                      r"--clean 2019-11-10 --tile 31SGR", out)
+
+
+@pytest.mark.parametrize("lat, lon", [
+    ("-0.00001", "5.9053"),  # Python prints this latitude as -1e-05
+    ("31.6585", "-0.00001"),
+    ("31.6585", "5.9053"),
+])
+def test_the_printed_command_goes_into_the_scan(sky, monkeypatch, capsys, lat, lon):
+    sky.add("2019-11-20")
+    sky.add("2019-11-10")
+    days.main([lat, lon, "--before", "2019-11-20"])
+    command = shlex.split(capsys.readouterr().out.splitlines()[-1])
+    assert command[:3] == ["python", "-m", "ch4se.scan"]
+    calls = []
+
+    def fake_scan(place, date, clean, data, tile):
+        calls.append((place["lat"], place["lon"], date, clean, tile))
+        return {"date": date, "status": "unclear"}, None
+
+    monkeypatch.setattr(scan, "scan", fake_scan)
+    scan.main(["my-id" if word == "ID" else word for word in command[3:]])
+    assert calls == [(float(lat), float(lon), "2019-11-20", "2019-11-10", "31SGR")]
+
+
+@pytest.mark.parametrize("lat, lon", [("-1e-05", "5"), ("5", "-1E-5"), ("-1e-05", "-.5")])
+def test_a_small_negative_position_as_input(sky, monkeypatch, capsys, lat, lon):
+    sky.add("2019-11-20")
+    sky.add("2019-11-10")
+    arguments = [lat, lon, "--before", "2019-11-20"]
+    days.main(arguments)
+    out = capsys.readouterr().out
+    assert f"--lat={float(lat)} --lon={float(lon)} " in out
+    monkeypatch.setattr(sys, "argv", ["days", *arguments])
+    days.main()
+    assert capsys.readouterr().out == out
 
 
 @pytest.mark.parametrize("arguments, text", [

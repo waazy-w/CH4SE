@@ -149,6 +149,8 @@ def main(argv=None):
     parser.add_argument("lat")
     parser.add_argument("lon")
     parser.add_argument("--before", help="last day to consider, YYYY-MM-DD (default: today)")
+    # argparse takes -1e-05 for an option. With a space in front it is a value, and float agrees.
+    argv = [re.sub(r"^(?=-\.?\d)", " ", a) for a in (sys.argv[1:] if argv is None else argv)]
     args = parser.parse_args(argv)
     try:
         try:
