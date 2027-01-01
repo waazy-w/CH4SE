@@ -24,9 +24,20 @@
       <div class="info">
         <h1 id="place"></h1>
         <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
-        <select id="day" aria-label="Satellite check date"></select>
+        <div class="dates">
+          <select id="day" aria-label="Satellite check date"></select>
+          <button id="play" hidden>Play</button>
+        </div>
+        <div id="timeline" role="group" aria-label="Checks by date"></div>
         <p id="hint">Drag the line to reveal methane over the same ground.</p>
-        <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
+        <div class="evidence">
+          <p id="span" hidden></p>
+          <dl>
+            <div><dt>AI confidence</dt><dd id="confidence"></dd></div>
+            <div><dt>Leak size</dt><dd id="size"></dd></div>
+          </dl>
+          <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
+        </div>
       </div>
       <figure>
         <div id="scene">

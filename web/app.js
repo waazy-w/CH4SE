@@ -71,24 +71,89 @@ async function showImages(check) {
   $('#hint').hidden = $('#control').hidden = !pair;
 }
 
+let timer;
+let playing = false;
+function stop() {
+  playing = false;
+  clearTimeout(timer);
+  $('#play').textContent = 'Play';
+}
+
+function measurements(check) {
+  const empty = 'Not measured yet';
+  const {confidence, tonnes_low: low, tonnes_high: high} = check;
+  $('#confidence').textContent = Number.isFinite(confidence)
+    ? confidence.toLocaleString('en', { style: 'percent', maximumFractionDigits: 2 }) : empty;
+  $('#size').textContent = Number.isFinite(low) && Number.isFinite(high)
+    ? low + '–' + high + ' tonnes/hour' : empty;
+}
+
 function openSite(site) {
   $('#place').textContent = site.name;
   const checks = [...site.checks].sort((a, b) => a.date.localeCompare(b.date));
   const picker = $('#day');
   picker.replaceChildren();
   for (const check of checks) picker.add(new Option(dateLabel(check.date), check.date));
-  const latest = checks.filter(check => check.status === 'leaking').pop() || checks.at(-1);
-  picker.value = latest.date;
+  const sightings = checks.filter(check => check.status === 'leaking');
+  picker.value = (sightings.at(-1) || checks.at(-1)).date;
   picker.disabled = checks.length === 1;
-  const render = () => {
-    const check = checks[picker.selectedIndex];
+  $('#span').hidden = sightings.length < 2;
+  if (sightings.length >= 2) {
+    const days = (Date.parse(sightings.at(-1).date) - Date.parse(sightings[0].date)) / 86400000;
+    const count = document.createElement('strong');
+    count.textContent = days + (days === 1 ? ' day' : ' days');
+    $('#span').replaceChildren(count, ' between first and last sightings');
+  }
+
+  const play = $('#play');
+  play.hidden = checks.length < 2;
+  const timeline = $('#timeline');
+  timeline.replaceChildren();
+  timeline.hidden = checks.length < 2;
+  if (!timeline.hidden) checks.forEach((check, index) => {
+    const button = document.createElement('button');
+    button.dataset.state = check.status;
+    button.title = dateLabel(check.date) + ' · ' + labels[check.status];
+    button.setAttribute('aria-label', button.title);
+    button.onclick = () => { stop(); render(index); };
+    timeline.append(button);
+  });
+
+  async function render(index) {
+    picker.selectedIndex = index;
+    const check = checks[index];
+    Array.from(timeline.children).forEach((button, i) =>
+      button.setAttribute('aria-pressed', String(i === index)));
     $('#status').dataset.state = check.status;
     $('#status').textContent = labels[check.status] || 'Unknown';
     $('#review').textContent = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
-    showImages(check);
+    measurements(check);
+    const loaded = showImages(check);
+    const current = frame;
+    await loaded;
+    if (current !== frame || !playing) return;
+    if (index === checks.length - 1) return stop();
+    const next = checks[index + 1];
+    for (const path of [next.photo, next.methane]) {
+      if (path) new Image().src = '../data/' + path;
+    }
+    timer = setTimeout(() => render(index + 1), 1300);
+  }
+  picker.onchange = () => { stop(); render(picker.selectedIndex); };
+  let resumeAt = 0;
+  play.onclick = () => {
+    if (playing) {
+      resumeAt = picker.selectedIndex;
+      stop();
+      play.textContent = 'Resume';
+      return;
+    }
+    const start = play.textContent === 'Resume' ? resumeAt : 0;
+    playing = true;
+    play.textContent = 'Pause';
+    render(start);
   };
-  picker.onchange = render;
-  render();
+  render(picker.selectedIndex);
   $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
   $('#source').href = site.source_url || '';
 }
@@ -109,6 +174,8 @@ async function load() {
     $('#sites').append(link);
   }
   function route() {
+    stop();
+    frame++;
     const site = sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
     $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
