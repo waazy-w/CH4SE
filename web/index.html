@@ -46,7 +46,7 @@
       <div class="legend" aria-label="Latest observation">
         Latest check
         <span data-state="leaking">Leaking</span>
-        <span data-state="clear">No plume seen</span>
+        <span data-state="no_leak_seen">No leak seen</span>
         <span data-state="unclear">Inconclusive</span>
       </div>
       <div id="area" role="status"></div>
@@ -79,7 +79,7 @@
             <summary>What do these numbers mean?</summary>
             <p>AI confidence shows how strongly the model thinks this image contains a methane plume. A person still needs to check the result.</p>
             <p>Leak size estimates how much methane escaped per hour at the time of the check. The range shows the uncertainty in that estimate.</p>
-            <p>“Not measured yet” means no estimate is available. A clear check means no plume was visible in that image.</p>
+            <p>“Not measured yet” means no estimate is available. “No leak seen” means we checked this image and saw no leak. It doesn’t prove there was no leak.</p>
           </details>
           <p id="credit" hidden>Sentinel-2 · <a id="scene-link" target="_blank" rel="noopener">Image record ↗</a><br>Historical wind estimate from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo ↗</a></p>
           <a id="source" target="_blank" rel="noopener" hidden>View published study ↗</a>
