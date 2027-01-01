@@ -25,7 +25,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 ## How it works
 
 1. **Get the images.** Our code downloads free Sentinel-2 satellite images of a place. No account is needed.
-2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place, which we pick by hand. Extra methane shows up as a darker patch.
+2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place, which we pick by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright.
 3. **Check the shape.** Does a large patch reach the source? The answer is "leaking", "no leak seen" or "unclear".
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
 5. **Ask a neural network.** A network trained by the UN looks at the same two days and raises an alarm or not. For now this is a separate step, so the website shows no AI result yet.
@@ -75,7 +75,7 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 - **Satellite images:** Contains modified Copernicus Sentinel data 2019. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
 - **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The free service is for non-commercial use.
 - **Map:** [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause), [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
-- **Map relief and place names:** Made with [Natural Earth](https://www.naturalearthdata.com/).
+- **Map relief and place search:** Made with [Natural Earth](https://www.naturalearthdata.com/).
 - **Neural network:** [MARS-S2L code](https://github.com/UNEP-IMEO-MARS/marss2l) (LGPL-3.0) and [weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial) by UNEP's International Methane Emissions Observatory. [Paper](https://arxiv.org/abs/2511.21777). The weights are not in this repository.
 - **Method:** Varon et al., [High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations](https://amt.copernicus.org/articles/14/2771/2021/), 2021. Wind errors: [Varon et al., 2018](https://amt.copernicus.org/articles/11/5673/2018/).
 
