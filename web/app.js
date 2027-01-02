@@ -69,7 +69,6 @@ function setupHistory(sites, today) {
     visible.clear();
     let hits = 0;
     let conclusive = false;
-    let focus;
     for (const site of sites) {
       const rows = end ? site.checks.filter(c => c.date >= start && c.date <= end) : site.checks;
       if (!rows.length) continue;
@@ -79,16 +78,8 @@ function setupHistory(sites, today) {
       visible.set(site, check);
       if (check.status === 'leaking') hits++;
       if (rows.some(c => c.status === 'no_leak_seen')) conclusive = true;
-      if (end && hasLocation(site) && (!focus || check.status === 'leaking')) focus = site;
     }
     pins.forEach((pin, site) => updatePin(site, pin));
-    // Rotate the default globe to reveal distant results. Preserve a manual pan or zoom.
-    if (worldFocus !== focus) {
-      worldFocus = focus;
-      if (map && $('#reset').hidden) {
-        map.easeTo({ ...worldView(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
-      }
-    }
     picker.value = end;
     slider.value = dayNumber(end || last);
     scale.style.setProperty('--start', end && start > first ? position(start) : '0%');
@@ -136,14 +127,7 @@ function setupHistory(sites, today) {
   };
 }
 
-let worldFocus;
 function worldView() {
-  const view = defaultWorldView();
-  if (worldFocus) view.center = [worldFocus.lon, worldFocus.lat];
-  return view;
-}
-
-function defaultWorldView() {
   const { clientWidth: width, clientHeight: height } = $('#map');
   // Keep the whole globe in view as the two columns stack on smaller screens.
   const diameter = Math.max(1, Math.min(width, height));
