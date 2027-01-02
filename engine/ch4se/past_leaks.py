@@ -203,6 +203,17 @@ def read_pick(path):
     return picked, hashlib.sha256(data).hexdigest()
 
 
+def check_cases(cases):
+    """ValueError for cases that run could ask about but score could not count."""
+    if len({c["case"] for c in cases}) < len(cases):
+        raise ValueError("the pick has a case twice")
+    for c in cases:
+        if not isinstance(c["leak"], bool):
+            raise ValueError(f"the leak label of case {c['case']} in the pick is not true or false")
+        if c["leak"] and not good_size(c.get("tonnes_per_hour")):
+            raise ValueError(f"case {c['case']} of the pick is a leak without a usable size")
+
+
 # --- run ----------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -396,6 +407,7 @@ def run(pick_path, sha256, out, limit=None):
     picked, found = read_pick(pick_path)
     if found != sha256.strip().lower():
         raise ValueError(f"this is not the locked pick: its SHA-256 is {found}")
+    check_cases(picked["cases"])  # before hours of downloads
     out = private(out)
     with only_run(out):
         return ask(picked["cases"], found, out, limit)
@@ -514,13 +526,7 @@ def score(pick_path, results_path):
         raise ValueError("the pick has no cases")
     if not set(results) <= {c["case"] for c in cases}:
         raise ValueError("the results have cases that are not in the pick")
-    if len({c["case"] for c in cases}) < len(cases):
-        raise ValueError("the pick has a case twice")
-    for c in cases:
-        if not isinstance(c["leak"], bool):
-            raise ValueError(f"the leak label of case {c['case']} in the pick is not true or false")
-        if c["leak"] and not good_size(c.get("tonnes_per_hour")):
-            raise ValueError(f"case {c['case']} of the pick is a leak without a usable size")
+    check_cases(cases)
 
     def group(method, fits):
         return count([outcome(results.get(c["case"]), method) for c in cases if fits(c)])
