@@ -79,6 +79,12 @@ def test_a_plume_in_two_files_counts_once():
     "0,20241227,12:45:54,31.58,6.05,inf,11",
     "0,20241227,12:45:54,31.58,6.05,0,11",
     "0,20241227,12:45:54,31.58",
+    "0,20241227,12:45:54,31.58,6.05,2",  # cut off, 2 was 21,11
+    "0,20241227,12:45:54,31.58,6.05,21",
+    "0,20241227,12:45:54,31.58,6.05,2_1,11",  # Python reads it as 21
+    "0,20241227,12:45:54,3_1.58,6.05,21,11",
+    "0,20241227,12:45:54,31.58,6.0_5,21,11",
+    "0,20241227,12:45:54,31.58,6.05,٢١,11",
 ])
 def test_damaged_rows_are_skipped_and_counted(row):
     good = "1,20241228,12:45:54,31.58,6.05,21,11\n"
@@ -109,6 +115,11 @@ def test_a_row_with_a_wrong_time_changes_nothing(time):
 def test_a_real_time_is_kept(time):
     found, damaged = read_plumes([HEAD + ROW.replace("12:45:54", time)])
     assert ([p.time for p in found], damaged) == ([time.strip()], 0)
+
+
+@pytest.mark.parametrize("rate", ["21", "21.0", "21.", "+21", "2.1e1", "210E-1", " 21 "])
+def test_other_ways_to_write_a_number_are_kept(rate):
+    assert read_plumes([HEAD + ROW.replace("21,11", f"{rate},11")]) == read_plumes([HEAD + ROW])
 
 
 @pytest.mark.parametrize("text", ["", "<html>not found</html>", "date,lat,lon\n"])
