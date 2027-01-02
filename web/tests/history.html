@@ -30,6 +30,14 @@ function test() {
   check(view.selected(site) === hit && pin.dataset.state === 'leaking', 'Day 30 or earlier leak hidden by revisit');
   check(view.selected(third).status === null && view.visible.size === 3, 'Unknown check missing');
   check(get('period-summary').textContent.includes('2 sites'), 'Wrong number of sites with detections');
+  const clean = {date: '2024-03-01', status: 'no_leak_seen'};
+  site.checks.push(clean);
+  get('end-date').dispatchEvent(new w.Event('change'));
+  check(view.selected(site) === clean && pin.dataset.state === 'no_leak_seen', 'Missed later no-leak check');
+  check(pin.textContent.includes('1 March 2024') && pin.textContent.includes('29 February 2024'),
+    'The two dated observations must be visible together');
+  check(get('period-summary').textContent.includes('2 sites'), 'Earlier detection dropped from count');
+  site.checks.pop();
   const slider = get('date-slider');
   slider.stepUp();
   slider.dispatchEvent(new w.Event('input'));
