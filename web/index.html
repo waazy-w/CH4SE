@@ -2,29 +2,59 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="color-scheme" content="only dark">
+  <meta name="theme-color" content="#04070f">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <title>CH₄SE · Methane monitoring</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
   <script src="report.js" defer></script>
+  <script src="daylight.js" defer></script>
   <script src="app.js" defer></script>
   <script async src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.js" id="library"></script>
 </head>
 <body>
-  <header><a class="logo" href="#">CH<sub>4</sub>SE</a><a href="#" id="back" hidden>← World map</a></header>
+  <header>
+    <a class="logo" href="#">CH<sub>4</sub>SE</a>
+    <div id="map-tools" hidden>
+      <form role="search" id="search">
+        <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places" autocomplete="off" aria-controls="results">
+        <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
+      </form>
+    </div>
+    <a href="#" id="back" hidden>← World map</a>
+  </header>
   <main>
     <p id="message" role="status">Loading satellite checks…</p>
     <section id="home" hidden>
       <div class="heading">
-        <div>
-          <h1>Methane monitoring</h1>
-          <p>Select a site to view its satellite checks.</p>
-        </div>
+        <h1>Methane monitoring</h1>
+        <p>Select a site to view its satellite checks.</p>
         <button id="browse" aria-haspopup="dialog" aria-controls="directory">
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M1 4h2m3 0h11M1 9h2m3 0h11M1 14h2m3 0h11" stroke="currentColor" stroke-width="1.7"/></svg>
-          Browse sites
+          Browse sites <span aria-hidden="true">↗</span>
         </button>
+        <section class="history" aria-label="Methane check timeline">
+          <div class="history-heading">
+            <label for="end-date">30 days ending</label>
+            <input id="end-date" type="date" aria-label="Last day of the 30-day window in UTC">
+            <button id="all-dates" aria-pressed="true">All dates</button>
+          </div>
+          <div class="date-track">
+            <div id="date-scale" aria-hidden="true"></div>
+            <input id="date-slider" type="range" aria-label="30 days ending on this date (UTC)">
+          </div>
+          <div class="date-actions">
+            <button id="first-date" aria-label="First check"></button>
+            <span id="jump-leak">
+              <button id="earlier-leak" aria-label="Previous detection">←</button>
+              Jump to leak
+              <button id="later-leak" aria-label="Next detection">→</button>
+            </span>
+            <button id="today" title="Past 30 days through today (UTC)">Today</button>
+          </div>
+          <p id="period-summary" role="status"></p>
+        </section>
       </div>
       <dialog id="directory" aria-labelledby="directory-title">
         <div class="directory-heading">
@@ -36,26 +66,29 @@
         <nav id="sightings" aria-label="Sites by location"></nav>
       </dialog>
       <div class="map-frame">
-        <form role="search" id="search">
-          <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places or sites" autocomplete="off" aria-controls="results">
-          <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
-        </form>
         <div id="map" aria-label="Map of monitored sites"></div>
         <button id="reset" hidden>↶ World view</button>
+        <div id="area" role="status"></div>
+        <p id="offline" hidden>Map unavailable. Use Browse sites to view the satellite checks.</p>
+        <div class="print-map-credit">
+          <a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a>
+          © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>
+        </div>
       </div>
-      <div class="legend" aria-label="Latest observation">
-        Latest check
-        <span data-state="leaking">Leaking</span>
+      <div class="legend" aria-label="Sites with detections and other checks">
+        <span data-state="leaking">Leak detected</span>
         <span data-state="no_leak_seen">No leak seen</span>
         <span data-state="unclear">Inconclusive</span>
+        <div class="globe-credit">NASA ·
+          <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/" target="_blank" rel="noopener">Blue Marble, 2004</a> /
+          <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">Black Marble, 2016 ↗</a>
+        </div>
       </div>
-      <div id="area" role="status"></div>
-      <p id="offline" hidden>Map unavailable. Search for a site above.</p>
     </section>
     <article hidden>
       <div class="info">
         <h1 id="place"></h1>
-        <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
+        <div class="details"><span id="when"></span><b id="status" aria-live="polite"></b><span id="review"></span></div>
         <div class="dates">
           <label for="day" id="date-label">Last checked</label>
           <button id="previous" aria-label="Previous satellite date" title="Previous date" hidden>←</button>
@@ -64,7 +97,10 @@
         </div>
         <div id="timeline" role="group" aria-label="Satellite images by date"></div>
         <p id="archive-summary" role="status" hidden></p>
-        <p id="last"></p>
+        <div id="last">
+          <button id="last-sighting">Last detection</button>
+          <button id="last-check">Latest check</button>
+        </div>
         <div class="evidence">
           <p id="span" hidden></p>
           <dl id="weather" hidden>

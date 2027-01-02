@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Map timeline regression checks</title>
+<pre id="result">Running…</pre>
+<iframe title="Site under test" width="100%" height="700"></iframe>
+<script>
+const frame = document.querySelector('iframe');
+const result = document.querySelector('#result');
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function test() {
+  const w = frame.contentWindow;
+  const get = id => w.document.getElementById(id);
+  const hit = {date: '2024-02-29', status: 'leaking'};
+  const revisit = {date: '2024-03-02', status: 'unclear'};
+  const site = {name: 'Revisited', checks: [revisit, hit], archive: [{date: '2024-04-01'}]};
+  const second = {name: 'Second', checks: [{date: '2024-03-29', status: 'leaking'}]};
+  const third = {name: 'Third', checks: [{date: '2024-03-29', status: null}]};
+  const view = w.setupHistory([site, second, third], '2024-06-01');
+  const pin = document.createElement('a');
+  pin.append(document.createElement('small'));
+  view.attach(site, pin);
+  check(view.visible.size === 3 && view.visible.get(site) === revisit, 'All dates shows latest checks');
+  get('today').click();
+  check(pin.hidden && !view.visible.size && get('browse').disabled, 'Empty window still shows older sites');
+  check(get('period-summary').textContent.includes('No checks'), 'Empty window needs a data gap label');
+  get('earlier-leak').click();
+  check(get('end-date').value === '2024-03-29', 'Previous detection');
+  check(view.selected(site) === hit && pin.dataset.state === 'leaking', 'Day 30 or earlier leak hidden by revisit');
+  check(view.selected(third).status === null && view.visible.size === 3, 'Unknown check missing');
+  check(get('period-summary').textContent.includes('2 sites'), 'Wrong number of sites with detections');
+  const slider = get('date-slider');
+  slider.stepUp();
+  slider.dispatchEvent(new w.Event('input'));
+  check(get('end-date').value === '2024-03-30', 'Slider and date picker diverged');
+  check(view.selected(site) === revisit && pin.dataset.state === 'unclear', 'Day 31 still counted');
+  get('end-date').value = '2024-04-28';
+  get('end-date').dispatchEvent(new w.Event('change'));
+  check(!view.visible.size && pin.hidden, 'Photo without a check counted');
+  get('first-date').click();
+  check(view.visible.size === 1 && view.selected(site) === hit, 'Included a later check');
+  get('later-leak').click();
+  check(view.selected(second) === second.checks[0], 'Next detection');
+  get('all-dates').click();
+  check(!view.selected(site) && view.visible.get(site) === revisit && !pin.hidden, 'Reset');
+  result.textContent = 'PASS inclusive UTC dates, leap day, revisits, missing checks, jumps and reset';
+}
+frame.onload = () => {
+  try { test(); } catch (error) { result.textContent = 'FAIL ' + error.message; }
+};
+frame.src = '../';
+</script>

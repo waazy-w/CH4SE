@@ -14,8 +14,140 @@ function latestCheck(site) {
   });
 }
 
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const resultLabel = status => status === 'leaking' ? 'Leak detected' : statusLabel(status);
+const checkStamp = check => resultLabel(check.status) + ' · ' + dateLabel(check.date);
+const dayMs = 86400000;
+const dayNumber = date => Date.parse(date) / dayMs;
+const dayString = number => new Date(number * dayMs).toISOString().slice(0, 10);
+const shortDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function setupHistory(sites, today) {
+  const checks = sites.flatMap(site => site.checks).sort((a, b) => a.date.localeCompare(b.date));
+  const first = checks[0].date;
+  const last = checks.at(-1).date;
+  const detections = [...new Set(checks.filter(c => c.status === 'leaking').map(c => c.date))];
+  const visible = new Map();
+  const pins = new Map();
+  const slider = $('#date-slider');
+  const picker = $('#end-date');
+  const all = $('#all-dates');
+  const previous = $('#earlier-leak');
+  const next = $('#later-leak');
+  const scale = $('#date-scale');
+  let active = '';
+
+  picker.min = first;
+  picker.max = today;
+  slider.min = dayNumber(first);
+  slider.max = dayNumber(today);
+  const length = Math.max(1, slider.max - slider.min);
+  const position = date => (dayNumber(date) - slider.min) / length * 100 + '%';
+  scale.replaceChildren();
+  for (const check of checks) {
+    const tick = document.createElement('i');
+    tick.style.left = position(check.date);
+    tick.dataset.state = check.status;
+    scale.append(tick);
+  }
+
+  function updatePin(site, pin) {
+    const check = visible.get(site);
+    pin.hidden = !check;
+    if (!check) return;
+    if (check.status == null) delete pin.dataset.state;
+    else pin.dataset.state = check.status;
+    const stamp = checkStamp(check);
+    pin.setAttribute('aria-label', site.name + ', ' + stamp);
+    pin.querySelector('small').textContent = stamp;
+  }
+
+  function select(end) {
+    active = end;
+    // The selected day and the 29 preceding UTC dates, including month and year boundaries.
+    const start = end && dayString(dayNumber(end) - 29);
+    visible.clear();
+    let hits = 0;
+    let conclusive = false;
+    let focus;
+    for (const site of sites) {
+      const rows = end ? site.checks.filter(c => c.date >= start && c.date <= end) : site.checks;
+      if (!rows.length) continue;
+      // An inconclusive revisit must not hide a detection inside the window.
+      const leaks = end ? rows.filter(c => c.status === 'leaking') : [];
+      const check = latestCheck({ checks: leaks.length ? leaks : rows });
+      visible.set(site, check);
+      if (check.status === 'leaking') hits++;
+      if (rows.some(c => c.status === 'no_leak_seen')) conclusive = true;
+      if (end && hasLocation(site) && (!focus || check.status === 'leaking')) focus = site;
+    }
+    pins.forEach((pin, site) => updatePin(site, pin));
+    // Rotate the default globe to reveal distant results. Preserve a manual pan or zoom.
+    if (worldFocus !== focus) {
+      worldFocus = focus;
+      if (map && $('#reset').hidden) {
+        map.easeTo({ ...worldView(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
+      }
+    }
+    picker.value = end;
+    slider.value = dayNumber(end || last);
+    scale.style.setProperty('--start', end && start > first ? position(start) : '0%');
+    scale.style.setProperty('--end', end ? position(end) : '100%');
+    all.setAttribute('aria-pressed', String(!end));
+    const before = end ? detections.findLast(date => date < end) : detections.at(-1);
+    const after = end ? detections.find(date => date > end) : detections[0];
+    previous.disabled = !before;
+    next.disabled = !after;
+    previous.onclick = () => select(before);
+    next.onclick = () => select(after);
+    const count = visible.size;
+    const period = end ? shortDate.format(Date.parse(start)) + ' – ' + shortDate.format(Date.parse(end)) : 'All dates';
+    slider.setAttribute('aria-valuetext', period);
+    let summary = 'No checks in this window';
+    if (hits) summary = 'Leak detected at ' + hits + (hits === 1 ? ' site' : ' sites');
+    else if (count) summary = conclusive ? 'No detections' : 'No conclusive checks';
+    $('#period-summary').textContent = end ? period + ' · ' + summary :
+      (last < today ? 'No checks today · Last checked ' + dateLabel(last) : 'Latest check today (UTC)');
+    $('#browse').disabled = !count;
+    $('#directory-title').textContent = end ? period : 'Browse sites';
+    $('#results').hidden = true;
+  }
+
+  $('#first-date').textContent = first.slice(0, 4);
+  $('#first-date').onclick = () => select(first);
+  $('#today').onclick = () => select(today);
+  $('#jump-leak').hidden = !detections.length;
+  slider.oninput = () => select(dayString(slider.valueAsNumber));
+  // From All dates, pressing the resting thumb should also activate its window.
+  slider.onclick = () => { if (!active) slider.oninput(); };
+  picker.onchange = () => {
+    if (picker.validity.valid) select(picker.value);
+  };
+  picker.onblur = () => { if (!picker.validity.valid) picker.value = active; };
+  all.onclick = () => select('');
+  select('');
+  return {
+    visible,
+    attach(site, pin) {
+      pins.set(site, pin);
+      updatePin(site, pin);
+    },
+    selected(site) { return active ? visible.get(site) : undefined; }
+  };
+}
+
+let worldFocus;
 function worldView() {
-  return { center: [8, 22], zoom: Math.max(0, Math.log2($('#map').clientWidth / 512)) };
+  const view = defaultWorldView();
+  if (worldFocus) view.center = [worldFocus.lon, worldFocus.lat];
+  return view;
+}
+
+function defaultWorldView() {
+  const { clientWidth: width, clientHeight: height } = $('#map');
+  // Keep the whole globe in view as the two columns stack on smaller screens.
+  const diameter = Math.max(1, Math.min(width, height));
+  return { center: [16, 32], zoom: Math.log2(diameter / 184) };
 }
 
 function zoomTo(name, bounds) {
@@ -23,6 +155,7 @@ function zoomTo(name, bounds) {
     $('#area').textContent = 'Map unavailable. Try again when the map has loaded.';
     return;
   }
+  if (!$('#offline').hidden) return;
   const options = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 950 };
   if (bounds.length === 2) {
     map.easeTo({ ...options, center: bounds, zoom: 10 });
@@ -34,28 +167,45 @@ function zoomTo(name, bounds) {
 }
 
 $('#reset').onclick = () => {
-  map.easeTo({ ...worldView(), duration: 550 });
+  map.easeTo({ ...worldView(), bearing: 0, pitch: 0, duration: 550 });
   $('#query').value = '';
   $('#area').textContent = '';
   $('#reset').hidden = true;
 };
 
-// Keep OpenFreeMap's vector features, fonts, sprites and attribution.
-// The style also provides Natural Earth shaded relief for regional views.
-function charcoalTerrain(_, style) {
+// Load the regional layers only as the global imagery starts to fade.
+const regionalZoom = 3.6;
+const roadColors = {
+  highway_path: '#363f54', highway_minor: '#414c60',
+  highway_major_casing: '#182033', highway_major_inner: '#67738a', highway_major_subtle: '#4c566e',
+  highway_motorway_casing: '#1c2436', highway_motorway_inner: '#be9c71', highway_motorway_subtle: '#816d59'
+};
+
+function globeMap(_, style) {
+  style.projection = { type: 'globe' };
+  style.sky = {
+    'sky-color': '#04070f', 'horizon-color': '#193f6c', 'sky-horizon-blend': 0.12,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.72, 4, 0.46, 6, 0]
+  };
   for (const layer of style.layers) {
+    if (layer.type !== 'background') layer.minzoom = Math.max(layer.minzoom || 0, regionalZoom);
     const paint = layer.paint ||= {};
-    if (layer.type === 'background') paint['background-color'] = '#19191a';
-    if (layer.id === 'water') paint['fill-color'] = '#080809';
-    if (layer.id.startsWith('landcover_')) paint['fill-color'] = '#232325';
+    if (layer.type === 'background') paint['background-color'] = '#192335';
+    if (layer.id === 'water') paint['fill-color'] = '#080f1e';
+    if (layer.id === 'waterway') paint['line-color'] = '#080f1e';
+    if (layer.id === 'landuse_residential') paint['fill-color'] = '#20283c';
+    if (layer.id === 'building') paint['fill-color'] = '#2c374e';
+    if (layer.id === 'landcover_wood' || layer.id === 'landuse_park') paint['fill-color'] = '#163539';
+    if (layer.type === 'line' && roadColors[layer.id]) paint['line-color'] = roadColors[layer.id];
     if (layer.id.startsWith('boundary_')) {
-      paint['line-color'] = layer.id === 'boundary_state' ? '#58585c' : '#69696d';
+      paint['line-color'] = layer.id === 'boundary_state' ? '#687788' : '#9aabbb';
       paint['line-opacity'] = layer.id === 'boundary_state'
-        ? ['interpolate', ['linear'], ['zoom'], 2, 0, 6, 0.6] : 0.78;
+        ? ['interpolate', ['linear'], ['zoom'], 4, 0, 6, 0.5]
+        : ['interpolate', ['linear'], ['zoom'], 2, 0.07, 4, 0.4, 6, 0.7];
       paint['line-blur'] = 0.15;
     }
     if (layer.type === 'symbol' && layer.layout?.['text-field']) {
-      paint['text-color'] = layer.id.startsWith('place_country') ? '#cacacc' : '#a2a2a6';
+      paint['text-color'] = layer.id.startsWith('place_country') ? '#f2f4f8' : '#d6deeb';
       paint['text-halo-color'] = '#101010';
       paint['text-halo-width'] = 1.3;
     }
@@ -63,7 +213,7 @@ function charcoalTerrain(_, style) {
   const water = style.layers.findIndex(layer => layer.id === 'water');
   if (water > 0 && style.sources.ne2_shaded) {
     style.layers.splice(water, 0, {
-      id: 'terrain-relief', type: 'raster', source: 'ne2_shaded',
+      id: 'terrain-relief', type: 'raster', source: 'ne2_shaded', minzoom: regionalZoom, maxzoom: 9,
       paint: {
         'raster-saturation': -1,
         'raster-contrast': 0.6,
@@ -72,47 +222,134 @@ function charcoalTerrain(_, style) {
       }
     });
   }
+  // Historical NASA imagery for context. Both layers fade into the regional map.
+  style.sources.night = {
+    type: 'raster', tileSize: 512, maxzoom: 2,
+    tiles: [new URL('night/', document.baseURI).href + '{z}-{x}-{y}.webp']
+  };
+  if (typeof installDaylight === 'function') style.sources.daylight = {
+    type: 'raster', tileSize: 512, maxzoom: 2,
+    tiles: ['daylight://{z}/{x}/{y}']
+  };
+  const fade = ['interpolate', ['linear'], ['zoom'], regionalZoom, 1, 4, 0.86, 5, 0.25, 6, 0];
+  const boundaries = style.layers.findIndex(layer => layer.id.startsWith('boundary_'));
+  const position = boundaries < 0 ? 1 : boundaries;
+  style.layers.splice(position, 0, {
+    id: 'city-lights', type: 'raster', source: 'night', maxzoom: 6,
+    paint: {
+      'raster-opacity': fade,
+      'raster-saturation': 0.13
+    }
+  });
+  if (style.sources.daylight) style.layers.splice(position + 1, 0, {
+    id: 'sunlight', type: 'raster', source: 'daylight', maxzoom: 6,
+    paint: {
+      'raster-opacity': fade,
+      'raster-saturation': -0.1
+    }
+  });
   return style;
 }
 
-function buildMap(sites) {
+function hasLocation({ lat, lon }) {
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 &&
+    Number.isFinite(lon) && Math.abs(lon) <= 180;
+}
+
+async function loadRegionalMap() {
+  // The local globe has its own layers even when the regional style fails.
+  try {
+    const response = await fetch('https://tiles.openfreemap.org/styles/dark', {
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error(response.status);
+    const style = await response.json();
+    if (!style?.layers?.length || !style.sources) throw new Error('Missing map layers');
+    map.setStyle(style, { transformStyle: globeMap });
+  } catch {
+    $('#offline').hidden = false;
+    // A search may have zoomed past the night imagery during the download.
+    if (!$('#home').hidden && map.getZoom() >= regionalZoom) {
+      map.jumpTo(worldView());
+      $('#area').textContent = '';
+      $('#reset').hidden = true;
+    }
+  }
+}
+
+function buildMap(sites, historyView) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
   try {
+    if (typeof installDaylight === 'function') installDaylight();
     map = new maplibregl.Map({
       container: 'map',
       ...worldView(),
-      renderWorldCopies: false, attributionControl: false
+      // Project pins on the globe even if the regional style never arrives.
+      style: globeMap(null, {
+        version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }]
+      }),
+      minZoom: -1, renderWorldCopies: false, attributionControl: false
     });
-    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: charcoalTerrain });
-    map.addControl(new maplibregl.AttributionControl({ compact: false }));
+    // The load event waits for every visible tile. The first frame does not.
+    map.once('render', () => {
+      $('#map').classList.add('ready');
+      loadRegionalMap();
+    });
+    // Keep the map credit visible even when the vector source is out of view.
+    map.addControl(new maplibregl.AttributionControl({
+      compact: false, customAttribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a>'
+    }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     for (const site of sites) {
+      if (!hasLocation(site)) continue;
       const pin = document.createElement('a');
       pin.href = '#' + encodeURIComponent(site.id);
       pin.className = 'pin';
-      const latest = latestCheck(site);
-      if (latest.status != null) pin.dataset.state = latest.status;
-      pin.setAttribute('aria-label', site.name + ', ' + statusLabel(latest.status) + ', ' + dateLabel(latest.date));
       const tag = document.createElement('span');
       tag.textContent = site.name;
-      const stamp = document.createElement('small');
-      stamp.textContent = statusLabel(latest.status) + ' · ' + dateLabel(latest.date);
-      tag.append(stamp);
-      tag.hidden = sites.length > 1;
+      tag.append(document.createElement('small'));
+      tag.hidden = true;
       pin.append(tag);
-      new maplibregl.Marker({ element: pin }).setLngLat([site.lon, site.lat]).addTo(map);
+      historyView.attach(site, pin);
+      new maplibregl.Marker({ element: pin, opacityWhenCovered: '0' })
+        .setLngLat([site.lon, site.lat]).addTo(map);
     }
+    map.on('resize', () => {
+      if (!$('#home').hidden && $('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
+    });
+    // Scale the existing frame and its pins together. A canvas resize can
+    // otherwise leave the printout one frame behind the marker positions.
+    window.addEventListener('beforeprint', () => {
+      if ($('#home').hidden) return;
+      const globe = $('#map');
+      const { clientWidth, clientHeight } = globe;
+      globe.style.width = clientWidth + 'px';
+      globe.style.height = clientHeight + 'px';
+      // The globe only fills the shorter side. Keep the full frame for a zoomed map.
+      const scale = $('#reset').hidden ? 380 / Math.min(clientWidth, clientHeight)
+        : Math.min(600 / clientWidth, 380 / clientHeight);
+      globe.style.setProperty('--print-scale', scale);
+    });
+    window.addEventListener('afterprint', () => {
+      const globe = $('#map');
+      for (const property of ['width', 'height', '--print-scale']) globe.style.removeProperty(property);
+    });
     map.on('movestart', event => {
       if (event.originalEvent) {
         $('#reset').hidden = false;
         $('#area').textContent = '';
       }
     });
+    map.on('zoomend', () => {
+      // MapLibre's zoom buttons can move the camera without a pointer event.
+      if (Math.abs(map.getZoom() - worldView().zoom) > 0.02 && !$('#home').classList.contains('approaching')) {
+        $('#reset').hidden = false;
+      }
+    });
     map.on('error', event => {
       if (!event.tile && !map.getStyle()?.layers?.length) $('#offline').hidden = false;
     });
-    map.on('load', () => $('#offline').hidden = true);
   } catch {
     $('#offline').hidden = false;
   }
@@ -343,7 +580,7 @@ function showWeather(capture) {
   else field.replaceChildren(arrow, ' ' + wind.speed.toFixed(2) + ' m/s toward ' + towards);
 }
 
-function openSite(site) {
+function openSite(site, startAt) {
   preferredView = 'normal';
   setZoom(1);
   $('#meaning').open = false;
@@ -351,11 +588,11 @@ function openSite(site) {
   $('#place').textContent = site.name;
   $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
   $('#source').href = site.source_url || '';
-  return setupDates(site);
+  return setupDates(site, startAt);
 }
 
 // Add late archive dates without resetting the selected check, zoom or image.
-function setupDates(site, selected) {
+function setupDates(site, selected, keepImage = false) {
   const checks = timelineRows(site);
   const newest = latestCheck(site);
   const photosOnly = checks.filter(item => item.status === 'archive').length;
@@ -384,7 +621,7 @@ function setupDates(site, selected) {
   $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
   $('#span').hidden = sightings.length < 2;
   if (sightings.length >= 2) {
-    const days = (Date.parse(sightings.at(-1).date) - Date.parse(sightings[0].date)) / 86400000;
+    const days = dayNumber(sightings.at(-1).date) - dayNumber(sightings[0].date);
     const count = document.createElement('strong');
     count.textContent = days + (days === 1 ? ' day' : ' days');
     $('#span').replaceChildren(count, ' between first and last detections');
@@ -395,6 +632,18 @@ function setupDates(site, selected) {
   previous.hidden = next.hidden = picker.disabled;
   $('#date-label').hidden = !picker.disabled;
   const timeline = $('#timeline');
+  const detection = sightings.at(-1);
+  const latest = checks.find(row => row.original === newest);
+  const lastSighting = $('#last-sighting');
+  const lastCheck = $('#last-check');
+  lastSighting.hidden = !detection || detection === latest;
+  if (!lastSighting.hidden) {
+    lastSighting.textContent = 'Last detection · ' + dateLabel(detection.date);
+    lastSighting.onclick = () => render(checks.indexOf(detection));
+  }
+  lastCheck.textContent = 'Latest check · ' + dateLabel(newest.date) + ' · ' + resultLabel(newest.status);
+  lastCheck.onclick = () => render(checks.indexOf(latest));
+  $('#last').hidden = checks.length === 1;
   timeline.replaceChildren();
   timeline.hidden = checks.length < 2;
   if (!timeline.hidden) checks.forEach((check, index) => {
@@ -419,27 +668,29 @@ function setupDates(site, selected) {
     $('#status').dataset.state = check.status;
     $('#status').textContent = statusLabel(check.status);
     const photoOnly = check.status === 'archive';
+    $('#when').textContent = photoOnly ? 'Archive photo' :
+      check.date === utcDay() ? 'Today (UTC)' : 'Past check';
+    lastSighting.disabled = check === detection;
+    lastCheck.disabled = check === latest;
     $('#estimates').hidden = $('#meaning').hidden = photoOnly;
     const review = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
     const cloudy = check.capture?.mostly_cloudy === true;
     $('#review').textContent = [photoOnly ? '' : review, cloudy ? 'Mostly cloudy' : ''].filter(Boolean).join(' · ');
     $('#review').hidden = photoOnly && !cloudy;
     showWeather(check.capture);
-    $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
-    $('#last').hidden = checks.length === 1;
     measurements(check);
     if (!keepImage) showImages(check);
   }
   picker.onchange = () => render(picker.selectedIndex);
   previous.onclick = () => render(picker.selectedIndex - 1);
   next.onclick = () => render(picker.selectedIndex + 1);
-  render(picker.selectedIndex, !!selected && initial.original === selected);
+  render(picker.selectedIndex, keepImage && initial.original === selected);
   return () => checks[picker.selectedIndex]?.original;
 }
 
 const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
-function setupDirectory(sites) {
+function setupDirectory(sites, visible) {
   const dialog = $('#directory');
   const filter = $('#filter');
   const list = $('#sightings');
@@ -448,16 +699,15 @@ function setupDirectory(sites) {
 
   function refresh() {
     const terms = normalize(filter.value).split(/[\s,]+/).filter(Boolean);
-    const matches = sorted.filter(site => terms.every(term => normalize(site.name).includes(term)));
+    const matches = sorted.filter(site => visible.has(site) && terms.every(term => normalize(site.name).includes(term)));
     list.replaceChildren();
     for (const site of matches) {
       const link = document.createElement('a');
       link.href = '#' + encodeURIComponent(site.id);
       const description = document.createElement('span');
       description.textContent = site.name;
-      const latest = latestCheck(site);
       const stamp = document.createElement('small');
-      stamp.textContent = statusLabel(latest.status) + ' · Last checked ' + dateLabel(latest.date);
+      stamp.textContent = checkStamp(visible.get(site));
       description.append(stamp);
       link.append(description);
       list.append(link);
@@ -490,7 +740,7 @@ function setupDirectory(sites) {
   });
 }
 
-function setupSearch(sites) {
+function setupSearch(sites, visible) {
   const form = $('#search');
   const query = $('#query');
   const results = $('#results');
@@ -540,12 +790,10 @@ function setupSearch(sites) {
       matches.push({ place, score: exact ? 0 : prefix ? 1 : 2 });
     }
     matches.sort((a, b) => a.score - b.score);
-    const tracked = sites.filter(site => terms.every(term => normalize(site.name).includes(term)));
+    const tracked = sites.filter(site => visible.has(site) && terms.every(term => normalize(site.name).includes(term)));
     function addSites() {
       for (const site of tracked) {
-        const status = latestCheck(site).status;
-        const label = status == null ? 'Not checked yet' : statusLabel(status);
-        addResult(site.name, 'View site · ' + label, () => { location.hash = encodeURIComponent(site.id); });
+        addResult(site.name, 'View site · ' + checkStamp(visible.get(site)), () => { location.hash = encodeURIComponent(site.id); });
       }
     }
     const regionFirst = matches[0]?.score === 0 && !matches[0].place.type.startsWith('City ·');
@@ -592,15 +840,22 @@ function setupSearch(sites) {
 async function load() {
   const response = await fetch('../data/leaks.json');
   if (!response.ok) throw new Error(response.status);
-  const sites = (await response.json()).filter(site => site.checks?.length);
+  const today = utcDay();
+  const sites = (await response.json()).filter(site => {
+    if (typeof site?.id !== 'string' || !site.id || typeof site.name !== 'string' ||
+        !Array.isArray(site.checks)) return false;
+    site.checks = site.checks.filter(check => isDate(check?.date) && check.date <= today);
+    return site.checks.length > 0;
+  });
   if (!sites.length) {
     $('#message').textContent = 'No satellite checks yet.';
     return;
   }
   $('#message').hidden = true;
   showCredit(sites);
-  setupSearch(sites);
-  setupDirectory(sites);
+  const historyView = setupHistory(sites, today);
+  setupSearch(sites, historyView.visible);
+  setupDirectory(sites, historyView.visible);
   let previousView;
   let navigation = 0;
   const currentSite = () => sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
@@ -621,14 +876,14 @@ async function load() {
 
   function displaySite(site) {
     const version = navigation;
-    const selected = openSite(site);
+    const selected = openSite(site, historyView.selected(site));
     if (site.archive) return;
     const summary = $('#archive-summary');
     summary.hidden = false;
     summary.textContent = 'Loading more dates…';
     archiveFor(site).then(() => {
       if (version !== navigation || currentSite() !== site) return;
-      if (site.archive?.length) setupDates(site, selected());
+      if (site.archive?.length) setupDates(site, selected(), true);
       else summary.hidden = true;
     });
   }
@@ -638,7 +893,7 @@ async function load() {
     if ($('#directory').open) $('#directory').close();
     frame++;
     const site = currentSite();
-    $('#home').hidden = !!site;
+    $('#map-tools').hidden = $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
     loadReport(site);
     document.title = 'CH₄SE · ' + (site?.name || 'Methane monitoring');
@@ -646,10 +901,10 @@ async function load() {
     if (site) return displaySite(site);
     if (map) {
       map.resize();
-      if (previousView) map.jumpTo(previousView);
+      if (previousView) map.jumpTo($('#reset').hidden ? worldView() : previousView);
       previousView = null;
     }
-    else buildMap(sites);
+    else buildMap(sites, historyView);
   }
   window.onhashchange = async () => {
     const token = ++navigation;
@@ -658,11 +913,11 @@ async function load() {
     $('#results').hidden = true;
     $('#query').value = '';
     map?.stop();
-    if (motion && site && map?.getStyle()?.layers?.length && !$('#home').hidden) {
+    if (motion && site && hasLocation(site) && map?.getStyle()?.layers?.length && !$('#home').hidden) {
       previousView ??= { center: map.getCenter(), zoom: map.getZoom() };
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
-      const check = ordered.find(item => item.status === 'leaking') || ordered[0];
+      const check = historyView.selected(site) || ordered.find(item => item.status === 'leaking') || ordered[0];
       if (!site.archive) archiveFor(site);
       preparedPair = { check, images: loadPair(check) };
       $('#home').classList.add('approaching');
@@ -686,7 +941,7 @@ async function load() {
       route();
     }
   };
-  $('#library').onload = () => { if (!map && !$('#home').hidden) buildMap(sites); };
+  $('#library').onload = () => { if (!map && !$('#home').hidden) buildMap(sites, historyView); };
   $('#library').onerror = () => { $('#offline').hidden = false; };
   window.addEventListener('load', () => {
     if (!window.maplibregl) $('#offline').hidden = false;

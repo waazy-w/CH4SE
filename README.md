@@ -2,7 +2,7 @@
 
 CH4SE (say "methane chase") looks for huge methane leaks in free satellite images and shows the evidence.
 
-**See it live: https://waazy-w.github.io/CH4SE/**
+**See it live: https://imwaazy.github.io/CH4SE/**
 
 | Photo | Methane picture |
 | --- | --- |
@@ -76,7 +76,7 @@ We ran 65 checks at 33 places across 54 dates in 2024. A check is one place on o
 You need Python 3.10 or newer and internet. This checks the leak above again:
 
 ```bash
-git clone https://github.com/waazy-w/CH4SE.git
+git clone https://github.com/imwaazy/CH4SE.git
 cd CH4SE/engine
 python3 -m venv .venv
 source .venv/bin/activate
@@ -102,6 +102,7 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 - **Satellite images:** Contains modified Copernicus Sentinel data 2019, 2020 and 2024. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
 - **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We change it: we estimate the wind between the hourly values. The free service is for non-commercial use.
 - **Map:** [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause), [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
+- **Night lights:** The globe uses [NASA Black Marble, 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/). We converted the imagery into map tiles and a preview image.
 - **Map relief and place search:** Made with [Natural Earth](https://www.naturalearthdata.com/).
 - **Leak list:** The newer places and their days come from the [MARS-S2L dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) by UNEP's International Methane Emissions Observatory, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial.
 - **Neural network:** [MARS-S2L code](https://github.com/UNEP-IMEO-MARS/marss2l) (LGPL-3.0) and [weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial) by UNEP's International Methane Emissions Observatory. [Paper](https://arxiv.org/abs/2511.21777). The weights are not in this repository.
