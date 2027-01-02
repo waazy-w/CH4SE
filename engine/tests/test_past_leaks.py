@@ -987,6 +987,26 @@ def test_answers_of_this_version_without_image_ids_are_not_continued(ready, limi
     assert out.read_bytes() == old and not world.calls
 
 
+@pytest.mark.parametrize("row", [
+    {"error": "down"},
+    {"maths": "leak", "network": "leak", "day_image": "a", "reference_image": "b"}])
+def test_answers_to_a_case_that_is_not_in_the_pick_are_not_continued(ready, row):
+    """The score refuses them too. Cases of the pick beyond this run's limit are fine."""
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit=2)
+    good = out.read_bytes()
+    saved = json.loads(good)
+    saved["results"]["999"] = row
+    out.write_text(json.dumps(saved))
+    old = out.read_bytes()
+    world.calls.clear()
+    with pytest.raises(ValueError, match="results.json has cases that are not in the pick"):
+        pl.run(path, sha256, out, limit=1)
+    assert out.read_bytes() == old and not world.calls
+    out.write_bytes(good)
+    assert pl.run(path, sha256, out, limit=1) == 1 and pl.score(path, out)["to_run_again"] == 1
+
+
 # --- score --------------------------------------------------------------------------------
 
 Y, N, C, P = pl.LEAK, pl.NO_LEAK, pl.CANT_TELL, pl.NO_PICTURE

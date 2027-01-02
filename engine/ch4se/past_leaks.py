@@ -412,6 +412,8 @@ def ask(cases, pick_sha256, out, limit):
         # This version always saves the IDs. Going on would make a file that read_results refuses.
         if any("maths" in r and IMAGES[0] not in r for r in old["results"].values()):
             raise ValueError(f"{out.name} has answers without image IDs: use a new file")
+        if not set(old["results"]) <= {c["case"] for c in cases}:  # score refuses these too
+            raise ValueError(f"{out.name} has cases that are not in the pick: use a new file")
         saved = old
     results = saved["results"]
     targets = {c["case"]: Target(c["lat"], c["lon"], c["day"], c["tile"], c["orbit"])
@@ -571,7 +573,7 @@ def table(total):
         lines += ["DRY RUN on training places, which the network learned from. Not a score.", ""]
     if not total["finished"]:
         lines += [f"NOT FINISHED: {total['to_run_again']} days have no answer yet. "
-                  "Use run again.", ""]
+                  "Use run again, or a new file if run refuses this one.", ""]
     if total["engine_sha256"] != engine_version():
         lines += ["NOTE: another version of the engine gave these answers. The table says how "
                   "that version did, not the code here now.", ""]
