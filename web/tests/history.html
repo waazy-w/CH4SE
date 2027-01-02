@@ -44,6 +44,13 @@ function test() {
   check(view.selected(second) === second.checks[0], 'Next detection');
   get('all-dates').click();
   check(!view.selected(site) && view.visible.get(site) === revisit && !pin.hidden, 'Reset');
+  check(!get('end-date').value && slider.getAttribute('aria-valuetext') === 'All dates',
+    'Reset should clear the selected date');
+  check(w.getComputedStyle(slider).getPropertyValue('--thumb-opacity').trim() === '0',
+    'All dates should have no visible thumb');
+  slider.click();
+  check(get('end-date').value === '2024-03-29' && get('all-dates').getAttribute('aria-pressed') === 'false',
+    'Clicking the same position should reactivate the date');
   result.textContent = 'PASS inclusive UTC dates, leap day, revisits, missing checks, jumps and reset';
 }
 frame.onload = () => {
