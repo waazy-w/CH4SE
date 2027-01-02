@@ -623,9 +623,9 @@ What to keep in mind:
 - A site known only by its town or a rough place can be inside the radius while its point
   is outside. Then the words can not name it, and the other way round they can name one
   that is far away. So every answer ends with a sentence about it. The towns are all
-  landfills in Brazil, and the rough places are all coal mines.
-- The point of a `site` can be wrong too, above all of a coal mine (see above). Then its
-  distance in the words is wrong, and it may not be near at all.
+  landfills in Brazil. The rough places are coal mines and a few landfills.
+- The point of a `site` can be wrong too (see above). Then its distance in the words is
+  wrong, and it may not be near at all.
 - A wider radius finds more types. Use the distance the gas can really come from.
 - Site names come from outside lists and can hold HTML. The website must show them as
   text, never as HTML.
