@@ -78,7 +78,7 @@ python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" -
 
 With the basic install it should say `leaking` and save the pictures in `/tmp/ch4se-test/images/`. It warns that the size and AI packages could not be loaded, and says `no size`. This is expected.
 
-The website shows the stored results in `data/`, not this test scan. To see it, go to the main folder and start a small server:
+The website shows the stored results in `data/`, not this test scan. To see the website, go to the main folder and start a small server:
 
 ```bash
 cd ..

@@ -304,9 +304,11 @@ Limits:
 
 - A leak counts as found (a "hit") if there is any alarm in the area. We do not
   compare the alarm with the outline that the UN drew.
-- In `ch4se.scan`, the network's alarm never makes a result `leaking`, and a
-  person chooses the clean day. So "UN network", "both" and "either" are not what
-  a scan reports as `leaking`.
+- In `ch4se.scan`, only our own maths can make a result `leaking`. The network's
+  alarm never does. So "UN network", "both" and "either" are not what a scan
+  reports as `leaking`.
+- "Our maths" can differ from a scan too. For a scan, a person chooses the clean
+  day. This test picks that day itself.
 - Three pairs of places are only 1.6 to 2 km apart, so the places are not fully
   independent.
 - The UN marked 64 of the 65 picked days as clear, so the test says little about
