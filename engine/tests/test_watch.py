@@ -206,13 +206,67 @@ def test_a_wrong_id_or_day_is_refused_with_matching_pictures(tmp_path, leak_id, 
     "{", "[1]", "{}", '""', "[" * 100_000, "[" + "1" * 5000 + "]",
     json.dumps([{k: v for k, v in RESULT.items() if k != "ai"}]),
     json.dumps([{**RESULT, "extra": 1}]),
-    json.dumps([RESULT, {**RESULT, "status": "no_leak_seen"}]),
+    json.dumps([RESULT, {**RESULT, "own_status": "unclear", "status": "unclear"}]),
 ], ids=["cut off", "a number", "an object", "a string", "too deep", "too long a number",
         "a missing key", "an extra key", "a day twice"])
 def test_a_broken_results_file_is_refused(tmp_path, text):
     (tmp_path / watch.RESULTS).write_text(text)
     with pytest.raises(ValueError, match="is broken, so it was left alone"):
         watch.read_results(tmp_path)
+
+
+@pytest.mark.parametrize("own_status, ai_alarm, status, good", [
+    ("leaking", True, "leaking", True),
+    ("leaking", True, "no_leak_seen", False),
+    ("leaking", True, "unclear", False),
+    ("leaking", False, "leaking", True),
+    ("leaking", False, "no_leak_seen", False),
+    ("leaking", False, "unclear", False),
+    ("leaking", None, "leaking", True),
+    ("leaking", None, "no_leak_seen", False),
+    ("leaking", None, "unclear", False),
+    ("no_leak_seen", True, "leaking", False),
+    ("no_leak_seen", True, "no_leak_seen", False),
+    ("no_leak_seen", True, "unclear", True),
+    ("no_leak_seen", False, "leaking", False),
+    ("no_leak_seen", False, "no_leak_seen", True),
+    ("no_leak_seen", False, "unclear", False),
+    ("no_leak_seen", None, "leaking", False),
+    ("no_leak_seen", None, "no_leak_seen", True),
+    ("no_leak_seen", None, "unclear", False),
+    ("unclear", True, "leaking", False),
+    ("unclear", True, "no_leak_seen", False),
+    ("unclear", True, "unclear", True),
+    ("unclear", False, "leaking", False),
+    ("unclear", False, "no_leak_seen", False),
+    ("unclear", False, "unclear", True),
+    ("unclear", None, "leaking", False),
+    ("unclear", None, "no_leak_seen", False),
+    ("unclear", None, "unclear", True),
+])
+def test_a_status_must_follow_from_both_checks(tmp_path, own_status, ai_alarm, status, good):
+    check_reading(tmp_path, good, own_status=own_status, ai_alarm=ai_alarm, status=status,
+                  score=None if ai_alarm is None else 0.5, plume_strength=-2.0)
+
+
+@pytest.mark.parametrize("plume_strength, good", [
+    (0.0, True), (-2.99, True), (-3.0, False), (-5.0, False)])
+def test_no_leak_seen_with_a_strong_signal_is_refused(tmp_path, plume_strength, good):
+    check_reading(tmp_path, good, own_status="no_leak_seen", ai_alarm=False,
+                  status="no_leak_seen", score=0.5, plume_strength=plume_strength)
+
+
+def check_reading(folder, good, **changes):
+    """RESULT with these changes is read, or refused and left as it was."""
+    path, result = folder / watch.RESULTS, {**RESULT, **changes}
+    path.write_text(json.dumps([result]))
+    before = path.read_bytes()
+    if good:
+        assert watch.read_results(folder) == {("a", DAY): result}
+    else:
+        with pytest.raises(ValueError, match="is broken, so it was left alone"):
+            watch.read_results(folder)
+    assert path.read_bytes() == before
 
 
 def test_a_key_twice_in_a_result_is_refused(tmp_path):
