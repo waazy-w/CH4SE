@@ -7,9 +7,11 @@ import sys
 from itertools import zip_longest
 from pathlib import Path
 
+from ch4se.days import CLEAN_BACK, MAX_HIDDEN
+from ch4se.images import LAUNCH
 from ch4se.methane import NO_LEAK_SEEN_MIN_STRENGTH
 from ch4se.past_leaks import TwiceError, no_twice
-from ch4se.scan import DATA, check_arguments
+from ch4se.scan import DATA, ai_text, check_arguments
 
 COLUMNS = "id", "name", "lat", "lon"
 RESULTS = "watch.json"  # the finished checks of earlier runs
@@ -119,10 +121,12 @@ RULES = {
     "name": lambda r: r["name"] and r["name"] == " ".join(r["name"].split()),
     "lat": lambda r: is_number(r["lat"], -90, 90),
     "lon": lambda r: is_number(r["lon"], -180, 180),
-    "day": lambda r: day(r["day"]),
-    "clean": lambda r: day(r["clean"]) < r["day"],
-    "hidden": lambda r: is_number(r["hidden"], 0, 1),
-    "clean_hidden": lambda r: is_number(r["clean_hidden"], 0, 1),
+    # As in pick_days, which never gives days or hidden shares outside these limits.
+    "day": lambda r: day(r["day"]) <= str(dt.datetime.now(dt.timezone.utc).date()),
+    "clean": lambda r: (day(r["clean"]) >= str(LAUNCH)
+                        and 1 <= days_between(r["clean"], r["day"]) <= CLEAN_BACK),
+    "hidden": lambda r: is_number(r["hidden"], 0, MAX_HIDDEN),
+    "clean_hidden": lambda r: is_number(r["clean_hidden"], 0) and r["clean_hidden"] < 1,
     # As in scan: our own check decides, but an AI alarm turns "no leak seen" into "unclear".
     "status": lambda r: r["status"] == ("unclear" if r["ai_alarm"] is True
                                         and r["own_status"] == "no_leak_seen"
@@ -135,7 +139,10 @@ RULES = {
     "score": lambda r: (r["score"] is None if r["ai_alarm"] is None
                         else is_number(r["score"], 0, 1)),
     "ai_alarm": lambda r: r["ai_alarm"] is None or type(r["ai_alarm"]) is bool,
-    "ai": lambda r: r["ai"].encode("utf-8"),
+    # As ask_ai writes it. Why the AI could not judge can be any text that a file can hold.
+    "ai": lambda r: (r["ai"].encode("utf-8") and r["ai"].startswith(ai_text(None, None))
+                     if r["ai_alarm"] is None
+                     else r["ai"] == ai_text(float(r["score"]), r["ai_alarm"])),
     "photo": lambda r: r["photo"] == f"images/{r['id']}/{r['day']}-photo.png",
     "methane": lambda r: r["methane"] == f"images/{r['id']}/{r['day']}-methane.png",
 }
@@ -173,3 +180,7 @@ def day(text):
     if dt.date.fromisoformat(text).isoformat() != text:
         raise ValueError
     return text
+
+
+def days_between(first, last):
+    return (dt.date.fromisoformat(last) - dt.date.fromisoformat(first)).days
