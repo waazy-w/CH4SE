@@ -34,7 +34,7 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 **Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools, we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
-**Where it stands.** The website has one leak so far, the one above. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
+**Where it stands.** The website has one place so far, the one above. Our code says `leaking` on 4 of its 18 days. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
 ## How well it works
 
@@ -61,7 +61,7 @@ We ran 65 checks at 33 places across 54 dates in 2024. A check is one place on o
 - **It can't see through clouds.** Even a small cloud can hide a leak.
 - **A result is not proof.** Ground that changed between the two days can look like methane. A person has to check the pictures.
 - **"No leak seen" does not mean there is no leak.**
-- **The size is always a range,** and the real number can still be outside it. The leak above has no size.
+- **The size is always a range,** and the real number can still be outside it. The leak above has no size on 20 November: the wind was too light.
 - **Our own check is tuned on very little.** We set its limits by hand, mostly on the Algerian place above.
 - **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test and says nothing about accuracy.
 
@@ -93,7 +93,7 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 
 ## Credits and licences
 
-- **Satellite images:** Contains modified Copernicus Sentinel data 2019. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
+- **Satellite images:** Contains modified Copernicus Sentinel data 2019 and 2020. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
 - **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We change it: we estimate the wind between the hourly values. The free service is for non-commercial use.
 - **Map:** [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause), [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - **Map relief and place search:** Made with [Natural Earth](https://www.naturalearthdata.com/).
