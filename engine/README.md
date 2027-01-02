@@ -160,10 +160,11 @@ Compare a day with a day that had no leak. Inside this folder:
 
 It saves a photo and a methane picture in `data/images/` and adds the result to
 `data/leaks.json`. A day with no usable signal is saved as `unclear`. Checking a
-day again replaces it, and `checked_by_person` stays true only if the pictures
-and every stored value are the same. Use `--data` for another folder and
-`--tile` to pick a satellite tile. If `leaks.json` has two checks for that
-place and day, nothing changes until you keep only one.
+day again replaces it, unless a score or size would be lost because something
+failed (see below). `checked_by_person` stays true only if the pictures and every
+stored value are the same. Use `--data` for another folder and `--tile` to pick a
+satellite tile. If `leaks.json` has two checks for that place and day, nothing
+changes until you keep only one.
 
 When the result is `leaking`, it also looks up the wind and saves the leak size:
 
@@ -173,7 +174,8 @@ When the result is `leaking`, it also looks up the wind and saves the leak size:
 
 For any other result all four are `null`. The size needs the packages in
 `requirements-size.txt` (see "Leak size"). Without them the scan still works, but
-saves no size, and it never replaces a check that has one.
+saves no size. If a size is missing only because of that, a stored check that has
+one is kept (see below).
 
 Every scan also asks the AI detector, which needs its own packages:
 

@@ -1124,6 +1124,39 @@ def test_a_failed_ai_replaces_a_check_without_a_score(tmp_path, sizes, ai):
     assert saved_picture(tmp_path, "photo").max() == 90
 
 
+def test_a_score_on_another_day_never_stops_a_scan(tmp_path, scenes, ai):
+    quiet_day(scenes)
+    scenes["2019-09-01"] = fake_scene("2019-09-01")
+    run(tmp_path, date="2019-09-01")
+    old, before = stored(tmp_path), snapshot(tmp_path)
+    assert old["confidence"] == 0.1235
+    ai.network = NO_PACKAGES
+    run(tmp_path)
+    kept, new = read(tmp_path)[0]["checks"]
+    assert kept == old
+    assert (new["date"], new["status"], new["confidence"]) == ("2019-11-20", "no_leak_seen", None)
+    after = snapshot(tmp_path)
+    assert all(after[old[kind]] == before[old[kind]] for kind in ("photo", "methane"))
+    assert new["photo"] in after and new["methane"] in after
+
+
+def test_a_score_at_another_place_never_stops_a_scan(tmp_path, scenes, ai):
+    quiet_day(scenes)
+    run(tmp_path, id="other-site")
+    (old,), before = read(tmp_path), snapshot(tmp_path)
+    assert old["checks"][0]["confidence"] == 0.1235
+    ai.network = NO_PACKAGES
+    run(tmp_path)
+    kept, place = read(tmp_path)
+    assert kept == old and place["id"] == "test-site"
+    (new,) = place["checks"]
+    assert (new["date"], new["status"], new["confidence"]) == ("2019-11-20", "no_leak_seen", None)
+    after = snapshot(tmp_path)
+    assert all(after[old["checks"][0][kind]] == before[old["checks"][0][kind]]
+               for kind in ("photo", "methane"))
+    assert new["photo"] in after and new["methane"] in after
+
+
 @pytest.mark.parametrize("late, kept", [(0.5, True), (None, False)])
 def test_the_score_that_counts_is_the_one_stored_last(
         tmp_path, scenes, ai, monkeypatch, late, kept):
