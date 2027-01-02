@@ -98,7 +98,7 @@ p { color: var(--muted); margin: 12px 0 24px }
   content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--marker);
   border: 2px solid white; box-shadow: 0 0 0 6px #ef352e44, 0 1px 8px #000a;
 }
-.pin span { position: absolute; top: calc(100% + 6px); white-space: nowrap; border-radius: 3px; font: bold 17px/1.25 "Times New Roman", Times, serif }
+.pin span { position: absolute; top: calc(100% + 6px); width: max-content; max-width: min(280px, 85vw); white-space: normal; border-radius: 3px; font: bold 17px/1.25 "Times New Roman", Times, serif }
 .pin:hover span, .pin:focus span { display: block !important }
 article { max-width: 1400px; margin: auto; display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 5% }
 .info { min-width: 0 }
@@ -330,20 +330,22 @@ html:has(#directory[open]) { overflow: hidden }
   border-radius: 2px;
   transform: rotate(45deg);
 }
+.pin:is(:hover, :focus) { z-index: 1 }
 .pin span {
+  left: 50%; top: calc(50% + var(--gap, 28px)); transform: translateX(calc(-50% + var(--shift, 0px)));
+  overflow-wrap: anywhere; pointer-events: none;
   padding: 10px 14px; background: rgb(9 15 28 / 86%); color: #fff;
   border: 1px solid #ffffff4a; box-shadow: 0 3px 12px #0002; backdrop-filter: blur(10px);
 }
 .pin span::before {
-  content: ""; position: absolute; width: 1px; height: 17px;
-  bottom: 100%; background: #fffc; left: 50%;
+  content: ""; position: absolute; width: 1px; height: calc(var(--gap, 28px) - 11px);
+  bottom: 100%; background: #fffc; left: clamp(3px, 50% - var(--shift, 0px), 100% - 3px);
+  transform-origin: bottom; transform: skewX(var(--angle, 0rad));
 }
-@media (min-width: 801px) {
-  .pin span { top: 65%; right: calc(100% + 22px) }
-  .pin span::before {
-    bottom: auto; left: 100%; top: 16px; height: 1px; width: 40px;
-    transform-origin: left; transform: rotate(-30deg);
-  }
+.pin span[data-above] { top: auto; bottom: calc(50% + var(--gap, 28px)) }
+.pin span[data-above]::before { bottom: auto; top: 100%; transform-origin: top }
+@media (max-width: 660px) {
+  .pin span { max-width: min(280px, 92vw - 68px) }
 }
 .pin small, #sightings small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; margin-top: 3px }
 .pin span small { color: #d3dae5 }

@@ -277,6 +277,40 @@ async function loadRegionalMap() {
   }
 }
 
+// Keep the label inside the map while its pin moves under the pointer or keyboard focus.
+function positionPinLabel(pin) {
+  const frame = $('#map').getBoundingClientRect();
+  const marker = pin.getBoundingClientRect();
+  const label = pin.querySelector('span');
+  const { width, height } = label.getBoundingClientRect();
+  if (!width) return;
+  const x = marker.left + marker.width / 2;
+  const y = marker.top + marker.height / 2;
+  let left = Math.max(frame.left + 8, Math.min(x - width / 2, frame.right - width - 8));
+  // Leave room for the zoom buttons, credits and World view control.
+  let top = frame.top, bottom = frame.bottom;
+  for (const control of document.querySelectorAll('#map .maplibregl-ctrl, #reset, #area')) {
+    const rect = control.getBoundingClientRect();
+    if (!rect.width || rect.right <= left || rect.left >= left + width) continue;
+    if (rect.top < frame.top + frame.height / 2) top = Math.max(top, rect.bottom);
+    else bottom = Math.min(bottom, rect.top);
+  }
+  let above = y - top > bottom - y;
+  // On short screens the zoom buttons and World view can leave too little
+  // vertical space on both sides. Use the space left of the zoom buttons.
+  const zoom = $('#map .maplibregl-ctrl-group')?.getBoundingClientRect();
+  if (zoom && Math.max(y - top, bottom - y) < height + 28 && y - frame.top >= height + 36) {
+    above = true;
+    left = Math.max(frame.left + 8, Math.min(left, zoom.left - width - 8));
+  }
+  const gap = Math.max(28, (above ? y - bottom : top - y) + 8);
+  const stem = x - Math.max(left + 4, Math.min(x, left + width - 4));
+  label.toggleAttribute('data-above', above);
+  label.style.setProperty('--gap', gap + 'px');
+  label.style.setProperty('--shift', left + width / 2 - x + 'px');
+  label.style.setProperty('--angle', Math.atan2(above ? stem : -stem, gap) + 'rad');
+}
+
 function buildMap(sites, historyView) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
@@ -311,10 +345,14 @@ function buildMap(sites, historyView) {
       tag.append(document.createElement('small'));
       tag.hidden = true;
       pin.append(tag);
+      pin.onmouseenter = pin.onfocus = () => positionPinLabel(pin);
       historyView.attach(site, pin);
       new maplibregl.Marker({ element: pin, opacityWhenCovered: '0' })
         .setLngLat([site.lon, site.lat]).addTo(map);
     }
+    map.on('render', () => {
+      for (const pin of document.querySelectorAll('.pin:is(:hover, :focus)')) positionPinLabel(pin);
+    });
     map.on('resize', () => {
       if (!$('#home').hidden && $('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
     });
