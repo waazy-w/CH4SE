@@ -1,17 +1,28 @@
-"""The files of the watch for new methane leaks: read and guard them, and write them safely."""
+"""Look for new methane leaks: check a list of places and list the alarms for a person.
+
+An alarm is not a confirmed leak. A person must look at its pictures first.
+"""
+import argparse
 import csv
 import datetime as dt
 import json
 import os
 import sys
+import time
 from itertools import zip_longest
 from pathlib import Path
 
+from ch4se.days import pick_days
+from ch4se.detector import MAX_HIDDEN_REFERENCE
+from ch4se.methane import judge
 from ch4se.past_leaks import TwiceError, no_twice
-from ch4se.scan import DATA, check_arguments
+from ch4se.scan import DATA, check_arguments, read_leaks, scan
 
 COLUMNS = "id", "name", "lat", "lon"
-RESULTS = "watch.json"  # the finished checks of earlier runs
+RESULTS = "watch.json"  # every finished check, so a later run can go on from there
+ALARMS = "alarms.txt"   # the list that is printed at the end
+WARNING = ("An alarm is not a confirmed leak: changed ground, smoke or cloud can look the same.\n"
+           "A person must look at the pictures first.")
 
 
 def has_lost_quote(header, row):
@@ -103,8 +114,8 @@ def check_data_folder(data):
     inside = [*listing(data), *pictures, *(p for folder in pictures for p in listing(folder))]
     for path in (data, *(p for p in inside if p.is_symlink())):
         if any(is_website_data(folder) for folder in way_to(path)):
-            raise ValueError("the data folder must not be the repo's own data folder or lead into "
-                             "it: the website shows it, and nobody has looked at these results yet")
+            raise ValueError("--data must not be the repo's own data folder or lead into it: the "
+                             "website shows it, and nobody has looked at these results yet")
 
 
 def is_number(value, low=-sys.float_info.max, high=sys.float_info.max):
@@ -112,7 +123,7 @@ def is_number(value, low=-sys.float_info.max, high=sys.float_info.max):
 
 
 STATUSES = "leaking", "no_leak_seen", "unclear"
-# A finished check: every field and its rule. A rule says no by a false value or an error.
+# What check_place writes: every field and its rule. A rule says no by a false value or an error.
 RULES = {
     "id": lambda r: check_arguments(r["id"], r["name"], "", 0, 0, []),
     "name": lambda r: r["name"] and r["name"] == " ".join(r["name"].split()),
@@ -156,13 +167,188 @@ def read_results(data):
     return results
 
 
+def outcome(result):
+    """"alarm", "nothing" or "unjudged"."""
+    if result["status"] == "leaking" or result["ai_alarm"]:
+        return "alarm"
+    # Too little of the earlier day was seen to say that nothing is there.
+    if result["status"] == "no_leak_seen" and result["clean_hidden"] <= MAX_HIDDEN_REFERENCE:
+        return "nothing"
+    return "unjudged"
+
+
+def strength(result):
+    """Sort key of an alarm, strongest first."""
+    leaking, score = result["status"] == "leaking", result["score"]
+    if result["ai_alarm"]:
+        tier = 0 if leaking else 1
+    else:
+        tier = 2 if result["ai_alarm"] is None else 3  # an AI that disagrees makes an alarm weaker
+    return tier, -(score or 0), result["plume_strength"], result["id"], result["day"]
+
+
+def check_place(place, days, data):
+    """Scan one place and return the result to store."""
+    check, plume, ai, ai_alarm = scan(place, days.day, days.clean, data, days.tile)
+    return {
+        "id": place["id"], "name": place["name"], "lat": place["lat"], "lon": place["lon"],
+        "day": days.day, "clean": days.clean,
+        "hidden": days.hidden, "clean_hidden": days.clean_hidden,
+        "status": check["status"],
+        "own_status": "unclear" if plume is None else judge(plume),
+        "plume_strength": 0.0 if plume is None else plume.strength,
+        "score": check["confidence"],
+        "ai_alarm": ai_alarm,  # None if the AI could not judge. A high score alone is no alarm.
+        "ai": ai,
+        "photo": check["photo"], "methane": check["methane"],
+    }
+
+
+def is_stored(result, place, data):
+    return (result is not None and all(result[c] == place[c] for c in COLUMNS)
+            and all((data / result[p]).is_file() for p in ("photo", "methane")))
+
+
+def reason(result):
+    """Why an alarm is on the list."""
+    own = {"leaking": "our own check saw a large patch of low signal that reaches the place",
+           "no_leak_seen": "our own check saw nothing",
+           "unclear": "our own check could not tell"}[result["own_status"]]
+    text = f"{own}; {result['ai']}"
+    if result["clean_hidden"] > MAX_HIDDEN_REFERENCE:
+        text += "; much of the earlier day is hidden, so the comparison is weak"
+    return text
+
+
+def describe(data, result):
+    """The lines of one alarm."""
+    score = "none" if result["score"] is None else result["score"]
+    return (f"{result['name']} ({result['id']}), {result['lat']}, {result['lon']}\n"
+            f"   day {result['day']}, {result['hidden']:.1%} hidden; "
+            f"earlier day {result['clean']}, {result['clean_hidden']:.1%} hidden\n"
+            f"   status {result['status']}, AI score {score}\n"
+            f"   why: {reason(result)}\n"
+            f"   photo:   {data.resolve() / result['photo']}\n"
+            f"   methane: {data.resolve() / result['methane']}")
+
+
+def report(data, results, run, failures, total):
+    """The text of the list. run holds the keys of the results that belong to this run."""
+    found = {kind: [k for k in run if outcome(results[k]) == kind]
+             for kind in ("alarm", "nothing", "unjudged")}
+    alarms = sorted((r for r in results.values() if outcome(r) == "alarm"), key=strength)
+    older = len(alarms) - len(found["alarm"])
+    no_ai = sum(results[k]["ai_alarm"] is None for k in found["nothing"])
+    left = total - len(run) - len(failures)
+
+    title = f"ALARMS TO LOOK AT: {len(alarms)}"
+    lines = [title + (f" ({older} from earlier runs)" if older else ""), WARNING, ""]
+    for number, r in enumerate(alarms, 1):
+        old = "" if (r["id"], r["day"]) in run else "[earlier run] "
+        lines += [f"{number}. {old}{describe(data, r)}", ""]
+    lines += [f"Places in this run: {total}",
+              f"  checked:             {len(run)}",
+              f"    alarm:             {len(found['alarm'])}",
+              f"    nothing seen:      {len(found['nothing'])}"
+              + (f" (in {no_ai} of them the AI could not judge)" if no_ai else ""),
+              f"    could not judge:   {len(found['unjudged'])}",
+              f"  failed, not checked: {len(failures)}"]
+    if left:
+        lines.append(f"  not reached:         {left}")
+    lines.append("Nothing seen does not prove that there is no leak.")
+    if found["unjudged"]:
+        lines += ["", "Could not judge:"]
+        lines += [f"- {r['id']}: day {r['day']}, {r['hidden']:.1%} hidden; earlier day "
+                  f"{r['clean']}, {r['clean_hidden']:.1%} hidden; {r['ai']}"
+                  for r in (results[k] for k in found["unjudged"])]
+    if failures:
+        lines += ["", "Failed, tried again on the next run:"]
+        lines += [f"- {who}: {why}" for who, why in failures]
+    return "\n".join(lines) + "\n"
+
+
 def write(path, text):
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
 
 
+def watch(places, failures, data, before=None):
+    """Check the places one after another. Returns (report, number checked, stopped by Ctrl-C)."""
+    results, failures, run = read_results(data), list(failures), []
+    read_leaks(data / "leaks.json")  # a broken one would make every place fail
+    data.mkdir(parents=True, exist_ok=True)
+    total, stopped = len(places) + len(failures), False
+
+    def save():
+        stored = json.dumps(list(results.values()), indent=2, ensure_ascii=False)
+        write(data / RESULTS, stored + "\n")
+        text = report(data, results, run, failures, total)
+        write(data / ALARMS, text)
+        return text
+
+    try:
+        for number, place in enumerate(places, 1):
+            start = time.monotonic()
+            print(f"[{number}/{len(places)}] {place['id']}: ", end="", flush=True)
+            try:
+                days = pick_days(place["lat"], place["lon"], before)
+                key = place["id"], days.day
+                stored = is_stored(results.get(key), place, data)
+                if not stored:
+                    results[key] = check_place(place, days, data)
+            except Exception as e:  # whatever it is, the other places still get their turn
+                why = " ".join(str(e).split()) or "no reason given"
+                failures.append((place["id"], f"{type(e).__name__}: {why}"))
+                print(f"failed, {failures[-1][1]}", flush=True)
+            else:
+                run.append(key)
+                word = {"alarm": "ALARM, a person must look", "nothing": "nothing seen",
+                        "unjudged": "could not judge"}[outcome(results[key])]
+                took = "already stored" if stored else f"{time.monotonic() - start:.0f} s"
+                print(f"{days.day} against {results[key]['clean']}: {word} ({took})", flush=True)
+            save()
+    except KeyboardInterrupt:
+        stopped = True
+        print("\nstopped; finished places are kept", flush=True)
+    return save(), len(run), stopped
+
+
 def day(text):
     if dt.date.fromisoformat(text).isoformat() != text:
         raise ValueError
     return text
+
+
+def count(text):
+    if int(text) < 1:
+        raise ValueError
+    return int(text)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m ch4se.watch", description=__doc__)
+    parser.add_argument("places", help="CSV file with the columns id, name, lat and lon")
+    parser.add_argument("--data", required=True, type=Path,
+                        help="folder for the results, not the repo's own data/")
+    parser.add_argument("--before", type=day,
+                        help="last day to consider, YYYY-MM-DD (default: today)")
+    parser.add_argument("--first", type=count, metavar="N", help="only the first N places")
+    args = parser.parse_args(argv)
+    if sys.stdout:  # None if it is closed
+        sys.stdout.reconfigure(errors="backslashreplace")  # a name may not fit its encoding
+    try:
+        check_data_folder(args.data)
+        places, failures = read_places(args.places, args.first)
+        text, checked, stopped = watch(places, failures, args.data, args.before)
+    except (ValueError, OSError) as e:
+        sys.exit("error: " + " ".join(str(e).split()))
+    print("\n" + text + f"\nThis list is also in {args.data / ALARMS}")
+    if stopped:
+        sys.exit(130)
+    if not checked:
+        sys.exit("error: no place could be checked")
+
+
+if __name__ == "__main__":
+    main()
