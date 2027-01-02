@@ -53,10 +53,11 @@ function setupHistory(sites, today) {
   const length = Math.max(1, slider.max - slider.min);
   const position = date => (dayNumber(date) - slider.min) / length * 100 + '%';
   scale.replaceChildren();
-  for (const check of checks) {
+  // Mark the same dates the detection arrows visit. All checks remain selectable.
+  for (const date of detections) {
     const tick = document.createElement('i');
-    tick.style.left = position(check.date);
-    tick.dataset.state = check.status;
+    tick.style.left = position(date);
+    tick.dataset.state = 'leaking';
     scale.append(tick);
   }
 

@@ -28,6 +28,7 @@ function test() {
   const pin = document.createElement('a');
   pin.append(document.createElement('small'));
   view.attach(site, pin);
+  check(get('date-scale').childElementCount === 2, 'Only detection dates should mark the slider');
   check(view.visible.size === 3 && view.visible.get(site) === revisit, 'All dates shows latest checks');
   get('today').click();
   check(pin.hidden && !view.visible.size && get('browse').disabled, 'Empty window still shows older sites');
