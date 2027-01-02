@@ -144,7 +144,7 @@ function worldView() {
 }
 
 function defaultWorldView() {
-  const { clientWidth: width, clientHeight: height } = $('#map');
+  const { clientWidth: width, clientHeight: height } = $('.map-frame');
   // Keep the whole globe in view as the two columns stack on smaller screens.
   const diameter = Math.max(1, Math.min(width, height));
   return { center: [16, 32], zoom: Math.log2(diameter / 184) };
@@ -277,16 +277,31 @@ async function loadRegionalMap() {
   }
 }
 
-// Keep the label inside the map while its pin moves under the pointer or keyboard focus.
+// Draw over the page. Keep the camera and controls centered in the space beside the timeline.
+function mapInsets() {
+  const frame = $('.map-frame').getBoundingClientRect();
+  const page = document.body.getBoundingClientRect();
+  const insets = {
+    left: frame.left, right: document.documentElement.clientWidth - frame.right,
+    top: frame.top - page.top, bottom: page.bottom - frame.bottom
+  };
+  for (const [edge, value] of Object.entries(insets)) {
+    $('#map').style.setProperty('--' + edge, value + 'px');
+  }
+  return insets;
+}
+
+// A label can cross the old column boundary. Only the page edges constrain it.
 function positionPinLabel(pin) {
-  const frame = $('#map').getBoundingClientRect();
+  const page = $('#map').getBoundingClientRect();
+  const frame = $('.map-frame').getBoundingClientRect();
   const marker = pin.getBoundingClientRect();
   const label = pin.querySelector('span');
   const { width, height } = label.getBoundingClientRect();
   if (!width) return;
   const x = marker.left + marker.width / 2;
   const y = marker.top + marker.height / 2;
-  let left = Math.max(frame.left + 8, Math.min(x - width / 2, frame.right - width - 8));
+  let left = Math.max(page.left + 8, Math.min(x - width / 2, page.right - width - 8));
   // Leave room for the zoom buttons, credits and World view control.
   let top = frame.top, bottom = frame.bottom;
   for (const control of document.querySelectorAll('#map .maplibregl-ctrl, #reset, #area')) {
@@ -301,7 +316,7 @@ function positionPinLabel(pin) {
   const zoom = $('#map .maplibregl-ctrl-group')?.getBoundingClientRect();
   if (zoom && Math.max(y - top, bottom - y) < height + 28 && y - frame.top >= height + 36) {
     above = true;
-    left = Math.max(frame.left + 8, Math.min(left, zoom.left - width - 8));
+    left = Math.max(page.left + 8, Math.min(left, zoom.left - width - 8));
   }
   const gap = Math.max(28, (above ? y - bottom : top - y) + 8);
   const stem = x - Math.max(left + 4, Math.min(x, left + width - 4));
@@ -316,6 +331,7 @@ function buildMap(sites, historyView) {
   $('#offline').hidden = true;
   try {
     if (typeof installDaylight === 'function') installDaylight();
+    const padding = mapInsets();
     map = new maplibregl.Map({
       container: 'map',
       ...worldView(),
@@ -325,6 +341,16 @@ function buildMap(sites, historyView) {
       }),
       minZoom: -1, renderWorldCopies: false, attributionControl: false
     });
+    map.setPadding(padding);
+    const layout = new ResizeObserver(() => {
+      if ($('#home').hidden || matchMedia('print').matches) return;
+      const insets = mapInsets();
+      map.resize();
+      map.setPadding(insets);
+      if ($('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
+    });
+    layout.observe($('.map-frame'));
+    layout.observe(document.body);
     // The load event waits for every visible tile. The first frame does not.
     map.once('render', () => {
       $('#map').classList.add('ready');
@@ -351,10 +377,17 @@ function buildMap(sites, historyView) {
         .setLngLat([site.lon, site.lat]).addTo(map);
     }
     map.on('render', () => {
-      for (const pin of document.querySelectorAll('.pin:is(:hover, :focus)')) positionPinLabel(pin);
-    });
-    map.on('resize', () => {
-      if (!$('#home').hidden && $('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
+      // Don't draw markers on top of the text when the globe pans underneath it.
+      const heading = $('.heading').getBoundingClientRect();
+      const header = $('header').getBoundingClientRect();
+      const legend = $('.legend').getBoundingClientRect();
+      for (const pin of document.querySelectorAll('.pin:not([hidden])')) {
+        const rect = pin.getBoundingClientRect();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        const obscured = y < header.bottom || y > legend.top || (x < heading.right && y < heading.bottom);
+        pin.toggleAttribute('data-obscured', obscured);
+        if (!obscured && pin.matches(':hover, :focus')) positionPinLabel(pin);
+      }
     });
     // Scale the existing frame and its pins together. A canvas resize can
     // otherwise leave the printout one frame behind the marker positions.
@@ -364,9 +397,8 @@ function buildMap(sites, historyView) {
       const { clientWidth, clientHeight } = globe;
       globe.style.width = clientWidth + 'px';
       globe.style.height = clientHeight + 'px';
-      // The globe only fills the shorter side. Keep the full frame for a zoomed map.
-      const scale = $('#reset').hidden ? 380 / Math.min(clientWidth, clientHeight)
-        : Math.min(600 / clientWidth, 380 / clientHeight);
+      const { left, right, top, bottom } = map.getPadding();
+      const scale = Math.min(600 / (clientWidth - left - right), 380 / (clientHeight - top - bottom));
       globe.style.setProperty('--print-scale', scale);
     });
     window.addEventListener('afterprint', () => {

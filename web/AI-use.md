@@ -20,3 +20,4 @@
 - Codex added local solar lighting using NOAA’s solar position equations and NASA Blue Marble imagery, and tested simulated times in Chrome and WebKit.
 - Codex added a warning when regional maps fail to load and checked that the homepage prints on one page with readable map notes and credits on Letter and A4 paper.
 - Codex added and tested a 30-day map slider and shortcuts between the last detection and the latest check at a site.
+- Codex extended the globe across the page and tested hover and keyboard labels at the screen edges in Chrome and WebKit.
