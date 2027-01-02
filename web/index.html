@@ -37,7 +37,9 @@
         <section class="history" aria-label="Methane check timeline">
           <div class="history-heading">
             <label for="end-date">30 days ending</label>
-            <input id="end-date" type="date" aria-label="Last day of the 30-day window in UTC">
+            <span class="date-field">
+              <input id="end-date" type="date" aria-label="Last day of the 30-day window in UTC">
+            </span>
             <button id="all-dates" aria-pressed="true">All dates</button>
           </div>
           <div class="date-track">
@@ -45,7 +47,7 @@
             <input id="date-slider" type="range" aria-label="30 days ending on this date (UTC)">
           </div>
           <div class="date-actions">
-            <button id="first-date" aria-label="First check"></button>
+            <button id="first-date" title="First check"></button>
             <span id="jump-leak">
               <button id="earlier-leak" aria-label="Previous detection">←</button>
               Jump to leak

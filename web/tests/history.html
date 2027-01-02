@@ -12,6 +12,8 @@ function check(condition, message) {
 function test() {
   const w = frame.contentWindow;
   const get = id => w.document.getElementById(id);
+  // Make the fixture focusable even if the real data request is still pending.
+  get('home').hidden = false;
   const hit = {date: '2024-02-29', status: 'leaking'};
   const revisit = {date: '2024-03-02', status: 'unclear'};
   const site = {name: 'Revisited', checks: [revisit, hit], archive: [{date: '2024-04-01'}]};
@@ -40,10 +42,23 @@ function test() {
   check(!view.visible.size && pin.hidden, 'Photo without a check counted');
   get('first-date').click();
   check(view.visible.size === 1 && view.selected(site) === hit, 'Included a later check');
+  check(get('first-date').textContent === '2024' && !get('first-date').hasAttribute('aria-label'),
+    'First check needs the visible year as its name');
+  check(get('today').getBoundingClientRect().top >= slider.getBoundingClientRect().bottom,
+    'Slider covers the top of the buttons');
+  get('later-leak').focus();
   get('later-leak').click();
+  check(w.document.activeElement === slider, 'Keyboard focus lost at the last detection');
   check(view.selected(second) === second.checks[0], 'Next detection');
   get('all-dates').click();
   check(!view.selected(site) && view.visible.get(site) === revisit && !pin.hidden, 'Reset');
+  check(!get('end-date').value && slider.getAttribute('aria-valuetext') === 'All dates',
+    'Reset should clear the selected date');
+  check(w.getComputedStyle(slider).getPropertyValue('--thumb-opacity').trim() === '0',
+    'All dates should have no visible thumb');
+  slider.click();
+  check(get('end-date').value === '2024-03-29' && get('all-dates').getAttribute('aria-pressed') === 'false',
+    'Clicking the same position should reactivate the date');
   result.textContent = 'PASS inclusive UTC dates, leap day, revisits, missing checks, jumps and reset';
 }
 frame.onload = () => {

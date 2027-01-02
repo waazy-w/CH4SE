@@ -18,8 +18,8 @@ function sunPosition(now) {
 
 function installDaylight() {
   const globe = new Image();
+  globe.fetchPriority = 'low';
   globe.src = 'blue-marble.jpg';
-  const ready = globe.decode().then(() => true, () => false);
   // Project NASA's plate carrée image onto the same Mercator grid as the
   // night lights. MapLibre drapes both layers on its globe, including on pan.
   maplibregl.addProtocol('daylight', async ({ url }, { signal }) => {
@@ -27,7 +27,6 @@ function installDaylight() {
     const side = 2 ** z;
     const size = z === 0 ? 768 : 1024;
     const latitude = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + v) / side)));
-    if (!await ready) return { data: await createImageBitmap(new ImageData(1, 1)) };
     signal.throwIfAborted();
     const tile = document.createElement('canvas');
     tile.width = tile.height = size;
@@ -66,4 +65,17 @@ function installDaylight() {
     // Expired tiles are refreshed by MapLibre without resetting the camera.
     return { data: await createImageBitmap(tile), cacheControl: 'max-age=120' };
   });
+
+  // Keep the night tiles independent of the day download. Both the local
+  // and regional styles start with sunlight hidden and can arrive in any order.
+  function showDaylight() {
+    if (map.getLayer('sunlight') && map.getLayoutProperty('sunlight', 'visibility') === 'none') {
+      map.setLayoutProperty('sunlight', 'visibility', 'visible');
+    }
+  }
+  globe.decode().then(() => {
+    if (!map) return;
+    map.on('styledata', showDaylight);
+    showDaylight();
+  }, () => { /* The night layer still works without Blue Marble. */ });
 }
