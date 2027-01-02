@@ -1275,3 +1275,27 @@ def test_the_commands(ready, tmp_path, capsys):
     assert "1 days have no answer yet" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="not the locked pick"):
         pl.main(["run", "--pick", str(path), "--sha256", "0", "--out", str(out)])
+
+
+@pytest.mark.parametrize("step", ["run", "score"])
+@pytest.mark.parametrize("case", ["missing", None, 0, 2, 1.5, True, [], ["2"], {}, {"id": "2"},
+                                  "", "  ", "\t\n"])
+def test_a_case_id_that_is_not_text_is_refused(scored, capsys, step, case):
+    path, out = scored
+    pick = json.loads(path.read_text())
+    pick["cases"][2]["case"] = case
+    if case == "missing":
+        del pick["cases"][2]["case"]
+    command = score_text(scored, json.dumps(pick))
+    new = path.with_name("new.json")
+    if step == "run":
+        sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+        command = ["run", "--pick", str(path), "--sha256", sha256, "--out", str(new)]
+    else:
+        command += ["--json", str(new)]
+    before = {p: p.read_bytes() for p in path.parent.iterdir() if p.is_file()}
+    with pytest.raises(SystemExit, match="pick.json has a case without a usable ID") as stopped:
+        pl.main(command)
+    assert str(stopped.value).startswith("error: ValueError: ")
+    assert capsys.readouterr().out == ""
+    assert {p: p.read_bytes() for p in path.parent.iterdir() if p.is_file()} == before

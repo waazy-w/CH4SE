@@ -195,6 +195,8 @@ def read_pick(path):
     cases = picked.get("cases") if isinstance(picked, dict) else None
     if not isinstance(cases, list) or not all(isinstance(c, dict) for c in cases):
         raise ValueError(f"{path.name} is not a pick: it has no list of cases")
+    if not all(isinstance(c.get("case"), str) and c["case"].strip() for c in cases):
+        raise ValueError(f"{path.name} has a case without a usable ID")
     if not isinstance(picked.get("practice"), bool):
         raise ValueError(f"practice in {path.name} is not true or false")
     return picked, hashlib.sha256(data).hexdigest()
