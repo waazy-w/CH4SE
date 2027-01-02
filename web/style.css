@@ -313,8 +313,9 @@ html:has(#directory[open]) { overflow: hidden }
   grid-column: 1 / -1; padding: 12px 0 4px; font-size: clamp(16px, 1.25vw, 21px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
 }
-.night-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
-.night-credit:hover { text-decoration: underline }
+.globe-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
+.globe-credit a { text-decoration: none }
+.globe-credit a:hover { text-decoration: underline }
 .legend span { display: inline-flex; align-items: center; gap: 7px; color: inherit }
 .legend span::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--marker) }
 @media (prefers-reduced-motion: no-preference) {
@@ -353,7 +354,7 @@ html:has(#directory[open]) { overflow: hidden }
   body:has(article[hidden]) .imagery-credit { text-align: left }
   #last { margin: 0 }
   #print { float: none; margin-bottom: 14px }
-  .night-credit { margin: 0; width: 100%; font-size: 14px }
+  .globe-credit { margin: 0; width: 100%; font-size: 14px }
 }
 @media (max-width: 660px) {
   header { gap: 10px }
@@ -382,7 +383,7 @@ html:has(#directory[open]) { overflow: hidden }
   }
   .heading { align-items: center; padding: 8pt 0; gap: 4pt }
   .heading h1 { font-size: 26pt }
-  .heading p, .night-credit { color: #171717 }
+  .heading p, .globe-credit { color: #171717 }
   .pin::before, .legend span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact }
   #map-tools, #browse, #reset, .date-track, .date-actions { display: none }
   .history { text-align: center }

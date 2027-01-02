@@ -147,7 +147,7 @@ function defaultWorldView() {
   const { clientWidth: width, clientHeight: height } = $('#map');
   // Keep the whole globe in view as the two columns stack on smaller screens.
   const diameter = Math.max(1, Math.min(width, height));
-  return { center: [16, 32], zoom: Math.log2(diameter / 215) };
+  return { center: [16, 32], zoom: Math.log2(diameter / 184) };
 }
 
 function zoomTo(name, bounds) {
@@ -173,7 +173,7 @@ $('#reset').onclick = () => {
   $('#reset').hidden = true;
 };
 
-// Load the regional layers only as the night mosaic starts to fade.
+// Load the regional layers only as the global imagery starts to fade.
 const regionalZoom = 3.6;
 const roadColors = {
   highway_path: '#363f54', highway_minor: '#414c60',
@@ -181,7 +181,7 @@ const roadColors = {
   highway_motorway_casing: '#1c2436', highway_motorway_inner: '#be9c71', highway_motorway_subtle: '#816d59'
 };
 
-function nightMap(_, style) {
+function globeMap(_, style) {
   style.projection = { type: 'globe' };
   style.sky = {
     'sky-color': '#04070f', 'horizon-color': '#193f6c', 'sky-horizon-blend': 0.12,
@@ -222,18 +222,30 @@ function nightMap(_, style) {
       }
     });
   }
-  // NASA Black Marble (2016), projected to XYZ tiles. The lights are
-  // historical context and fade away before the street-level map.
+  // Historical NASA imagery for context. Both layers fade into the regional map.
   style.sources.night = {
     type: 'raster', tileSize: 512, maxzoom: 2,
     tiles: [new URL('night/', document.baseURI).href + '{z}-{x}-{y}.webp']
   };
+  if (typeof installDaylight === 'function') style.sources.daylight = {
+    type: 'raster', tileSize: 512, maxzoom: 2,
+    tiles: ['daylight://{z}/{x}/{y}']
+  };
+  const fade = ['interpolate', ['linear'], ['zoom'], regionalZoom, 1, 4, 0.86, 5, 0.25, 6, 0];
   const boundaries = style.layers.findIndex(layer => layer.id.startsWith('boundary_'));
-  style.layers.splice(boundaries < 0 ? 1 : boundaries, 0, {
+  const position = boundaries < 0 ? 1 : boundaries;
+  style.layers.splice(position, 0, {
     id: 'city-lights', type: 'raster', source: 'night', maxzoom: 6,
     paint: {
-      'raster-opacity': ['interpolate', ['linear'], ['zoom'], regionalZoom, 1, 4, 0.86, 5, 0.25, 6, 0],
+      'raster-opacity': fade,
       'raster-saturation': 0.13
+    }
+  });
+  if (style.sources.daylight) style.layers.splice(position + 1, 0, {
+    id: 'sunlight', type: 'raster', source: 'daylight', maxzoom: 6,
+    paint: {
+      'raster-opacity': fade,
+      'raster-saturation': -0.1
     }
   });
   return style;
@@ -253,7 +265,7 @@ async function loadRegionalMap() {
     if (!response.ok) throw new Error(response.status);
     const style = await response.json();
     if (!style?.layers?.length || !style.sources) throw new Error('Missing map layers');
-    map.setStyle(style, { transformStyle: nightMap });
+    map.setStyle(style, { transformStyle: globeMap });
   } catch {
     $('#offline').hidden = false;
     // A search may have zoomed past the night imagery during the download.
@@ -269,11 +281,12 @@ function buildMap(sites, historyView) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
   try {
+    if (typeof installDaylight === 'function') installDaylight();
     map = new maplibregl.Map({
       container: 'map',
       ...worldView(),
       // Project pins on the globe even if the regional style never arrives.
-      style: nightMap(null, {
+      style: globeMap(null, {
         version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }]
       }),
       minZoom: -1, renderWorldCopies: false, attributionControl: false
