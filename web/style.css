@@ -255,7 +255,6 @@ dd { margin: 0; font-weight: 600 }
   color: var(--text); border: 1px solid var(--edge); padding: 0 22px; height: clamp(46px, 3.4vw, 60px);
   font-size: clamp(18px, 1.4vw, 24px); white-space: nowrap;
 }
-#browse:enabled:hover { background: #dedfdf }
 #browse:disabled { opacity: .55; cursor: default }
 #browse span { font-family: system-ui; font-size: .92em }
 .history { width: min(100%, 452px); font-size: clamp(16px, 1.1vw, 19px); text-align: left }
@@ -264,9 +263,15 @@ dd { margin: 0; font-weight: 600 }
 .history button:disabled { opacity: .4; cursor: default }
 .history button:enabled:hover { color: white; text-decoration: underline; text-underline-offset: 4px }
 .history :focus-visible { outline: 2px solid white; outline-offset: 2px }
+.date-field { position: relative; min-width: 0; max-width: 46% }
+/* Some date controls display today as a placeholder even when the value is empty. */
+.history-heading:has(#all-dates[aria-pressed=true]) .date-field:not(:focus-within)::after {
+  content: 'Pick date'; position: absolute; inset: 1px; pointer-events: none;
+  display: grid; place-items: center; color: var(--text); background: var(--panel); border-radius: 2px;
+}
 #end-date {
   color-scheme: dark; color: white; background: transparent; border: 1px solid #ffffff4d;
-  padding: 4px; font: inherit; min-width: 0; max-width: 46%; border-radius: 3px;
+  padding: 4px; font: inherit; width: 100%; min-width: 0; border-radius: 3px;
 }
 #all-dates[aria-pressed=true] { color: white; text-decoration: underline; text-underline-offset: 4px }
 .date-track { position: relative; margin-top: 3px }
@@ -284,13 +289,17 @@ dd { margin: 0; font-weight: 600 }
   position: relative; z-index: 1; display: block; margin: 0; width: 100%; height: 36px;
   appearance: none; background: transparent; cursor: ew-resize; touch-action: pan-y;
 }
+/* All dates has no selected day. Keep the track and keyboard focus visible. */
+.history:has(#all-dates[aria-pressed=true]) #date-slider { --thumb-opacity: 0 }
 #date-slider::-webkit-slider-thumb {
+  opacity: var(--thumb-opacity, 1);
   appearance: none; width: 18px; height: 18px; background: white; border-radius: 50%; box-shadow: 0 0 0 4px #ffffff26;
 }
 #date-slider::-moz-range-thumb {
+  opacity: var(--thumb-opacity, 1);
   width: 18px; height: 18px; background: white; border: none; border-radius: 50%; box-shadow: 0 0 0 4px #ffffff26;
 }
-.date-actions { margin: -4px 0 4px; color: #c5ccda }
+.date-actions { margin: 0 0 4px; color: #c5ccda }
 #jump-leak button { width: 40px; font-size: 1.15em }
 #period-summary { color: #c5ccda; font-size: .95em; min-height: 1.45em; text-wrap: balance }
 html:has(#directory[open]) { overflow: hidden }
@@ -356,6 +365,10 @@ html:has(#directory[open]) { overflow: hidden }
   grid-column: 1 / -1; padding: 12px 0 4px; font-size: clamp(16px, 1.25vw, 21px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
 }
+@media screen and (min-width: 801px) {
+  .heading h1, .history { margin-top: auto }
+  .legend { padding-left: 1.65vw }
+}
 .globe-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
 .globe-credit a { text-decoration: none }
 .globe-credit a:hover { text-decoration: underline }
@@ -391,7 +404,7 @@ html:has(#directory[open]) { overflow: hidden }
   #loading { animation: none }
 }
 @keyframes menu-in { from { opacity: 0; transform: translateY(9px) } }
-#home #browse:hover, #dismiss:hover, #print:hover, select:enabled:hover, .dates button:enabled:hover {
+#browse:enabled:hover, #dismiss:hover, #print:hover, select:enabled:hover, .dates button:enabled:hover {
   background: var(--hover); border-color: var(--focus);
 }
 #timeline button:is(:hover,:focus-visible)::after {
@@ -495,4 +508,11 @@ html:has(#directory[open]) { overflow: hidden }
   #magnify button { width: 44px; height: 44px }
   #archive-summary, #last { line-height: 1.35 }
   .details { gap: 4px 12px }
+}
+
+@media print {
+  /* The caption identifies the printed view. Keep controls off the photo. */
+  #control, #magnify { display: none }
+  article figure { break-inside: avoid; width: min(100%, 44vh); align-self: center }
+  #timeline button::before { print-color-adjust: exact }
 }
