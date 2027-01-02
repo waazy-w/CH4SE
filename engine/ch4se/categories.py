@@ -16,10 +16,10 @@ TYPE_OF = {**dict.fromkeys(places.KINDS.values(), "oil and gas"),
            **{kind: kind for kind in sources.KINDS}}
 SEVERAL, UNKNOWN = "several possible", "unknown"
 NOT_PROOF = "nearest site on our lists, not proof of who leaks"
-# With a town in the words no site is called the nearest, because the landfill of the town
-# can be nearer.
-TOWN = ("Where our lists only know the town, the distance is not known. This is not proof of who "
-        "leaks.")
+# What a point on the lists can be (see sources.Source), and how the words say it. Only the
+# point of a "site" has a distance. With another one in the words no site is called the
+# nearest, because the real place of the other one can be nearer.
+KNOWN_BY = {"site": None, "town": "town", "approximate": "a rough place"}
 # "Few or no": places.py skips these kinds, but a few come in as another kind, such as the
 # processing plant "Sturgeon Refinery, Canada".
 LEFT_OUT = ("Our lists have few or no wells, pipelines, refineries or terminals, and they miss "
@@ -49,18 +49,18 @@ NOT_EVERY_DAY = 0.9
 class Near(NamedTuple):
     kind: str
     name: str
-    distance_km: float  # only to the middle of the town if position is "town"
-    position: str = "site"  # or "town", see sources.Source
+    distance_km: float  # only to the point on the list, so never show it if that is no "site"
+    position: str = "site"  # one of KNOWN_BY
 
 
 class Around(NamedTuple):
-    sites: tuple  # every Near inside the radius, nearest first, but the towns last
+    sites: tuple  # every Near inside the radius, in the order of _sorted()
     radius_km: float
 
 
 class SourceType(NamedTuple):
     type: str  # one of the values of TYPE_OF, SEVERAL or UNKNOWN
-    sites: tuple  # every Near inside the radius, nearest first, but the towns last
+    sites: tuple  # every Near inside the radius, in the order of _sorted()
     words: str  # to show to people
 
 
@@ -104,13 +104,24 @@ def _known(kind, name, position):
         raise ValueError(f"unknown kind of site: {effect._show(kind)}")
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"{kind} without a name: {effect._show(name)}")
-    if not isinstance(position, str) or position not in ("site", "town"):
-        raise ValueError(f"position of {name} is {effect._show(position)}, not site or town")
+    if not isinstance(position, str) or position not in KNOWN_BY:
+        raise ValueError(f"position of {name} is {effect._show(position)}, "
+                         "not site, town or approximate")
     return kind, name, position
 
 
 def _sorted(near):
-    return sorted(near, key=lambda n: (n.position == "town", n.distance_km, n.kind, n.name))
+    """Real places first, then towns, both nearest first. Then the rough places, by name.
+
+    The real place can be hundreds of km from a rough one, so its distance only decides between
+    two of the same name. Then the order of the input does not matter.
+    """
+    def key(n):
+        by_name = (n.kind, n.name, n.distance_km)
+        rough = n.position == "approximate"
+        return list(KNOWN_BY).index(n.position), 0 if rough else n.distance_km, *by_name
+
+    return sorted(near, key=key)
 
 
 def _away(km, radius_km):
@@ -135,8 +146,9 @@ class Known:
                 kind, name, position = _known(site.kind, site.name,
                                               getattr(site, "position", "site"))
                 at = places._position(_number(site.lat, "lat"), _number(site.lon, "lon"))
-                if checked.setdefault((kind, name, *at), position) != position:
-                    raise ValueError("given as a site and as a town")
+                first = checked.setdefault((kind, name, *at), position)
+                if first != position:
+                    raise ValueError(f"given with two kinds of position: {first} and {position}")
             except (AttributeError, ValueError) as e:
                 raise ValueError(f"wrong site {effect._show(site)}: {e}") from e
         missing = set(TYPE_OF.values()) - {TYPE_OF[kind] for kind, *_ in checked}
@@ -166,7 +178,8 @@ def source_type(near):
     """What kind of leak it can be, from the result of nearby().
 
     Sites of more than one type are "several possible": the nearest one is not the answer.
-    A site that is only known by its town counts too, but the words give it no distance.
+    A site that is only known by its town or a rough place counts too, but the words give it
+    no distance.
     """
     if not isinstance(near, Around):
         raise ValueError(f"near must be what nearby() gives, not {type(near).__name__}")
@@ -195,24 +208,32 @@ def source_type(near):
     for what, sites in types.items():  # in the order of inside
         kinds = ", ".join(dict.fromkeys(n.kind for n in sites))
         label = what if kinds == what else f"{what} ({kinds})"
-        real = [n for n in sites if n.position == "site"]
-        towns = len(sites) - len(real)
-        if real:
-            more = f" and {len(real) - 1} more inside {radius}" if len(real) > 1 else ""
-            more += f", and {towns} known only by town" if towns else ""
-            parts.append(f"{label}: {real[0].name}, {_away(real[0].distance_km, radius_km)}{more}")
-        else:
-            more = f" and {towns - 1} more" if towns > 1 else ""
-            parts.append(f"{label}: {sites[0].name}{more}, known only by town")
+        groups = []
+        for position, by in KNOWN_BY.items():
+            group = [n for n in sites if n.position == position]
+            if not group:
+                continue
+            more = f" and {len(group) - 1} more" if len(group) > 1 else ""
+            if position == "site":
+                groups.append(f"{group[0].name}, {_away(group[0].distance_km, radius_km)}"
+                              + (f"{more} inside {radius}" if more else ""))
+            elif groups:
+                groups.append(f"{len(group)} known only by {by}")
+            else:
+                groups.append(f"{group[0].name}{more}, known only by {by}")
+        parts.append(f"{label}: {', and '.join(groups)}")
     parts = "; ".join(parts)
-    town = any(n.position == "town" for n in inside)
-    if len(types) == 1:
-        return SourceType(what, tuple(inside),
-                          f"{parts}. {TOWN if town else f'This is the {NOT_PROOF}.'} {LEFT_OUT}")
-    if town:
-        return SourceType(SEVERAL, tuple(inside), f"{SEVERAL}: {parts}. {TOWN} {LEFT_OUT}")
-    return SourceType(SEVERAL, tuple(inside), f"{SEVERAL}, nearest first: {parts}. "
-                                              f"For each type this is the {NOT_PROOF}. {LEFT_OUT}")
+    unsure = ["the town" if by == "town" else by for position, by in KNOWN_BY.items()
+              if by and any(n.position == position for n in inside)]
+    several = len(types) > 1
+    if unsure:
+        last = (f"Where our lists only know {' or '.join(unsure)}, the distance is not known. "
+                "This is not proof of who leaks.")
+    else:
+        last = f"For each type this is the {NOT_PROOF}." if several else f"This is the {NOT_PROOF}."
+    first = f"{SEVERAL}{'' if unsure else ', nearest first'}: " if several else ""
+    return SourceType(SEVERAL if several else what, tuple(inside),
+                      f"{first}{parts}. {last} {LEFT_OUT}")
 
 
 def size_class(low, middle, high):

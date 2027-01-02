@@ -15,6 +15,9 @@ MINE = Near("coal mine", "Mine M", 4.0)
 DUMP = Near("landfill", "Dump D", 5.0)
 TOWN = Near("landfill", "Dump T", 0.2, "town")
 TOWN_2 = Near("landfill", "Dump U", 7.0, "town")
+ROUGH = Near("coal mine", "Mine R", 9.0, "approximate")
+ROUGH_DUMP = ROUGH._replace(kind="landfill")
+ROUGH_2 = Near("coal mine", "Mine S", 0.1, "approximate")
 NOT_PROOF = "nearest site on our lists, not proof of who leaks"
 LEFT_OUT = ("Our lists have few or no wells, pipelines, refineries or terminals, and they miss "
             "other sites too.")
@@ -233,6 +236,55 @@ def test_a_site_known_only_by_its_town_has_no_distance(near, sites, words):
     assert "nearest" not in found.words
 
 
+ROUGH_WORDS = TOWN_WORDS.replace("the town", "a rough place")
+BOTH_WORDS = TOWN_WORDS.replace("the town", "the town or a rough place")
+
+
+@pytest.mark.parametrize("near, sites, words, last", [
+    # By name, because the distance to a point that can be wrong says nothing
+    ([ROUGH], [ROUGH], "coal mine: Mine R, known only by a rough place", ROUGH_WORDS),
+    ([ROUGH_2, ROUGH], [ROUGH, ROUGH_2],
+     "coal mine: Mine R and 1 more, known only by a rough place", ROUGH_WORDS),
+    # After the real places and the towns, also if its point is nearer
+    ([ROUGH_2, MINE], [MINE, ROUGH_2],
+     "coal mine: Mine M, 4 km away, and 1 known only by a rough place", ROUGH_WORDS),
+    ([ROUGH_2, ROUGH, MINE, MINE], [MINE, MINE, ROUGH, ROUGH_2],
+     "coal mine: Mine M, 4 km away and 1 more inside 12 km, and 2 known only by a rough place",
+     ROUGH_WORDS),
+    ([ROUGH_2, DUMP], [DUMP, ROUGH_2], "several possible: landfill: Dump D, 5 km away; "
+     "coal mine: Mine S, known only by a rough place", ROUGH_WORDS),
+    ([ROUGH_2, TOWN_2], [TOWN_2, ROUGH_2], "several possible: landfill: Dump U, known only by town; "
+     "coal mine: Mine S, known only by a rough place", BOTH_WORDS),
+    ([ROUGH_DUMP, TOWN_2, TOWN], [TOWN, TOWN_2, ROUGH_DUMP],
+     "landfill: Dump T and 1 more, known only by town, and 1 known only by a rough place",
+     BOTH_WORDS),
+    ([ROUGH_DUMP, TOWN, DUMP], [DUMP, TOWN, ROUGH_DUMP],
+     "landfill: Dump D, 5 km away, and 1 known only by town, and 1 known only by a rough place",
+     BOTH_WORDS),
+])
+def test_a_site_with_a_rough_place_has_no_distance_and_comes_last(near, sites, words, last):
+    found = source_type(Around(near, 12))
+    assert found.sites == tuple(sites)
+    assert found.type == words.split(":")[0]
+    assert found.words == f"{words}. {last} {LEFT_OUT}"
+
+
+def test_the_hidden_distance_of_a_rough_place_changes_no_word():
+    for near in ([ROUGH, ROUGH_2], [ROUGH, ROUGH_2, MINE, TOWN]):
+        found = source_type(Around(near, 12))
+        for a, b in ((0, 12), (12, 0), (3, 3)):
+            moved = [n._replace(distance_km={"Mine R": a, "Mine S": b}.get(n.name, n.distance_km))
+                     for n in near]
+            other = source_type(Around(moved, 12))
+            assert other.words == found.words
+            assert [n.name for n in other.sites] == [n.name for n in found.sites]
+
+
+def test_rough_places_with_one_name_do_not_depend_on_the_order_of_the_input():
+    twins = [ROUGH, ROUGH._replace(distance_km=1.0)]
+    assert source_type(Around(twins, 12)) == source_type(Around(twins[::-1], 12))
+
+
 def test_a_town_outside_the_radius_changes_nothing():
     far = TOWN._replace(distance_km=12.1)
     assert source_type(Around([far, DUMP], 12)) == source_type(Around([DUMP], 12))
@@ -241,22 +293,26 @@ def test_a_town_outside_the_radius_changes_nothing():
 
 def test_nearby_keeps_what_the_position_is():
     here = [Source(i, "landfill", f"Site {i}", "BRA", 0, lon, position)
-            for i, lon, position in ((1, 0, "town"), (2, 0.1, "site"), (3, 0.05, "town"))]
+            for i, lon, position in ((1, 0, "town"), (2, 0.1, "site"), (3, 0.05, "town"),
+                                     (5, 0, "approximate"), (4, 0.05, "approximate"))]
     known = Known([*sites_at(), *here, *here])
     near = nearby(0, 0, known, 12)
     assert near.sites == (Near("landfill", "Site 2", 11.119, "site"),
                           Near("landfill", "Site 1", 0, "town"),
-                          Near("landfill", "Site 3", 5.560, "town"))
+                          Near("landfill", "Site 3", 5.560, "town"),
+                          Near("landfill", "Site 4", 5.560, "approximate"),
+                          Near("landfill", "Site 5", 0, "approximate"))
     assert source_type(near).words.startswith(
-        "landfill: Site 2, 11 km away, and 2 known only by town. ")
+        "landfill: Site 2, 11 km away, and 2 known only by town, "
+        "and 2 known only by a rough place. ")
     # A site of places.py does not say what its position is: it is the real place.
     assert {n.name: n.position for n in nearby(60, -45, known, 1).sites} == dict.fromkeys(
         ("Far mine", "Far dump", "Far flare, Greenland"), "site")
 
 
-@pytest.mark.parametrize("bad", ["", "city", "Town", None, True, ["town"]])
+@pytest.mark.parametrize("bad", ["", "city", "Town", "approximate ", "rough", None, True, ["town"]])
 def test_a_wrong_position_is_an_error(bad):
-    error = "position of Site 9 is .*, not site or town"
+    error = "position of Site 9 is .*, not site, town or approximate"
     with pytest.raises(ValueError, match=f"wrong site.*{error}"):
         Known([*sites_at(), Source(9, "landfill", "Site 9", "BRA", 0, 0, bad)])
     with pytest.raises(ValueError, match=error):
@@ -264,10 +320,25 @@ def test_a_wrong_position_is_an_error(bad):
 
 
 def test_one_site_with_two_kinds_of_position_is_an_error():
-    site = Source(9, "landfill", "Site 9", "BRA", 0, 0, "town")
-    for pair in ([site, site._replace(position="site")], [site._replace(position="site"), site]):
-        with pytest.raises(ValueError, match="wrong site.*given as a site and as a town"):
-            Known([*sites_at(), *pair])
+    sites = [Source(9, "landfill", "Site 9", "BRA", 0, 0, position)
+             for position in ("site", "town", "approximate")]
+    for first in sites:
+        for second in sites:
+            if first == second:
+                Known([*sites_at(), first, second])
+                continue
+            with pytest.raises(ValueError, match="wrong site.*given with two kinds of position: "
+                                                 f"{first.position} and {second.position}"):
+                Known([*sites_at(), first, second])
+
+
+def test_a_rough_coal_mine_in_the_saved_list():
+    saved = sources.read_sources()
+    mine = next(s for s in saved if s.position == "approximate")
+    flare = Site(1, "gas flare", "Far flare, Greenland", 60.0, -45.0)
+    near = nearby(mine.lat, mine.lon, Known([*saved, flare]), 1)
+    assert Near(mine.kind, mine.name, 0, "approximate") in near.sites
+    assert "known only by a rough place" in source_type(near).words
 
 
 def test_a_landfill_of_brazil_in_the_saved_list():
@@ -497,7 +568,8 @@ def test_wrong_days_are_an_error(seen, looked, error):
     (lambda n: source_type(Around([(n,)], 12)), "not a kind, name and distance: SHOWN"),
     (lambda n: size_class(1, n, 3), "size must be a normal number: SHOWN"),
     (lambda n: pattern(1, n), "days must be a normal number: SHOWN"),
-    (lambda n: fix_first([Find("a", n, 1, 1)]), "wrong find .*: size must be a normal number: SHOWN"),
+    (lambda n: fix_first([Find("a", n, 1, 1)]),
+     "wrong find .*: size must be a normal number: SHOWN"),
 ])
 def test_a_number_too_long_to_print_still_gives_a_clear_message(job, error):
     # Python prints no whole number of over 4300 digits. That error hid ours.
