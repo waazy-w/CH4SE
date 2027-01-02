@@ -514,6 +514,98 @@ names and rounded the positions:
   [Mine register of the USA](https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp):
   Mine Safety and Health Administration (MSHA), 18 December 2026.
 
+## What kind of leak it is
+
+`ch4se/categories.py` puts a find into words. It downloads and saves nothing. Wrong
+or contradicting input is a `ValueError`, never a guess.
+
+    from ch4se import categories, places, sources
+
+    known = categories.Known(sources.read_sources() + places.read_sites())
+    near = categories.nearby(28.74, 77.16, known, radius_km=12)
+    print(categories.source_type(near).words)
+
+    landfill: Bhalaswa, less than 1 km away and 3 more inside 12 km. No other site with a
+    known place on our lists is nearer. This is not proof of who leaks. Our lists have few
+    or no wells, pipelines, refineries or terminals, and they miss other sites too. Of some
+    landfills and coal mines they only know the town or a rough place, so one can be near
+    without being named here.
+
+`places.read_sites()` needs `requirements-places.txt` and the internet, and takes a
+minute or more. Make `known` once and use it for every find: it checks the whole list, and
+after that a find takes a few thousandths of a second.
+
+- `source_type(near)` gives `oil and gas`, `coal mine`, `landfill`, `several possible`
+  or `unknown` (no site on our lists inside the radius). One satellite pixel can be
+  5.5 x 7 km, so sites of several types inside the radius are normal. Then it lists them
+  all and picks none. Every answer says what the lists miss.
+- A site whose `position` is `town` or `approximate` (see above) counts if its point is
+  inside the radius. The words give it no distance and never call it the nearest. Sites
+  with a real place are named first, nearest first. Then come the towns, and last the
+  rough places, by name. At -23.4126, 148.577 in Australia they are:
+
+      coal mine: Ensham Coal Mine, 9 km away, and 2 known only by a rough place. Where our
+      lists only know a rough place, the distance is not known. This is not proof of who
+      leaks. Our lists have few or no wells, pipelines, refineries or terminals, and they
+      miss other sites too. Of some landfills and coal mines they only know the town or a
+      rough place, so one can be near without being named here.
+
+  And at -7.7792, -39.9382 in Brazil they start with:
+
+      landfill: Bom Jardim Dump and 5 more, known only by town. Where our lists only know
+      the town, the distance is not known. This is not proof of who leaks.
+
+- The words never say "the nearest site", because two can be equally near. At 40.4703,
+  -112.3564 in the USA two landfills are on the same point.
+- Distances in the words are whole km, because a point on the lists can be some km from
+  the part of the site that leaks. `near.sites` has the exact numbers. For a `town`
+  or `approximate` the number there is only the distance to the town or the rough point,
+  so the website must not show it.
+- `size_class(low, middle, high)` takes tonnes per hour. It gives `below 0.1 t/h`,
+  `super-emitter size (0.1 t/h or more)` or `ultra-emitter size (above 25 t/h)`. If the
+  range crosses a limit it says so, such as
+  `super-emitter size (0.1 t/h or more), maybe below 0.1 t/h`. No size gives `None`.
+- `pattern(days_seen, days_with_view)` gives `seen on most clear days`,
+  `seen on some clear days`, `seen on one clear day` or `too few clear days to say`. It
+  uses the 95% Wilson range of the share of clear days with a leak. "Most" needs the
+  whole range at 75% or more (12 of 12 days is enough, 11 of 11 is not). "Some" and
+  "one" need the whole range below 90%.
+- `fix_first(finds)` puts the most tonnes of methane per day first: middle size x 24
+  hours x the share of clear days with a leak. Finds without a size go last, with
+  `None`. Every find needs its own `id`, a text without line breaks, extra spaces or signs
+  that do not show.
+
+What to keep in mind:
+
+- For oil and gas the lists only have compressor stations, processing plants and gas
+  flares. Wells, pipelines, refineries and terminals are left out (a few come in as
+  another kind, such as the processing plant Sturgeon Refinery), and sites of every kind
+  are missing. So a find with only a landfill near it can still be a gas leak.
+- A site known only by its town or a rough place can be inside the radius while its point
+  is outside. Then the words can not name it, and the other way round they can name one
+  that is far away. So every answer ends with a sentence about it. The towns are all
+  landfills in Brazil, and the rough places are all coal mines.
+- The point of a `site` can be wrong too, above all of a coal mine (see above). Then its
+  distance in the words is wrong, and it may not be near at all.
+- A wider radius finds more types. Use the distance the gas can really come from.
+- Site names come from outside lists and can hold HTML. The website must show them as
+  text, never as HTML.
+- Super-emitter: the US EPA uses the word for "100 kg/hr of methane or greater" at or near
+  an oil and gas site, found by remote detection
+  ([40 CFR 60.5371b](https://www.law.cornell.edu/cfr/text/40/60.5371b)). We only take the
+  size, and use it for every type. So it does not mean that the EPA calls this leak one.
+  As of January 2, 2027 the rule is on hold until January 22, 2027, and on October 29, 2026
+  the EPA
+  [proposed to end the program](https://www.govinfo.gov/content/pkg/FR-2026-10-29/html/2026-22082.htm).
+- Ultra-emitter: 25 t/h is "around" the detection limit that
+  [Lauvaux et al. 2022](https://arxiv.org/abs/2105.06387) give for the TROPOMI satellite.
+  They show smaller ones too. To use "above 25" as a class is our own reading.
+- The 75% and 90% are our own choice.
+- `pattern` and `fix_first` do not look at the order of the days. Whatever they say, the
+  leak can be over by now.
+- `fix_first` uses the plain share of days. A leak seen on its only clear day counts as
+  there every day, so show the pattern next to it.
+
 ## Run the tests
 
     pytest              # quick tests, no internet

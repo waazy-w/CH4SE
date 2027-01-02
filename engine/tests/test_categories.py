@@ -648,6 +648,7 @@ def test_wrong_days_are_an_error(seen, looked, error):
     (lambda n: source_type(Around([(n,)], 12)), "not a kind, name and distance: SHOWN"),
     (lambda n: size_class(1, n, 3), "size must be a normal number: SHOWN"),
     (lambda n: pattern(1, n), "days must be a normal number: SHOWN"),
+    (lambda n: pattern(1, [n]), "days must be a whole number: SHOWN"),
     (lambda n: fix_first([Find("a", n, 1, 1)]),
      "wrong find .*: size must be a normal number: SHOWN"),
 ])
