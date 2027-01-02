@@ -323,9 +323,18 @@ again to go on: places whose day is already in `watch.json` are skipped
 and failed ones are tried again. Alarms from earlier runs in the same folder stay
 on the list. A stored day is not checked again, even if the AI could not judge it.
 To do that, for example after you install the AI packages, use a new folder.
+
+A stored day is checked again only if one of its pictures is missing or if
+`watch.json` and `leaks.json` disagree about it. If this time the AI or our own
+check can't judge, or there is no wind for the size, and the old result does have
+that answer, the old result stays in every file. The place then counts as failed
+and the next run tries it again. Otherwise the new result replaces the old one in
+every file, even if its answers differ. This is the only way an alarm can leave
+the list.
+
 If a value in `watch.json` is missing or wrong, the command stops before it checks
 anything and leaves the file as it is. It does the same if a place has two names or
-positions, in `watch.json` or between it and `leaks.json`. To check a place under
+positions, in `watch.json`, in `leaks.json` or between them. To check a place under
 another name or position, give it a new id or use a new folder.
 
 Use a folder for one run at a time.

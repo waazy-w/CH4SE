@@ -2,14 +2,34 @@
 
 An alarm is not a confirmed leak. A person must look at its pictures first.
 """
-import argparse
 import contextlib
+import os
+import signal
+import time
+
+STOPPED = "\nstopped; finished places are kept"
+
+
+def stop_loading(*_):
+    """Ctrl-C while Python loads the modules below: no file is open yet, so end at once."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    time.sleep(0.1)  # as in main
+    for stream in 1, 2:  # stdout, or stderr if nobody reads it
+        with contextlib.suppress(OSError):
+            os.write(stream, f"{STOPPED}\n".encode())
+            break
+    os._exit(130)
+
+
+# Before the imports below, as they take seconds. After & or nohup, Ctrl-C stays ignored.
+if __name__ == "__main__" and signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+    signal.signal(signal.SIGINT, stop_loading)
+
+import argparse
 import csv
 import datetime as dt
 import json
-import os
 import sys
-import time
 from itertools import zip_longest
 from pathlib import Path
 
@@ -168,6 +188,23 @@ def check_same_places(places, known):
             find_leak([first[place["id"]]], {c: place[c] for c in COLUMNS})
 
 
+def check_leaks(path, leaks):
+    """Raise ValueError if leaks.json contradicts itself. scan only looks at the first entry."""
+    first = {}
+    try:
+        if path.exists():
+            json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_twice)
+        for leak in leaks:
+            if leak["id"] in first:
+                find_leak([first[leak["id"]]], {c: leak.get(c) for c in COLUMNS})
+            first.setdefault(leak["id"], leak)
+    except TwiceError as e:
+        raise ValueError(f'{path} is broken, so it was left alone: it has "{e}" twice in one '
+                         "entry") from None
+    except (ValueError, RecursionError) as e:
+        raise ValueError(f"{path} is broken, so it was left alone: {e}") from None
+
+
 def read_results(data):
     """The finished checks of earlier runs as {(id, day): result}."""
     path = data / RESULTS
@@ -214,26 +251,71 @@ def strength(result):
     return tier, -(score or 0), result["plume_strength"], result["id"], result["day"]
 
 
-def check_place(place, days, data):
-    """Scan one place and return the result to store."""
-    check, plume, ai, ai_alarm = scan(place, days.day, days.clean, data, days.tile)
-    return {
-        "id": place["id"], "name": place["name"], "lat": place["lat"], "lon": place["lon"],
-        "day": days.day, "clean": days.clean,
-        "hidden": days.hidden, "clean_hidden": days.clean_hidden,
-        "status": check["status"],
-        "own_status": "unclear" if plume is None else judge(plume),
-        "plume_strength": 0.0 if plume is None else plume.strength,
-        "score": check["confidence"],
-        "ai_alarm": ai_alarm,  # None if the AI could not judge. A high score alone is no alarm.
-        "ai": ai,
-        "photo": check["photo"], "methane": check["methane"],
-    }
+def check_place(place, days, data, old, old_check, hold):
+    """Scan one place and return the result to store. Ctrl-C is on hold once files change.
+
+    old is the stored result of this day if only its pictures have to be made again, else None.
+    """
+    def result(check, plume, ai, ai_alarm):
+        return {
+            "id": place["id"], "name": place["name"], "lat": place["lat"], "lon": place["lon"],
+            "day": days.day, "clean": days.clean,
+            "hidden": days.hidden, "clean_hidden": days.clean_hidden,
+            "status": check["status"],
+            "own_status": "unclear" if plume is None else judge(plume),
+            "plume_strength": 0.0 if plume is None else plume.strength,
+            "score": check["confidence"],
+            "ai_alarm": ai_alarm,  # None if the AI could not judge. A high score is no alarm.
+            "ai": ai,
+            "photo": check["photo"], "methane": check["methane"],
+        }
+
+    def accept(check, plume, ai, ai_alarm, wind):
+        if old:
+            why = lost_answer(old, result(check, plume, ai, ai_alarm))
+            if (not why and old_check.get("tonnes_per_hour") is not None
+                    and check["status"] == "leaking" and isinstance(wind, Exception)):
+                why = f"no size: {check['size_note']}"
+            if why:
+                raise RuntimeError(why)
+        hold.on()
+
+    return result(*scan(place, days.day, days.clean, data, days.tile, accept))
 
 
-def is_stored(result, data):
+def lost_answer(old, new):
+    """Why the new result of a day lacks an answer that the old one has, None if it lacks none.
+
+    Another answer is fine: then the day was judged again, and it may differ.
+    """
+    def own_check_judged(result):  # as in outcome
+        return result["own_status"] == "leaking" or (
+            result["own_status"] == "no_leak_seen"
+            and result["clean_hidden"] <= MAX_HIDDEN_REFERENCE)
+
+    if old["ai_alarm"] is not None and new["ai_alarm"] is None:
+        return new["ai"]
+    if own_check_judged(old) and not own_check_judged(new):
+        return "our own check could not tell" + (
+            "" if new["own_status"] == "unclear" else ", as much of the earlier day is hidden")
+    return None
+
+
+def find_check(leaks, leak_id, day):
+    """The check of this day in leaks.json, {} if there is none."""
+    return next((c for leak in leaks if leak["id"] == leak_id
+                 for c in leak["checks"] if c["date"] == day), {})
+
+
+def is_stored(result, check, data):
+    """True if result has both pictures, and check, the same day in leaks.json, agrees with it.
+
+    If not, a crash came between the files, and the pictures belong to other numbers.
+    """
     return (result is not None
-            and all((data / result[p]).is_file() for p in ("photo", "methane")))
+            and all((data / result[p]).is_file() for p in ("photo", "methane"))
+            and (not check or (check.get("status"), check.get("confidence"))
+                 == (result["status"], result["score"])))
 
 
 def reason(result):
@@ -300,6 +382,52 @@ def write(path, text):
     temporary.replace(path)
 
 
+def content(path):
+    return path.read_bytes() if path.is_file() else None
+
+
+@contextlib.contextmanager
+def undone_on_error(files):
+    """After an error put back files, {path: content or None}: never half of a new result."""
+    try:
+        yield
+    except BaseException:
+        for path, old in files.items():
+            temporary = path.with_name(path.name + ".tmp")
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
+                if old is None:
+                    path.unlink(missing_ok=True)
+                elif content(path) != old:
+                    temporary.write_bytes(old)
+                    temporary.replace(path)
+        raise
+
+
+class Hold:
+    """Puts Ctrl-C off while files change, so that all of them know the same places.
+
+    Never on during a download or a print: those can hang, and Ctrl-C must end them.
+    """
+    def __init__(self):
+        self.pressed, self.before = False, None
+
+    def on(self):
+        before = signal.getsignal(signal.SIGINT)
+        if self.before is None and callable(before):  # not if Ctrl-C is ignored
+            with contextlib.suppress(ValueError):  # only the main thread gets Ctrl-C
+                signal.signal(signal.SIGINT, self.press)
+                self.before = before
+
+    def press(self, *_):
+        self.pressed = True
+
+    def off(self):
+        if self.before is not None:
+            before, self.before = self.before, None
+            signal.signal(signal.SIGINT, before)
+
+
 class Output:
     """stdout or stderr, whose reader may go away: `| head -1`, or Ctrl-C with `| tee`.
 
@@ -344,20 +472,25 @@ def watch(places, failures, data, before=None):
     """Check the places one after another. Returns (report, number checked, stopped by Ctrl-C)."""
     results, failures, run = read_results(data), list(failures), []
     leaks = read_leaks(data / "leaks.json")  # a broken one would make every place fail
+    check_leaks(data / "leaks.json", leaks)
     try:
         check_same_places(results.values(), leaks)
     except ValueError as e:
         raise ValueError(f"{data / RESULTS} contradicts leaks.json, so both were left alone: "
                          f"{e}") from None
     data.mkdir(parents=True, exist_ok=True)
-    total, stopped = len(places) + len(failures), False
+    total, stopped, hold = len(places) + len(failures), False, Hold()
 
     def save():
-        stored = json.dumps(list(results.values()), indent=2, ensure_ascii=False)
-        write(data / RESULTS, stored + "\n")
-        text = report(data, results, run, failures, total)
-        write(data / ALARMS, text)
-        return text
+        hold.on()
+        try:
+            stored = json.dumps(list(results.values()), indent=2, ensure_ascii=False)
+            write(data / RESULTS, stored + "\n")
+            text = report(data, results, run, failures, total)
+            write(data / ALARMS, text)
+            return text
+        finally:
+            hold.off()
 
     try:
         for number, place in enumerate(places, 1):
@@ -365,16 +498,27 @@ def watch(places, failures, data, before=None):
             print(f"[{number}/{len(places)}] {place['id']}: ", end="", flush=True)
             if getattr(sys.stdout, "lost", None):  # this line or the one of the last place
                 break
+            old, files = None, {}  # both only for a stored day whose pictures must be made again
             try:
                 check_same_places([place], results.values())  # or the next run refuses the file
                 days = pick_days(place["lat"], place["lon"], before)
                 key = place["id"], days.day
-                stored = is_stored(results.get(key), data)
+                check = find_check(leaks, *key)
+                stored = is_stored(results.get(key), check, data)
                 if not stored:
-                    results[key] = check_place(place, days, data)
+                    old = results.get(key)
+                    if old:
+                        files = {path: content(path) for path in (
+                            data / "leaks.json", data / old["photo"], data / old["methane"],
+                            data / RESULTS, data / ALARMS)}
+                    with undone_on_error(files):
+                        results[key] = check_place(place, days, data, old, check, hold)
             except Exception as e:  # whatever it is, the other places still get their turn
-                why = " ".join(str(e).split()) or "no reason given"
-                failures.append((place["id"], f"{type(e).__name__}: {why}"))
+                why = f"{type(e).__name__}: {' '.join(str(e).split()) or 'no reason given'}"
+                if old:
+                    why = (f"the pictures of {days.day} could not be made again, so its old "
+                           f"result was kept: {why}")
+                failures.append((place["id"], why))
                 line = f"failed, {failures[-1][1]}"
             else:
                 run.append(key)
@@ -382,12 +526,16 @@ def watch(places, failures, data, before=None):
                         "unjudged": "could not judge"}[outcome(results[key])]
                 took = "already stored" if stored else f"{time.monotonic() - start:.0f} s"
                 line = f"{days.day} against {results[key]['clean']}: {word} ({took})"
-            save()  # before the line: what reads as finished is kept
+            with undone_on_error(files):
+                save()  # before the line: what reads as finished is kept
+            if hold.pressed:
+                raise KeyboardInterrupt
             print(line, flush=True)
     except KeyboardInterrupt:
         stopped = True
-        print(flush=True)  # ends the line of this place
-    return save(), len(run), stopped
+        with contextlib.suppress(KeyboardInterrupt):  # a second one
+            print(flush=True)  # ends the line of this place
+    return save(), len(run), stopped or hold.pressed
 
 
 def day(text):
@@ -408,16 +556,21 @@ def count(text):
 
 def main(argv=None):
     try:
+        if signal.getsignal(signal.SIGINT) is stop_loading:
+            signal.signal(signal.SIGINT, signal.default_int_handler)
         guard_output()
         command(argv)
     except KeyboardInterrupt:  # every file is whole: write() replaces it in one step
-        guard_output()  # Ctrl-C may have come before it was done
+        # Each step alone: a second Ctrl-C only cuts one short.
+        with contextlib.suppress(KeyboardInterrupt):
+            guard_output()  # Ctrl-C may have come before it was done
         with contextlib.suppress(KeyboardInterrupt):
             time.sleep(0.1)  # Ctrl-C also ends the tee in `| tee log`, maybe a little later
-        message = "\nstopped; finished places are kept"
-        print(message, flush=True)
-        if not sys.stdout or sys.stdout.lost:
-            print(message, file=sys.stderr, flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            print(STOPPED, flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            if not sys.stdout or sys.stdout.lost:
+                print(STOPPED, file=sys.stderr, flush=True)
         sys.exit(130)
 
 
@@ -457,4 +610,9 @@ def command(argv):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:
+        if e.code == 130:
+            os._exit(130)  # all is printed, and a late Ctrl-C would print a traceback
+        raise

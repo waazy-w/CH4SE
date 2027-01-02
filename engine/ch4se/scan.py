@@ -60,7 +60,7 @@ def read_leaks(path):
         for leak in leaks:
             assert isinstance(leak["id"], str)
             assert all(isinstance(c["date"], str) for c in leak["checks"])
-    except (ValueError, KeyError, TypeError, AssertionError):
+    except (ValueError, KeyError, TypeError, AssertionError, RecursionError):
         raise ValueError(f"{path} is broken, so it was left alone") from None
     return leaks
 
@@ -198,10 +198,12 @@ def size_fields(scene, signal, plume, wind, failures):
                   size.tonnes_per_hour, size.tonnes_low, size.tonnes_high)
 
 
-def scan(place, date, clean, data=DATA, tile=None):
+def scan(place, date, clean, data=DATA, tile=None, accept=None):
     """Check one day against a clean day. Returns (stored check, plume or None, AI text, AI alarm).
 
     The AI alarm is True, False or None, None if the AI could not judge. The text is for people.
+    accept(check, plume, AI text, AI alarm, wind) is called before any file changes. An error that
+    it raises leaves them all as they are.
     """
     data = Path(data)
     json_path = data / "leaks.json"
@@ -233,6 +235,17 @@ def scan(place, date, clean, data=DATA, tile=None):
 
     photo = f"images/{place['id']}/{date}-photo.png"
     methane = f"images/{place['id']}/{date}-methane.png"
+    check = {
+        "date": date,
+        "status": status,
+        "confidence": confidence,
+        **size,
+        "photo": photo,
+        "methane": methane,
+        "checked_by_person": False,
+    }
+    if accept:
+        accept(check, plume, ai, alarm, wind)
     temporaries = [data / f"{name}.tmp" for name in (photo, methane, json_path.name)]
     try:
         moves, unchanged = prepare_pictures(
@@ -250,15 +263,6 @@ def scan(place, date, clean, data=DATA, tile=None):
             if old.get(key) is not None:
                 raise RuntimeError(f"the old result for {date} was kept, because {why}. "
                                    "Solve this and scan again")
-        check = {
-            "date": date,
-            "status": status,
-            "confidence": confidence,
-            **size,
-            "photo": photo,
-            "methane": methane,
-            "checked_by_person": False,
-        }
         # A person's check still counts only if the pictures and every stored value are
         # exactly what they saw. Checks from before size_note existed had no note.
         check["checked_by_person"] = (unchanged and old.get("checked_by_person") is True

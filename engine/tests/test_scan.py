@@ -467,7 +467,8 @@ def test_missing_image_changes_nothing(tmp_path, scenes, day, failure):
     assert snapshot(tmp_path) == before
 
 
-@pytest.mark.parametrize("text", ['[{"id": ', "{}", '[{"id": "x"}]', "[1]"])
+@pytest.mark.parametrize("text", ['[{"id": ', "{}", '[{"id": "x"}]', "[1]",
+                                  pytest.param("[" * 100_000, id="too deep")])
 def test_broken_json(tmp_path, scenes, text):
     scenes["2019-11-20"] = fake_scene("2019-11-20")
     (tmp_path / "leaks.json").write_text(text)

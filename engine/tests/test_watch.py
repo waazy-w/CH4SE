@@ -21,6 +21,8 @@ from test_scan import NO_PACKAGES, NO_PLUME, PLUME, ai, fake_scene  # noqa: F401
 from ch4se import scan, watch
 from ch4se.days import Days, NoDayError
 from ch4se.detector import UnusableImageError
+from ch4se.images import NoImageError
+from ch4se.wind import NoWindError
 
 DAY, CLEAN = "2026-12-20", "2026-12-10"
 RESULT = {"id": "a", "name": "Place 1", "lat": 1.0, "lon": 5.0, "day": DAY, "clean": CLEAN,
@@ -1557,3 +1559,573 @@ def test_a_reader_that_goes_away_during_a_check_loses_nothing(world, start, stde
 
     run(world)
     assert world.scanned == [3] and counts(world)["checked"] == 3
+
+
+# ---- Repairs: a day whose picture is lost is checked again ----
+
+def leak_check(world):
+    """What leaks.json holds for the day."""
+    leak, = json.loads((world.data / "leaks.json").read_text())
+    check, = [c for c in leak["checks"] if c["date"] == DAY]
+    return check
+
+
+def results(world):
+    """{path: content} of everything in the folder but alarms.txt."""
+    return {str(p.relative_to(world.data)): content for p, content in files(world).items()
+            if p.name != watch.ALARMS}
+
+
+def change(world, patch, what, value):
+    """Set a part of the fake world. "image": the day whose image can't be loaded."""
+    if what == "image":
+        real = scan.load_scene
+
+        def load_scene(lat, lon, day, tile=None):
+            if day == value:
+                raise NoImageError(f"no image on {day}")
+            return real(lat, lon, day, tile)
+
+        patch.setattr(scan, "load_scene", load_scene)
+    else:
+        patch.setattr(world if hasattr(world, what) else world.ai, what, value)
+
+
+def lose(world, lost):
+    for kind in lost.split(" and "):
+        (world.data / f"images/a/{DAY}-{kind}.png").unlink()
+
+
+LOST = "photo", "methane", "photo and methane"
+EARLIER = {  # {name: (places with a plume, what the AI finds)}
+    "only the AI": (set(), PLUME), "both": ({1}, PLUME), "only our check": ({1}, found(0.1, False))}
+NETWORK_ERROR = ValueError("shape")
+NETWORK_ERROR.from_network = True
+CANNOT_JUDGE = {  # {name: (what, value, why it failed)}
+    "cloud": ("ai_finds", {1: UnusableImageError("cloud on the earlier day")},
+              "RuntimeError: the AI could not judge: cloud on the earlier day"),
+    "no score": ("ai_finds", {1: found(float("nan"), True)}, "its score is not a number"),
+    "a mistake of ours": ("ai_finds", {1: ValueError("odd image")}, "ValueError: odd image"),
+    "the network crashes": ("ai_finds", {1: NETWORK_ERROR}, "failed (ValueError)"),
+    "no packages": ("network", NO_PACKAGES, "requirements-ai.txt could not be loaded"),
+    "no wind": ("wind", NoWindError("no wind for this hour"), "no wind for this hour"),
+    "wind fails": ("wind", RuntimeError("HTTP 500"), "the wind could not be looked up"),
+    "bands fail": ("bands", RuntimeError("HTTP 500"), "its images could not be read"),
+    "no image": ("image", DAY, f"NoImageError: no image on {DAY}"),
+    "no earlier image": ("image", CLEAN, f"NoImageError: no image on {CLEAN}"),
+    "our check can't tell": ("cloudy", {1}, "RuntimeError: our own check could not tell"),
+}
+
+
+def test_an_alarm_stays_if_the_ai_cannot_judge_the_day_again(world):
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    photo = world.data / f"images/a/{DAY}-photo.png"
+    photo.rename(world.data / "aside.png")
+    world.ai_finds = {1: UnusableImageError("cloud on the earlier day")}
+    run(world, code="no place could be checked")
+    row, check = stored(world)["a"], leak_check(world)
+    assert (row["status"], row["score"], row["ai_alarm"]) == ("unclear", 0.98, True)
+    assert (check["status"], check["confidence"]) == ("unclear", 0.98)
+    assert order(world) == ["a"] and "status unclear, AI score 0.98" in alarms(world)
+    assert counts(world) == {"checked": 0, "alarm": 0, "nothing seen": 0, "could not judge": 0,
+                             "failed, not checked": 1}
+    assert (f"- a: the pictures of {DAY} could not be made again, so its old result was kept: "
+            "RuntimeError: the AI could not judge: cloud on the earlier day\n") in alarms(world)
+    assert not photo.exists()  # so the next run tries again
+
+
+@pytest.mark.parametrize("lost", LOST)
+@pytest.mark.parametrize("earlier", ["only the AI", "both"])
+@pytest.mark.parametrize("way", CANNOT_JUDGE)
+def test_a_repair_that_cannot_judge_keeps_the_old_result(world, monkeypatch, way, earlier, lost):
+    write_places(world, 1)
+    world.plumes, world.ai_finds = EARLIER[earlier][0], {1: EARLIER[earlier][1]}
+    run(world)
+    whole, text = results(world), alarms(world)
+    lose(world, lost)
+    damaged = results(world)
+    what, value, why = CANNOT_JUDGE[way]
+    for _ in range(2):  # it is tried again each time
+        with monkeypatch.context() as patch:
+            change(world, patch, what, value)
+            world.picked.clear()
+            run(world, code="no place could be checked")
+        assert world.picked and results(world) == damaged
+        assert order(world) == ["a"] and alarms(world).count(describe(text)) == 1
+        assert counts(world)["checked"] == 0 and counts(world)["failed, not checked"] == 1
+        failure = alarms(world).split("Failed, tried again on the next run:\n")[1]
+        assert failure.startswith(f"- a: the pictures of {DAY} could not be made again, so its "
+                                  "old result was kept: ") and why in failure
+
+    run(world)
+    assert results(world) == whole and alarms(world) == text
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [] and alarms(world) == text
+
+
+def describe(text):
+    """The lines of the first alarm on the list, without its number."""
+    return text.split("1. ")[1].split("\n\n")[0]
+
+
+def test_a_failed_repair_does_not_stop_the_others(world):
+    write_places(world, 3)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    lose(world, "photo")
+    world.ai_finds = {1: UnusableImageError("cloud")}
+    run(world)
+    assert order(world) == ["a"] and "ALARMS TO LOOK AT: 1 (1 from earlier runs)" in alarms(world)
+    assert counts(world) == {"checked": 2, "alarm": 0, "nothing seen": 2, "could not judge": 0,
+                             "failed, not checked": 1}
+
+
+def test_a_repair_without_days_keeps_the_old_result(world):
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    lose(world, "photo")
+    before, world.days[1] = results(world), NoDayError("too cloudy")
+    run(world, code="no place could be checked")
+    assert results(world) == before and order(world) == ["a"]
+    assert "- a: NoDayError: too cloudy\n" in alarms(world)
+
+
+def test_a_repair_without_leaks_json_keeps_the_old_result(world):
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    whole = results(world)
+    lose(world, "photo")
+    (world.data / "leaks.json").unlink()
+    before, world.ai_finds = results(world), {1: UnusableImageError("cloud")}
+    run(world, code="no place could be checked")
+    assert results(world) == before and order(world) == ["a"]
+    world.ai_finds = {1: PLUME}
+    run(world)
+    assert results(world) == whole
+
+
+def test_a_much_weaker_comparison_does_not_remove_an_alarm(world):
+    """Nothing seen against an earlier day that is mostly hidden only means "could not judge"."""
+    write_places(world, 1)
+    world.plumes, world.ai.network = {1}, NO_PACKAGES
+    run(world)
+    lose(world, "photo")
+    before, world.plumes, world.days[1] = results(world), set(), days(clean_hidden=0.5)
+    run(world, code="no place could be checked")
+    assert results(world) == before and order(world) == ["a"]
+    assert ("RuntimeError: our own check could not tell, as much of the earlier day is hidden"
+            in alarms(world))
+
+
+@pytest.mark.parametrize("no_wind", [True, False])
+def test_a_repair_loses_a_size_only_if_it_is_refused(world, monkeypatch, no_wind):
+    """Without the wind nobody can tell the size, and it may be known again next time."""
+    sizes = [(0.9, 0.5, 1.5, "a caution"), (None, None, None, "why there is none")]
+    keys = "tonnes_per_hour", "tonnes_low", "tonnes_high", "size_note"
+    monkeypatch.setattr(scan, "size_fields", lambda *args: dict(zip(keys, sizes[0])))
+    write_places(world, 1)
+    world.plumes, world.ai.network = {1}, NO_PACKAGES
+    run(world)
+    lose(world, "photo")
+    before = results(world)
+    sizes.pop(0)
+    if no_wind:
+        world.ai.wind = NoWindError("no wind for this hour")
+    run(world, code="no place could be checked" if no_wind else None)
+    assert order(world) == ["a"] and counts(world)["checked"] == (not no_wind)
+    if no_wind:
+        assert results(world) == before
+        assert "RuntimeError: no size: why there is none" in alarms(world)
+    else:
+        assert leak_check(world)["size_note"] == "why there is none"
+
+
+def test_a_size_from_another_command_is_not_kept(world, monkeypatch):
+    """Without a row in watch.json it is no repair, so the rules of scan count."""
+    monkeypatch.setattr(scan, "size_fields", lambda *args: {
+        "tonnes_per_hour": 0.9, "tonnes_low": 0.5, "tonnes_high": 1.5, "size_note": "a caution"})
+    write_places(world, 1)
+    world.plumes, world.ai.network = {1}, NO_PACKAGES
+    run(world)
+    (world.data / watch.RESULTS).unlink()
+    monkeypatch.undo()
+    monkeypatch.setattr(scan, "load_scene", lambda lat, lon, day, tile=None: fake_scene(
+        day, plume=day == DAY))
+    monkeypatch.setattr(scan, "ask_ai", lambda *args: (None, None, "the AI is off"))
+    monkeypatch.setattr(scan, "look_up_wind", lambda *args: NoWindError("no wind for this hour"))
+    monkeypatch.setattr(watch, "pick_days", lambda *args: days())
+    run(world)
+    assert leak_check(world)["tonnes_per_hour"] is None and order(world) == ["a"]
+
+
+NOTHING = set(), found(0.2, False)
+NO_AI = set(), UnusableImageError("cloud")
+OWN_ONLY = {1}, UnusableImageError("cloud")
+
+
+@pytest.fixture
+def repair(world, monkeypatch):
+    """Store a day, lose a picture, and change what the next check finds, its photo too.
+
+    Returns (what a new folder holds after that check, its alarms.txt as if it were here).
+    """
+    def prepare(old, new, lost="photo"):
+        write_places(world, 1)
+        world.plumes, world.ai_finds = old[0], {1: old[1]}
+        run(world)
+        lose(world, lost)
+        real, here = scan.load_scene, world.data
+
+        def load_scene(*args, **kwargs):
+            scene = real(*args, **kwargs)
+            scene.rgb[:] = 50
+            return scene
+
+        monkeypatch.setattr(scan, "load_scene", load_scene)
+        world.plumes, world.ai_finds = new[0], {1: new[1]}
+        world.data = here.with_name("new")
+        run(world)
+        expected = results(world), alarms(world).replace(str(world.data), str(here))
+        world.data = here
+        return expected
+
+    return prepare
+
+
+@pytest.mark.parametrize("lost", LOST)
+@pytest.mark.parametrize("old, new, listed", [
+    (EARLIER["only the AI"], NOTHING, False), (EARLIER["both"], NOTHING, False),
+    (EARLIER["only our check"], NOTHING, False), (NOTHING, EARLIER["both"], True),
+    (EARLIER["only the AI"], EARLIER["both"], True),
+    (EARLIER["both"], EARLIER["only the AI"], True),
+    (OWN_ONLY, EARLIER["only our check"], True), (OWN_ONLY, NOTHING, False),
+    (NO_AI, NO_AI, False), (NO_AI, EARLIER["only the AI"], True), (OWN_ONLY, OWN_ONLY, True)])
+def test_a_repair_that_judges_replaces_everything(world, repair, old, new, listed, lost):
+    """Also if the new answer differs: then all is as if the day were checked for the first time."""
+    expected = repair(old, new, lost)
+    run(world)
+    assert (results(world), alarms(world)) == expected
+    assert order(world) == ["a"] * listed and counts(world)["checked"] == 1
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [] and (results(world), alarms(world)) == expected
+
+
+@pytest.fixture
+def sigint():
+    """SIGINT works as in a terminal, also if the tests run with &. A run must put it back."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    after = signal.signal(signal.SIGINT, before)
+    assert after is signal.default_int_handler
+
+
+def at_calls(monkeypatch, owner, name, calls, action, after=False):
+    """Do action at these calls of owner.name, before or after the call. Returns all calls."""
+    real, seen = getattr(owner, name), []
+
+    def call(*args, **kwargs):
+        seen.append(args)
+        times = calls.count(len(seen))
+        for _ in range(0 if after else times):
+            action()
+        result = real(*args, **kwargs)
+        for _ in range(times if after else 0):
+            action()
+        return result
+
+    monkeypatch.setattr(owner, name, call)
+    return seen
+
+
+def press():
+    signal.raise_signal(signal.SIGINT)
+
+
+def fail():
+    raise OSError(28, "No space left on device")
+
+
+def interrupt():
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("after", [False, True])
+@pytest.mark.parametrize("calls", [[n] for n in range(1, 6)] + [[1, 1], [2, 3], [3, 4], [4, 6]])
+def test_ctrl_c_in_the_middle_of_a_repair_finishes_it(world, repair, monkeypatch, sigint,
+                                                      calls, after):
+    """The files are put in place in this order: leaks.json, two pictures, watch.json, alarms.txt.
+
+    Then watch.json and alarms.txt again at the end of the run.
+    """
+    expected = repair(EARLIER["only the AI"], NOTHING)
+    with monkeypatch.context() as patch:
+        seen = at_calls(patch, Path, "replace", calls, press, after)
+        run(world, code=130)
+        assert len(seen) == 7
+    assert (results(world), alarms(world)) == expected
+
+
+@pytest.mark.parametrize("place", ["pick_days", "load_scene", "detect", "prepare_pictures"])
+def test_ctrl_c_before_a_repair_is_stored_changes_nothing(world, repair, monkeypatch, sigint,
+                                                          place):
+    expected = repair(EARLIER["only the AI"], NOTHING)
+    before = results(world)
+    with monkeypatch.context() as patch:
+        at_calls(patch, watch if place == "pick_days" else scan, place, [1],
+                 interrupt if place == "prepare_pictures" else press)
+        run(world, code=130)
+    assert results(world) == before and order(world) == ["a"]
+    assert counts(world)["checked"] == 0 and counts(world)["not reached"] == 1
+    run(world)
+    assert (results(world), alarms(world)) == expected
+
+
+@pytest.mark.parametrize("lost", LOST)
+@pytest.mark.parametrize("action", [fail, interrupt])
+@pytest.mark.parametrize("call", [1, 2, 3])
+def test_a_repair_that_fails_halfway_is_undone(world, repair, monkeypatch, call, action, lost):
+    expected = repair(EARLIER["only the AI"], NOTHING, lost)
+    before = results(world)
+    with monkeypatch.context() as patch:
+        at_calls(patch, Path, "replace", [call], action)
+        run(world, code=130 if action is interrupt else "no place could be checked")
+    assert results(world) == before and order(world) == ["a"]
+    assert counts(world)["failed, not checked"] == (action is fail)
+    run(world)
+    assert (results(world), alarms(world)) == expected
+
+
+@pytest.mark.parametrize("call", [4, 5])
+def test_a_repair_that_cannot_be_saved_is_undone(world, repair, monkeypatch, call):
+    """As on a full disk, at watch.json or alarms.txt."""
+    expected = repair(EARLIER["only the AI"], NOTHING)
+    before = files(world)
+    with monkeypatch.context() as patch:
+        at_calls(patch, Path, "replace", [call], fail)
+        run(world, code="error: [Errno 28] No space left on device")
+    assert files(world) == before
+    run(world)
+    assert (results(world), alarms(world)) == expected
+
+
+@pytest.mark.parametrize("old, new", [
+    (EARLIER["only the AI"], NOTHING), (NOTHING, EARLIER["both"]),
+    (EARLIER["both"], EARLIER["only our check"])])
+def test_pictures_of_another_result_are_made_again(world, repair, old, new):
+    """As after a crash between leaks.json and watch.json."""
+    expected = repair(old, new)
+    numbers = (world.data / watch.RESULTS).read_bytes()
+    run(world)
+    (world.data / watch.RESULTS).write_bytes(numbers)
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [1] and (results(world), alarms(world)) == expected
+
+
+# ---- Ctrl-C once and twice ----
+
+@pytest.mark.parametrize("after", [False, True])
+@pytest.mark.parametrize("first, calls", [
+    ("save", [3]), ("save", [4]), ("save", [3, 3]), ("save", [3, 4]), ("save", [3, 5]),
+    ("save", [4, 5]), ("save", [4, 6]), ("check", [5]), ("check", [6]), ("check", [5, 6])])
+def test_a_second_ctrl_c_during_a_save_loses_nothing(world, monkeypatch, capsys, sigint,
+                                                     first, calls, after):
+    """a and b take 4 writes, the last save 2. first: where the first Ctrl-C of the run comes."""
+    write_places(world, 3)
+    world.plumes = {1}
+    if first == "check":
+        world.days[3] = KeyboardInterrupt()
+    with monkeypatch.context() as patch:
+        at_calls(patch, watch, "write", calls, press, after)
+        run(world, code=130)
+    out = capsys.readouterr().out
+    assert set(stored(world)) == {"a", "b"} and order(world) == ["a"]
+    assert counts(world)["checked"] == 2 and counts(world)["not reached"] == 1
+    assert not list(world.data.rglob("*.tmp"))
+    assert alarms(world) in out and out.count("\nstopped; finished places are kept\n") == 1
+
+    world.days.clear(), world.scanned.clear()
+    run(world)
+    assert world.scanned == [3] and counts(world)["checked"] == 3
+
+
+@pytest.mark.parametrize("call", [1, 2])
+def test_a_second_ctrl_c_during_the_last_lines_ends_the_same_way(world, monkeypatch, capsys,
+                                                                 sigint, call):
+    """call: the line that ends the one of this place, and the last one."""
+    write_places(world, 2)
+    world.days[2] = KeyboardInterrupt()
+    seen = []
+
+    def print_or_press(*args, **kwargs):
+        print(*args, **kwargs)
+        if args in ((), ("\nstopped; finished places are kept",)):
+            seen.append(args)
+            if len(seen) == call:
+                press()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(watch, "print", print_or_press, raising=False)
+        run(world, code=130)
+    out = capsys.readouterr().out
+    assert alarms(world) in out and out.count("\nstopped; finished places are kept\n") == 1
+    assert set(stored(world)) == {"a"} and counts(world)["not reached"] == 1
+
+
+@pytest.mark.parametrize("calls", [[1], [2, 2], [3]])
+def test_ctrl_c_while_a_new_result_is_stored_finishes_the_place(world, monkeypatch, sigint, calls):
+    """The files are put in place in this order: leaks.json, two pictures, watch.json ..."""
+    write_places(world, 2)
+    with monkeypatch.context() as patch:
+        at_calls(patch, Path, "replace", calls, press)
+        run(world, code=130)
+    assert set(stored(world)) == {"a"} and counts(world)["checked"] == 1
+    assert not list(world.data.rglob("*.tmp"))
+
+
+def test_an_ignored_ctrl_c_stays_ignored(world, monkeypatch):
+    """As for a command that was started with & or nohup."""
+    write_places(world, 2)
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        at_calls(monkeypatch, watch, "write", [1, 2, 3], press)
+        run(world)
+        assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert counts(world)["checked"] == 2
+
+
+# The command as `python -m ch4se.watch` starts it. Ctrl-C comes TIMES times while it loads
+# the module AT.
+LOADING = """
+import os, runpy, signal, sys
+
+class Press:
+    def find_spec(self, name, path=None, target=None):
+        if name == os.environ["AT"]:
+            sys.meta_path.remove(self)
+            for _ in range(int(os.environ["TIMES"])):
+                os.kill(os.getpid(), signal.SIGINT)
+
+sys.meta_path.insert(0, Press())
+runpy.run_module("ch4se.watch", run_name="__main__", alter_sys=True)
+"""
+
+
+def load(tmp_path, at, times=1, sigint=signal.SIG_DFL, program=LOADING, **options):
+    (tmp_path / "places.csv").write_text("id,name,lat,lon\n")
+    return run_program(
+        [sys.executable, "-B", "-c", program, tmp_path / "places.csv", "--data", tmp_path / "out"],
+        **{"stdout": PIPE, **options}, stderr=PIPE, text=True, timeout=120,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, sigint),
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path), "AT": at, "TIMES": str(times)})
+
+
+@pytest.mark.parametrize("at, times", [
+    ("argparse", 1), ("ch4se.days", 1), ("numpy", 2), ("ch4se.past_leaks", 1), ("ch4se.scan", 2)])
+def test_ctrl_c_while_python_loads_ends_the_same_way(tmp_path, at, times):
+    done = load(tmp_path, at, times)
+    assert (done.returncode, done.stdout, done.stderr) == (
+        130, "\nstopped; finished places are kept\n", "")
+
+
+def test_ctrl_c_while_python_loads_is_told_on_stderr_if_the_reader_is_gone(tmp_path):
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "w") as out:
+        done = load(tmp_path, "numpy", stdout=out)
+    assert (done.returncode, done.stderr) == (130, "\nstopped; finished places are kept\n")
+
+
+def test_ctrl_c_while_python_ends_is_too_late(tmp_path):
+    """A second one, after the message."""
+    ending = """
+import argparse, atexit, os, runpy, signal
+
+def stop(*args):
+    raise KeyboardInterrupt
+
+argparse.ArgumentParser.parse_args = stop
+atexit.register(os.kill, os.getpid(), signal.SIGINT)
+runpy.run_module("ch4se.watch", run_name="__main__", alter_sys=True)
+"""
+    done = load(tmp_path, "nothing", program=ending)
+    assert (done.returncode, done.stdout, done.stderr) == (
+        130, "\nstopped; finished places are kept\n", "")
+
+
+def test_an_ignored_ctrl_c_stays_ignored_while_python_loads(tmp_path):
+    done = load(tmp_path, "numpy", 2, sigint=signal.SIG_IGN)
+    assert done.returncode == 1 and "places.csv has no places" in done.stderr
+
+
+def test_ctrl_c_right_after_loading_ends_the_same_way(tmp_path):
+    """It waits for the list of places, so loading is over."""
+    os.mkfifo(tmp_path / "places.csv")
+    child = Popen([sys.executable, "-B", "-m", "ch4se.watch", tmp_path / "places.csv",
+                   "--data", tmp_path / "out"], stdout=PIPE, stderr=PIPE, text=True,
+                  preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+                  env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    with open(tmp_path / "places.csv", "w"):  # this waits until the command opens it
+        child.send_signal(signal.SIGINT)
+        out, error = child.communicate(timeout=60)
+    assert (child.returncode, out, error) == (130, "\nstopped; finished places are kept\n", "")
+
+
+# ---- leaks.json that contradicts itself ----
+
+LEAK = {"id": "z", "name": "Place 9", "lat": 9.0, "lon": 5.0, "source_url": "", "checks": [],
+        "report": None}
+
+
+@pytest.mark.parametrize("key, value", [("name", "Place 8"), ("lat", 8.0), ("lon", 6.0)])
+@pytest.mark.parametrize("leak_id", ["a", "z"])
+def test_a_place_with_two_entries_that_differ_is_refused(world, leak_id, key, value):
+    """Also if this run does not check it (z)."""
+    write_places(world, 1)
+    first = {**LEAK, "id": "a", "name": "Place 1", "lat": 1.0} if leak_id == "a" else LEAK
+    world.data.mkdir()
+    (world.data / "leaks.json").write_text(json.dumps([first, {**first, key: value}]))
+    before = files(world)
+    run(world, code=f"leaks.json is broken, so it was left alone: {leak_id} is already stored "
+                    f"and its {key} is")
+    assert files(world) == before and world.picked == []
+
+
+@pytest.mark.parametrize("key, old, new", [
+    ("name", '"name": "Place 9"', '"name": "Place 9", "name": "Place 8"'),
+    ("status", '"checks": []', '"checks": [{"date": "2026-12-20", "status": "a", "status": "b"}]')])
+def test_a_key_twice_in_leaks_json_is_refused(world, key, old, new):
+    write_places(world, 1)
+    world.data.mkdir()
+    (world.data / "leaks.json").write_text(json.dumps([LEAK]).replace(old, new))
+    before = files(world)
+    run(world, code=f'leaks.json is broken, so it was left alone: it has "{key}" twice')
+    assert files(world) == before and world.picked == []
+
+
+def test_leaks_json_that_python_cannot_read_is_broken(world):
+    write_places(world, 1)
+    world.data.mkdir()
+    (world.data / "leaks.json").write_text("[" * 100_000)
+    before = files(world)
+    run(world, code="leaks.json is broken, so it was left alone")
+    assert files(world) == before and world.picked == []
+
+
+def test_a_leaks_json_without_a_contradiction_is_still_used(world):
+    """Two entries that agree, a name in another Unicode form, and an entry with less in it."""
+    write_places(world, 1)
+    world.data.mkdir()
+    names = "N\u00e4me", "Na\u0308me"
+    (world.data / "leaks.json").write_text(json.dumps(
+        [*({**LEAK, "name": name} for name in names), {"id": "y", "checks": []}]))
+    run(world)
+    assert set(stored(world)) == {"a"} and counts(world)["checked"] == 1
