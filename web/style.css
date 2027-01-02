@@ -359,6 +359,10 @@ html:has(dialog[open]) { overflow: hidden }
   grid-column: 1 / -1; padding: 12px 0 4px; font-size: clamp(16px, 1.25vw, 21px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
 }
+@media screen and (min-width: 801px) {
+  .heading h1, .history { margin-top: auto }
+  .legend { padding-left: 1.65vw }
+}
 #show-credits {
   margin-left: auto; padding: 0 4px; min-height: 36px; font-size: 16px;
   background: none; border: none; color: var(--muted); text-underline-offset: 4px;
