@@ -2,6 +2,8 @@
 
 import subprocess
 import sys
+import traceback
+from pickle import UnpicklingError
 from types import SimpleNamespace
 
 import numpy as np
@@ -260,6 +262,7 @@ def test_the_real_network_is_called_as_the_un_does(monkeypatch, score, alarm):
 
     assert (got["repo"], got["name"]) == ("UNEP-IMEO/MARS-S2L", "best_epoch")
     assert got["revision"] == "c26b1d7e31a0c5241fa37c9140802622c215eb32"
+    assert got.get("repo_type") == "dataset"
     assert got["token"] is False  # never send the user's own login
     assert got["settings"] == {**un, "weights": "file"}
     np.testing.assert_array_equal(got["day"].values, day)
@@ -270,6 +273,52 @@ def test_the_real_network_is_called_as_the_un_does(monkeypatch, score, alarm):
         assert (got[name].transform.a, got[name].transform.e) == (10, -10)
     assert (prob == 0.6).all() and result == [score, alarm]
     np.testing.assert_array_equal(mask, hide(slice(50, 70)))
+
+
+def fake_packages(monkeypatch, download, model=None):
+    un = dict.fromkeys(("weights", "bands", "multipass", "wind", "cloud_mask", "cat_mbmp",
+                        "norm_wind", "norm_data", "threshold_prediction", "threshold_pixels"))
+    for name, parts in {
+        "georeader.geotensor": {"GeoTensor": None},
+        "huggingface_hub": {"hf_hub_download": download},
+        "marss2l.mars_sentinel2.plume_detection_model": {
+            "MODELS": {"MARS-S2L": un}, "MARSS2LModel": model},
+    }.items():
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace(**parts))
+
+
+def failing(error):
+    def fail(*args, **options):
+        raise error
+    return fail
+
+
+@pytest.mark.parametrize("error", [OSError, RuntimeError, EOFError, KeyError, UnpicklingError])
+def test_weights_that_cannot_be_loaded_have_their_own_error(monkeypatch, error):
+    for parts in ((failing(error("x")),), (lambda *a, **o: "file", failing(error("x")))):
+        fake_packages(monkeypatch, *parts)
+        with pytest.raises(detector.WeightsError, match="weights could not be loaded"):
+            detector.load_network.__wrapped__()
+
+
+@pytest.mark.parametrize("error", [TypeError, AttributeError, NameError, ImportError])
+def test_a_mistake_is_not_called_a_weights_problem(monkeypatch, error):
+    fake_packages(monkeypatch, lambda *a, **o: "file", failing(error("x")))
+    with pytest.raises(error, match="x"):
+        detector.load_network.__wrapped__()
+
+
+@pytest.mark.parametrize("error", ["OSError", "RuntimeError", "AttributeError"])
+def test_a_damaged_package_is_an_import_error_without_its_path(tmp_path, monkeypatch, error):
+    fake_packages(monkeypatch, None)
+    for name in [n for n in sys.modules if n.split(".")[0] == "marss2l"]:
+        monkeypatch.delitem(sys.modules, name)
+    (tmp_path / "marss2l").mkdir()
+    (tmp_path / "marss2l" / "__init__.py").write_text(f"raise {error}({str(tmp_path)!r})")
+    monkeypatch.syspath_prepend(tmp_path)
+    with pytest.raises(ImportError, match="requirements-ai.txt") as caught:
+        detector.load_network.__wrapped__()
+    assert str(tmp_path) not in "".join(traceback.format_exception(caught.value))
 
 
 def test_importing_the_engine_does_not_load_torch():

@@ -430,7 +430,7 @@ def test_the_printed_command_goes_into_the_scan(sky, monkeypatch, capsys, lat, l
 
     def fake_scan(place, date, clean, data, tile):
         calls.append((place["lat"], place["lon"], date, clean, tile))
-        return {"date": date, "status": "unclear"}, None
+        return {"date": date, "status": "unclear"}, None, "no alarm"
 
     monkeypatch.setattr(scan, "scan", fake_scan)
     scan.main(["my-id" if word == "ID" else word for word in command[3:]])
