@@ -93,6 +93,55 @@ Other assumptions:
 - The converter was made for top-of-atmosphere images. Ours are surface
   reflectance.
 
+## Effect on the climate
+
+`leak_effect(tonnes_low, tonnes_per_hour, tonnes_high)` in `ch4se/effect.py` says
+what a leak of that size does in one hour, and what it adds up to in a day, 30
+days and a year if nobody stops it. Use `fossil=True` (the default) for oil, gas
+and coal mines and `fossil=False` for landfills, farms and wetlands.
+
+For 7 tonnes per hour, with a range of 4 to 10, rounded for people:
+
+| If it keeps leaking like this | 1 hour | 1 year |
+| --- | --- | --- |
+| Methane, tonnes | 7 (4 to 10) | 61,000 (35,000 to 88,000) |
+| CO2 that traps as much heat over 20 years, tonnes | 540 (310 to 770) | 4,700,000 (2,700,000 to 6,800,000) |
+| The same as typical cars driven for a year | 120 (67 to 170) | 1,000,000 (590,000 to 1,500,000) |
+| CO2 that traps as much heat over 100 years, tonnes | 200 (110 to 280) | 1,700,000 (980,000 to 2,500,000) |
+| The same as typical cars driven for a year | 43 (24 to 61) | 370,000 (210,000 to 540,000) |
+
+**A day, 30 days and a year are only true if the leak keeps going at this rate.
+One picture cannot show that.** Every effect says so in `caution`, with the
+caution of the size itself. Always show it next to the numbers.
+
+| Figure | Value | Where from |
+| --- | --- | --- |
+| Fossil methane, 20 years | 77.4 ± 24.3 times CO2 | IPCC AR6 WG1, Table 7.15, corrected |
+| Fossil methane, 100 years | 28.1 ± 10.4 times CO2 | the same |
+| Other methane, 20 years | 74.7 ± 24.3 times CO2 | the same |
+| Other methane, 100 years | 25.3 ± 10.4 times CO2 | the same |
+| A typical US car | 4.6 tonnes of CO2 a year, from the tailpipe only | [EPA](https://www.epa.gov/greenvehicles/greenhouse-gas-emissions-typical-passenger-vehicle) |
+
+The IPCC chapter itself still prints 82.5 and 29.8 for fossil methane. The IPCC
+found a calculation error and
+[corrected them](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_Errata.pdf)
+(version 7 October 2025, page 3).
+
+Low to high covers only the size of the leak. It leaves out the ± of the IPCC
+figures, which is their 5 to 95 % range.
+
+With `days_seen=3, days_with_view=10` there is a second set of numbers, for a leak
+that is only there on the share of days we saw it. The share is 30 %, with a 95 %
+[Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
+of 11 to 60 %. A leak seen on 1 of 1 day gets 21 to 100 %. Low goes with low and
+high with high, which makes this range wide on purpose. Count the day of the size
+too. This set takes the clear days as a fair sample of all days, and a day with a
+leak as leaking all day.
+
+`to_dict(effect)` gives a plain dict for JSON. `to_dict(effect, rounded=True)`
+rounds every number to two digits, to show to people. Without a size there is no
+effect, and `why` says why.
+
 ## Methane signal
 
 `methane_signal(day, clean)` in `ch4se/methane.py` compares a scene with one
