@@ -78,7 +78,6 @@ def test_a_plume_in_two_files_counts_once():
     "0,20241227,12:45:54,31.58,6.05,inf,11",
     "0,20241227,12:45:54,31.58,6.05,0,11",
     "0,20241227,12:45:54,31.58",
-    "0,20241227,12:45:54,31.58,6.05,21,111,20241229,12:45:54,31.58,6.05,21,11",  # two in one line
 ])
 def test_damaged_rows_are_skipped_and_counted(row):
     good = "1,20241228,12:45:54,31.58,6.05,21,11\n"
@@ -122,6 +121,11 @@ def test_a_file_that_is_not_a_plume_list_is_an_error(text):
     (HEAD + ROW + "0,20241228,12:45:54,31.58,6.05,2", "cut off"),  # 2 was 21
     (HEAD + ROW + "0,20241228,12:4", "cut off"),
     (HEAD + ROW + "x" * 131_073 + "\n", "field larger than field limit"),
+    (HEAD + ROW[:-1] + ROW * 2, "more values than columns"),  # two rows in one line
+    (HEAD + ROW[:-1] + ",\n" + ROW, "more values than columns"),  # one comma too many
+    (HEAD + ROW[:-1] + "\0" + ROW * 2, "NUL"),
+    (HEAD + ROW[:20] + "\0" * 30 + ROW[-10:] + ROW, "NUL"),  # the end of one, the start of the next
+    (HEAD[:-1] + ROW * 2, "two rows in one line"),  # the first row is in the header
 ])
 def test_damage_that_can_hide_rows_is_an_error(text, error):
     with pytest.raises(ValueError, match=error):
@@ -306,7 +310,7 @@ def test_make_site_skips(status, lat):
     assert make_site(7, FLARE, "A", "B", status, lat, 2) is None
 
 
-@pytest.mark.parametrize("ogim_id", [float("nan"), None])
+@pytest.mark.parametrize("ogim_id", [float("nan"), float("inf"), None])
 def test_make_site_skips_a_site_without_id(ogim_id):
     assert make_site(ogim_id, FLARE, "A", "B", "", 1, 2) is None
 
@@ -345,9 +349,41 @@ def test_command(tmp_path, monkeypatch, capsys):
     assert "21 plumes up to 2026-11-08, 1 damaged rows" in said
     assert "1 spots skipped, known to be something else:\n  40.000, 40.000: 7 days, coal mines" in said
     assert "1 spots skipped, no oil or gas site within 12 km:\n  20.000, 20.000: 6 days" in said
+    assert "0 spots skipped, places of other spots cover all their sites\n" in said
+    assert "0 spots skipped, their places did not fit the limit of 60\n" in said
     assert "1 places at 1 spots saved, 0 more" in said
     assert out.read_bytes().count(b"\n") == 2 and b"\r" not in out.read_bytes()
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_command_names_a_spot_whose_sites_are_all_listed_for_another(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1, 6.5)])
+    folder = weeks(tmp_path / "weeks", (0, 0, 8), (round(13 * KM, 4), 0, 7))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    said = capsys.readouterr().out
+    assert "0 spots skipped, no oil or gas site within 12 km\n" in said
+    assert "1 spots skipped, places of other spots cover all their sites:\n  0.117, 0.000: 7 days" in said
+    assert "0 spots skipped, their places did not fit the limit of 60\n" in said
+    assert "1 places at 1 spots saved, 0 more" in said
+
+
+def test_command_names_the_spots_that_did_not_fit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "MAX_PLACES", 1)
+    sites = [site(1), site(2, 3), Site(3, FLARE, "x", 40, 40)]
+    monkeypatch.setattr(places, "read_sites", lambda source: sites)
+    folder = weeks(tmp_path / "weeks", (0, 0, 8), (40, 40, 7))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    said = capsys.readouterr().out
+    assert "0 spots skipped, places of other spots cover all their sites\n" in said
+    assert "1 spots skipped, their places did not fit the limit of 1:\n  40.000, 40.000: 7 days" in said
+    assert "1 places at 1 spots saved, 2 more" in said
+
+
+def test_command_counts_a_spot_with_two_places_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1), site(2, 3)])
+    folder = weeks(tmp_path / "weeks", (0, 0, 8))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    assert "2 places at 1 spots saved, 0 more" in capsys.readouterr().out
 
 
 def test_command_without_plumes_keeps_the_old_list(tmp_path):
