@@ -224,5 +224,49 @@
       }
     ],
     "report": null
+  },
+  {
+    "id": "zallaq-2024",
+    "name": "Methane source near Zallaq, Bahrain",
+    "lat": 26.008681,
+    "lon": 50.553619,
+    "source_url": "https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L",
+    "checks": [
+      {
+        "date": "2024-07-12",
+        "status": "unclear",
+        "confidence": 0.9972,
+        "tonnes_per_hour": null,
+        "tonnes_low": null,
+        "tonnes_high": null,
+        "size_note": null,
+        "photo": "images/zallaq-2024/2024-07-12-photo.png",
+        "methane": "images/zallaq-2024/2024-07-12-methane.png",
+        "checked_by_person": false
+      }
+    ],
+    "report": null
+  },
+  {
+    "id": "midkiff-2024",
+    "name": "Methane source near Midkiff, Texas, USA",
+    "lat": 31.433718,
+    "lon": -101.827726,
+    "source_url": "https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L",
+    "checks": [
+      {
+        "date": "2024-07-30",
+        "status": "leaking",
+        "confidence": 0.7622,
+        "tonnes_per_hour": 31.7,
+        "tonnes_low": 17.6,
+        "tonnes_high": 45.8,
+        "size_note": "A dark patch of ground can look like methane, and the low-to-high range does not cover that mistake. A person must check the picture before this number is used.",
+        "photo": "images/midkiff-2024/2024-07-30-photo.png",
+        "methane": "images/midkiff-2024/2024-07-30-methane.png",
+        "checked_by_person": false
+      }
+    ],
+    "report": null
   }
 ]

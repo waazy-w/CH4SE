@@ -25,7 +25,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 ## How it works
 
 1. **Get the images.** Our code downloads free Sentinel-2 satellite images of a place. No account is needed.
-2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
+2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. For the two newer places, a program picked a day when the UN's list shows no leak. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
 3. **Check the shape.** Does a large patch reach the source? The answer is "leaking", "no leak seen" or "unclear".
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
 5. **Ask a neural network.** If its extra packages are installed, a network trained by the UN looks at the same two days and, when it can, raises an alarm or not. An alarm never makes a result "leaking", but it turns "no leak seen" into "unclear".
@@ -34,7 +34,9 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 **Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools, we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
-**Where it stands.** The website has one place so far, the one above. Our code says `leaking` on 4 of its 18 days. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
+**Where it stands.** The website has three places so far. At the one above, our code says `leaking` on 4 of 18 days. The two newer places are near Zallaq in Bahrain and near Midkiff in Texas, with one day each in 2024. Our code says `leaking` on one and `unclear` on the other. Checks don't start by themselves. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
+
+**Where the newer places come from.** We did not discover them. The UN observatory's [published list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) shows a leak at each of them on that day. Our tool scanned 20 places from that list. We kept places where a streak could be seen in the methane picture when looking closely, and these are the first two. AI agents looked at the pictures. No person has confirmed them yet. Because we picked these places, they say nothing about how often our tool is right. The [test results](#how-well-it-works) do.
 
 ## How well it works
 
@@ -91,10 +93,11 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 
 ## Credits and licences
 
-- **Satellite images:** Contains modified Copernicus Sentinel data 2019 and 2020. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
+- **Satellite images:** Contains modified Copernicus Sentinel data 2019, 2020 and 2024. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
 - **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We change it: we estimate the wind between the hourly values. The free service is for non-commercial use.
 - **Map:** [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause), [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - **Map relief and place search:** Made with [Natural Earth](https://www.naturalearthdata.com/).
+- **Leak list:** The newer places and their days come from the [MARS-S2L dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) by UNEP's International Methane Emissions Observatory, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial.
 - **Neural network:** [MARS-S2L code](https://github.com/UNEP-IMEO-MARS/marss2l) (LGPL-3.0) and [weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial) by UNEP's International Methane Emissions Observatory. [Paper](https://arxiv.org/abs/2511.21777). The weights are not in this repository.
 - **Method:** Varon et al., [High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations](https://amt.copernicus.org/articles/14/2771/2021/), 2021. Wind errors: [Varon et al., 2018](https://amt.copernicus.org/articles/11/5673/2018/).
 
