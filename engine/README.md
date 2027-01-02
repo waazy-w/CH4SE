@@ -243,6 +243,8 @@ inside any git folder. Inside this folder, with the AI packages installed:
    after the days that were never asked. `--limit 10` stops after ten days. Only
    one run at a time can use a file of answers; the empty `.lock` file beside it
    is for that. This step needs a Mac or Linux.
+   Each answer also saves the catalogue IDs of the two satellite images it used,
+   or `null` for an image that could not be loaded.
 3. `score` compares the answers with the UN's labels. "Both" is an alarm if both
    say leak, "either" if at least one does. Every percentage has its 95% Wilson
    interval. `--json` makes a new file or replaces an earlier score, and nothing

@@ -59,6 +59,7 @@ PAUSES = (5, 15)    # seconds before the second and third try; the engine retrie
 
 LEAK, NO_LEAK, CANT_TELL, NO_PICTURE = "leak", "no leak", "can't tell", "no picture"
 ERROR, NOT_RUN = "error", "not run"  # these are never answers
+IMAGES = "day_image", "reference_image"  # catalogue IDs in a saved answer, None if not loaded
 METHODS = {"maths": "our maths", "network": "UN network",
            "both": "both say leak", "either": "either says leak"}
 WHY_JUDGED = ("It leaves out the \"can't tell\" days, which had no alarm. So leaks found look "
@@ -269,10 +270,14 @@ def fetch(target):
     if not wanted:
         raise NoImageError("the catalogue lacks the picture of this day")
     day, day_bands = load_pair(target, target.day, wanted)
-    best = choose_reference(target, items)
-    if best is None:
-        raise NoImageError("the catalogue has no earlier picture to compare with")
-    reference, reference_bands = load_pair(target, images._day(best), {best["id"]})
+    try:
+        best = choose_reference(target, items)
+        if best is None:
+            raise NoImageError("the catalogue has no earlier picture to compare with")
+        reference, reference_bands = load_pair(target, images._day(best), {best["id"]})
+    except NoImageError as e:
+        e.day_image = day.item_id  # for the saved answer: this one was loaded
+        raise
     try:
         wind = wind_at(*spot, day_bands.time)
     except NoWindError:
@@ -352,10 +357,21 @@ def no_twice(pairs):
 def good_row(row):
     """Whether a saved row is an error to try again, or two answers. Never half of each."""
     if "error" in row:
-        return isinstance(row["error"], str) and not {"maths", "network"} & row.keys()
+        return isinstance(row["error"], str) and not {"maths", "network", *IMAGES} & row.keys()
     said = row["maths"], row["network"]
     return (all(word in (LEAK, NO_LEAK, CANT_TELL, NO_PICTURE) for word in said)
-            and said.count(NO_PICTURE) != 1)  # without a picture, neither can answer
+            and said.count(NO_PICTURE) != 1  # without a picture, neither can answer
+            and good_images(row))
+
+
+def good_images(row):
+    """Whether an answer names both its images. Answers of older versions name none."""
+    if not set(IMAGES) & row.keys():
+        return True
+    day, reference = (row[name] for name in IMAGES)
+    if not all(i is None or isinstance(i, str) and i.strip() for i in (day, reference)):
+        return False
+    return reference is None if row["maths"] == NO_PICTURE else None not in (day, reference)
 
 
 def read_results(path):
@@ -363,7 +379,9 @@ def read_results(path):
     try:
         saved = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_twice)
         good = (isinstance(saved["pick"], str) and isinstance(saved["engine"], str)
-                and all(isinstance(r, dict) and good_row(r) for r in saved["results"].values()))
+                and all(isinstance(r, dict) and good_row(r) for r in saved["results"].values())
+                # One version gave all answers: all of them name their images, or none does.
+                and len({IMAGES[0] in r for r in saved["results"].values() if "maths" in r}) < 2)
     except TwiceError as e:
         raise ValueError(f'{path.name} has "{e}" twice: nothing was changed') from None
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -422,11 +440,13 @@ def answer(job):
         maths, maths_details = ask_maths(pictures)
         network, network_details = ask_network(pictures)
     except NoImageError as e:
-        return {"maths": NO_PICTURE, "network": NO_PICTURE, "why": str(e)}
+        return {"maths": NO_PICTURE, "network": NO_PICTURE, "why": str(e),
+                "day_image": getattr(e, "day_image", None), "reference_image": None}
     except Exception as e:  # internet trouble that lasted, or a fault: run it again
         return {"error": f"{type(e).__name__}: {e}"}
     return {"maths": maths, "network": network, "why": f"{maths_details}; {network_details}",
-            "reference_day": pictures.reference.day}
+            "reference_day": pictures.reference.day, "day_image": pictures.day.item_id,
+            "reference_image": pictures.reference.item_id}
 
 
 # --- score --------------------------------------------------------------------------------
