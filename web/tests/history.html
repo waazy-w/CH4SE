@@ -20,6 +20,7 @@ function test() {
   const second = {name: 'Second', checks: [{date: '2024-03-29', status: 'leaking'}]};
   const third = {name: 'Third', checks: [{date: '2024-03-29', status: null}]};
   const view = w.setupHistory([site, second, third], '2024-06-01');
+  check(get('date-scale').childElementCount === 2, 'Only detection dates should mark the slider');
   const pin = document.createElement('a');
   pin.append(document.createElement('small'));
   view.attach(site, pin);
