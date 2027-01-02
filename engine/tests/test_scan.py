@@ -1061,6 +1061,28 @@ def test_when_the_ai_cannot_judge_the_scan_still_finishes(
     assert ("pip install -r requirements-ai.txt" in out.err) is (why == PACKAGES)
 
 
+def returned_alarm(data):
+    place = {"id": "test-site", "name": "Test", "lat": 31.6585, "lon": 5.9053, "source_url": "u"}
+    return scan.scan(place, "2019-11-20", "2019-10-06", data)[3]
+
+
+@pytest.mark.parametrize("plume", [False, True], ids=["no leak seen", "leaking"])
+@pytest.mark.parametrize("score, alarm", [
+    (0.02, True), (0.98, False), (0.98, np.True_), (0.02, np.False_)])
+def test_scan_hands_back_the_alarm_as_a_plain_yes_or_no(
+        tmp_path, scenes, ai, plume, score, alarm):
+    scenes["2019-11-20"] = fake_scene("2019-11-20", plume=plume)
+    ai.found = SimpleNamespace(score=score, alarm=alarm)
+    assert returned_alarm(tmp_path) is bool(alarm)
+
+
+@pytest.mark.parametrize("part, answer, why", CANNOT_JUDGE.values(), ids=CANNOT_JUDGE)
+def test_scan_hands_back_none_when_the_ai_cannot_judge(tmp_path, scenes, ai, part, answer, why):
+    quiet_day(scenes)
+    setattr(ai, part, answer)
+    assert returned_alarm(tmp_path) is None
+
+
 FACTS = "no wind", "cloud"  # about the day or the picture, so another try gives the same
 FAILED = {name: case for name, case in CANNOT_JUDGE.items() if name not in FACTS} | {
     "crash": ("found", OSError(LOCAL), "the network or its packages failed (OSError)")}
@@ -1197,6 +1219,19 @@ def test_without_marss2l_a_check_without_a_size_is_replaced(tmp_path, sizes):
     run(tmp_path)
     assert stored(tmp_path)["status"] == "leaking" and stored_size(tmp_path)[:3] == (None,) * 3
     assert saved_picture(tmp_path, "photo").max() == 90
+
+
+def test_a_second_scan_hands_back_its_own_alarm_or_stops(tmp_path, scenes, ai):
+    quiet_day(scenes)
+    ai.found = PLUME
+    assert returned_alarm(tmp_path) is True
+    working, ai.network = ai.network, NO_PACKAGES
+    with pytest.raises(RuntimeError, match="was kept"):
+        returned_alarm(tmp_path)
+    ai.network, ai.found = working, CANNOT_JUDGE["cloud"][1]
+    assert returned_alarm(tmp_path) is None  # not the alarm of the first scan
+    ai.network = NO_PACKAGES
+    assert returned_alarm(tmp_path) is None  # no score to keep any more
 
 
 def test_a_leak_keeps_its_size_when_the_ai_cannot_judge(tmp_path, sizes, ai):
