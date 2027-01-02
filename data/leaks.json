@@ -249,7 +249,7 @@
   },
   {
     "id": "midkiff-2024",
-    "name": "Methane source near Midkiff, Texas, USA",
+    "name": "Methane source south of Midkiff, Texas, USA",
     "lat": 31.433718,
     "lon": -101.827726,
     "source_url": "https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L",

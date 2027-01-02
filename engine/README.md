@@ -325,9 +325,14 @@ leak that was there, and how often does it raise a false alarm?
 The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
 `test.csv` in the same
 [dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
-Their licence does not allow them in this repository, so keep the lists, and the
-pick and answer files made from them, in a folder outside it. The tool refuses to
-save inside any git folder. Inside this folder, with the AI packages installed:
+Their licence, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/),
+does not fit the MIT licence of our code, so the full lists stay out of this
+repository. Only the two newer places on the website, with one leak day each, come
+from them. The [main README](../README.md#credits-and-licences) credits them.
+
+Keep the lists, and the pick and answer files made from them, in a folder outside
+this repository. The tool refuses to save inside any git folder. Inside this
+folder, with the AI packages installed:
 
     python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
     python -m ch4se.past_leaks run --pick FOLDER/pick.json --sha256 HASH --out FOLDER/answers.json
