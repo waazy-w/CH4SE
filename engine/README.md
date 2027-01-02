@@ -324,7 +324,9 @@ and failed ones are tried again. Alarms from earlier runs in the same folder sta
 on the list. A stored day is not checked again, even if the AI could not judge it.
 To do that, for example after you install the AI packages, use a new folder.
 If a value in `watch.json` is missing or wrong, the command stops before it checks
-anything and leaves the file as it is.
+anything and leaves the file as it is. It does the same if a place has two names or
+positions, in `watch.json` or between it and `leaks.json`. To check a place under
+another name or position, give it a new id or use a new folder.
 
 Use a folder for one run at a time.
 

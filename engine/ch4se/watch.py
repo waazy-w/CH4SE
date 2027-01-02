@@ -3,6 +3,7 @@
 An alarm is not a confirmed leak. A person must look at its pictures first.
 """
 import argparse
+import contextlib
 import csv
 import datetime as dt
 import json
@@ -17,7 +18,7 @@ from ch4se.detector import MAX_HIDDEN_REFERENCE
 from ch4se.images import LAUNCH
 from ch4se.methane import NO_LEAK_SEEN_MIN_STRENGTH, judge
 from ch4se.past_leaks import TwiceError, no_twice
-from ch4se.scan import DATA, ai_text, check_arguments, read_leaks, scan
+from ch4se.scan import DATA, ai_text, check_arguments, find_leak, read_leaks, scan
 
 COLUMNS = "id", "name", "lat", "lon"
 RESULTS = "watch.json"  # every finished check, so a later run can go on from there
@@ -157,6 +158,16 @@ RULES = {
 }
 
 
+def check_same_places(places, known):
+    """Raise ValueError if one of places has another name or position than in known."""
+    first = {}
+    for place in known:
+        first.setdefault(place["id"], place)
+    for place in places:
+        if place["id"] in first:
+            find_leak([first[place["id"]]], {c: place[c] for c in COLUMNS})
+
+
 def read_results(data):
     """The finished checks of earlier runs as {(id, day): result}."""
     path = data / RESULTS
@@ -176,6 +187,10 @@ def read_results(data):
         raise ValueError(f'{path} has "{e}" twice in one result, so it was left alone') from None
     except (ValueError, TypeError, AttributeError, RecursionError):
         raise ValueError(f"{path} is broken, so it was left alone") from None
+    try:
+        check_same_places(stored, stored)
+    except ValueError as e:
+        raise ValueError(f"{path} contradicts itself, so it was left alone: {e}") from None
     return results
 
 
@@ -216,8 +231,8 @@ def check_place(place, days, data):
     }
 
 
-def is_stored(result, place, data):
-    return (result is not None and all(result[c] == place[c] for c in COLUMNS)
+def is_stored(result, data):
+    return (result is not None
             and all((data / result[p]).is_file() for p in ("photo", "methane")))
 
 
@@ -309,14 +324,31 @@ class Output:
         except OSError as e:
             self.lost = e
             # The rest goes nowhere, also what Python still holds and prints at its end.
-            with open(os.devnull, "w") as nowhere:
-                os.dup2(nowhere.fileno(), self.stream.fileno())
+            with contextlib.suppress(OSError, AttributeError):  # a stream without a file
+                with open(os.devnull, "w") as nowhere:
+                    os.dup2(nowhere.fileno(), self.stream.fileno())
+
+
+def guard_output():
+    """Put an Output around stdout and stderr, but never a second one: it would see no error.
+
+    Not undone at the end: Python still prints the error of sys.exit and flushes both.
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if stream and not hasattr(stream, "lost"):  # None if it is closed
+            setattr(sys, name, Output(stream))
 
 
 def watch(places, failures, data, before=None):
     """Check the places one after another. Returns (report, number checked, stopped by Ctrl-C)."""
     results, failures, run = read_results(data), list(failures), []
-    read_leaks(data / "leaks.json")  # a broken one would make every place fail
+    leaks = read_leaks(data / "leaks.json")  # a broken one would make every place fail
+    try:
+        check_same_places(results.values(), leaks)
+    except ValueError as e:
+        raise ValueError(f"{data / RESULTS} contradicts leaks.json, so both were left alone: "
+                         f"{e}") from None
     data.mkdir(parents=True, exist_ok=True)
     total, stopped = len(places) + len(failures), False
 
@@ -334,9 +366,10 @@ def watch(places, failures, data, before=None):
             if getattr(sys.stdout, "lost", None):  # this line or the one of the last place
                 break
             try:
+                check_same_places([place], results.values())  # or the next run refuses the file
                 days = pick_days(place["lat"], place["lon"], before)
                 key = place["id"], days.day
-                stored = is_stored(results.get(key), place, data)
+                stored = is_stored(results.get(key), data)
                 if not stored:
                     results[key] = check_place(place, days, data)
             except Exception as e:  # whatever it is, the other places still get their turn
@@ -374,12 +407,17 @@ def count(text):
 
 
 def main(argv=None):
-    # Not undone at the end: Python still prints the error of sys.exit and flushes both.
-    sys.stdout, sys.stderr = (s and Output(s) for s in (sys.stdout, sys.stderr))
     try:
+        guard_output()
         command(argv)
     except KeyboardInterrupt:  # every file is whole: write() replaces it in one step
-        print("\nstopped; finished places are kept", flush=True)
+        guard_output()  # Ctrl-C may have come before it was done
+        with contextlib.suppress(KeyboardInterrupt):
+            time.sleep(0.1)  # Ctrl-C also ends the tee in `| tee log`, maybe a little later
+        message = "\nstopped; finished places are kept"
+        print(message, flush=True)
+        if not sys.stdout or sys.stdout.lost:
+            print(message, file=sys.stderr, flush=True)
         sys.exit(130)
 
 
@@ -391,7 +429,15 @@ def command(argv):
     parser.add_argument("--before", type=day,
                         help="last day to consider, YYYY-MM-DD (default: today)")
     parser.add_argument("--first", type=count, metavar="N", help="only the first N places")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as e:
+        out = sys.stdout or sys.stderr  # where --help goes
+        if out:
+            out.flush()
+        if not e.code and (not out or out.lost):
+            sys.exit(f"error: the help can't be printed: {out.lost if out else 'no output'}")
+        raise
     if sys.stdout:  # None if it is closed
         sys.stdout.reconfigure(errors="backslashreplace")  # a name may not fit its encoding
     try:
