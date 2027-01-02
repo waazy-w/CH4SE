@@ -93,6 +93,93 @@ Other assumptions:
 - The converter was made for top-of-atmosphere images. Ours are surface
   reflectance.
 
+## Effect on the climate
+
+`leak_effect(tonnes_low, tonnes_per_hour, tonnes_high, fossil=True)` in
+`ch4se/effect.py` says what a leak of that size does in one hour, and what it adds
+up to in a day, 30 days and a year if nobody stops it.
+
+You must always say `fossil`: `True` for oil, gas and coal mines, `False` for
+landfills, farms and wetlands. A landfill counted as fossil comes out 3.6 % too
+high over 20 years and 11 % too high over 100 years.
+
+**A made-up example, not a real leak:** a gas leak of 7 tonnes per hour, with a
+range of 4 to 10, rounded for people:
+
+| If it keeps leaking like this | 1 hour | 1 year |
+| --- | --- | --- |
+| Methane, tonnes | 7 (4 to 10) | 61,000 (35,000 to 88,000) |
+| CO2 that traps as much heat over 20 years, tonnes | 540 (310 to 770) | 4,700,000 (2,700,000 to 6,800,000) |
+| The same as cars driven for a year, over 20 years | 120 (67 to 170) | 1,000,000 (590,000 to 1,500,000) |
+| CO2 that traps as much heat over 100 years, tonnes | 200 (110 to 280) | 1,700,000 (980,000 to 2,500,000) |
+| The same as cars driven for a year, over 100 years | 43 (24 to 61) | 370,000 (210,000 to 540,000) |
+
+**A day, 30 days and a year are only true if the leak keeps going at this rate.
+One picture cannot show that.** Every effect with a size says so in `caution`, with
+the caution of the size itself. Always show it next to the numbers.
+
+| Figure | Value | Where from |
+| --- | --- | --- |
+| Fossil methane, 20 years | 77.4 ± 24.3 times CO2 | IPCC AR6 WG1, Table 7.15, corrected |
+| Fossil methane, 100 years | 28.1 ± 10.4 times CO2 | the same |
+| Other methane, 20 years | 74.7 ± 24.3 times CO2 | the same |
+| Other methane, 100 years | 25.3 ± 10.4 times CO2 | the same |
+| A car: a typical US passenger car, van, pickup or SUV | 4.6 tonnes of CO2 a year, from the tailpipe only | EPA: [the number](https://www.epa.gov/greenvehicles/greenhouse-gas-emissions-typical-passenger-vehicle), [which vehicles](https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references) |
+
+The IPCC chapter itself still prints 82.5 and 29.8 for fossil methane. The IPCC
+found a calculation error and
+[corrected them](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_Errata.pdf)
+(version 7 October 2025, page 3).
+
+### How sure the numbers are
+
+- **The size range is only about 68 %.** It is one standard error to each side. If
+  the errors follow a bell curve, the real size is outside it about 1 time in 3.
+  So it is not a 95 % range.
+- In this first set, low to high covers only the size of the leak. It leaves out
+  the ± of the IPCC figures, which is their 5 to 95 % range
+  ([Table 7.SM.8](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_Chapter07_SM.pdf)).
+- If the size came with a note of its own, give it as `size_note`. It is then shown
+  in `caution`. Without a size it is shown in `why`.
+
+### Only on the share of days we saw it
+
+With `days_seen=3, days_with_view=10` there is a second set of numbers, for a leak
+that is only there on the share of days we saw it. The share is 30 %, with a 95 %
+[Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
+of 11 to 60 %. A leak seen on 1 of 1 day gets 21 to 100 %.
+
+`days_with_view` counts the days with the status `leaking` or `no_leak_seen`, and
+`days_seen` only those with `leaking`. Count the day of the size too. Days that are
+`unclear` or have no picture do not count. On an `unclear` day our own maths could
+not tell, or it saw no leak but the AI did. So the day is not settled, and we leave
+it out, even when the AI did see signs of a leak.
+
+**This set can be far too low, but also too high.** Its low is no real lower limit
+and its high is no real upper limit. The 95 % range covers none of this:
+
+- **Missed leaks make it too low.** A day when the leak was there but we missed it
+  counts as a day without it. That happens a lot: in [our tests](TEST-RESULTS.md)
+  our own maths found 11 of 63 known leaks. Before the newest engine change, it
+  judged 10 leak days in test 1 and missed the leak on 6 of them, and 15 in test 2
+  and missed it on 11.
+- **Days we leave out can push it up or down.** In the same tests, also before that
+  change, our own maths could not tell on 38 of 63 leak days and on 46 of 62 days
+  without a leak. At those rates alone, a true share of 30 % reads as about 40 %, and
+  50 % as about 61 %. Where a bigger part of the leak days is left out than of the
+  days without a leak, the share gets too low.
+- **A false alarm makes it too high.** It counts as a day with the leak.
+
+In this set, low to high covers the size and the share. Low goes with low and high
+with high, which makes the range wide on purpose. It takes the clear days as a fair
+sample of all days, and a day with a leak as leaking all day at this rate.
+
+### As JSON
+
+`to_dict(effect)` gives a plain dict for JSON. `to_dict(effect, rounded=True)`
+rounds every number to two digits, halves up, to show to people. Without a size
+there is no effect, and `why` says why.
+
 ## Methane signal
 
 `methane_signal(day, clean)` in `ch4se/methane.py` compares a scene with one
@@ -278,6 +365,154 @@ Sources. We grouped, filtered and joined their data, so the list is not theirs:
   ([licence](https://ads.atmosphere.copernicus.eu/licences/licence-to-use-copernicus-products)).
   Neither the European Commission nor ECMWF is responsible for any use that may
   be made of the Copernicus information or data it contains.
+
+## Known coal mines and landfills
+
+`sources.csv` lists 4,799 coal mines in 68 countries and 13,656 landfills in 157
+countries. Open dumps count as landfills. Both kinds of place make a lot of
+methane, so the list helps to say what stands near a methane spot. **A site on
+this list is not a found leak.**
+
+To make the list again (one or two minutes; it needs the internet):
+
+    python -m ch4se.sources
+
+This reads only the parts it needs (about 67 of 310 MB) and saves only the list.
+
+Columns: `id` is the number of the site at Climate TRACE. `country` is the
+three-letter ISO code (and `XKX` for Kosovo). `lat` and `lon` have 4 digits, which
+is about 11 m. `position` says what the point is:
+
+- `site`: a point that somebody gave for the site itself.
+- `town`: only the centre of the town. The real site can be many km away.
+
+**Which points are towns.** Climate TRACE names the lists that each landfill comes
+from. We measured how far the points of each list are from the nearest town centre
+in [GeoNames](https://www.geonames.org) (towns with over 500 people). One list stands
+out: SINIR, the national list of Brazil. Half of its points are less than 0.3 km
+from a town centre, and 88% are less than 1 km. For points from OpenStreetMap half
+are more than 4.9 km away, and 2% are less than 1 km. So every site that SINIR is a
+source of is a `town`: 3,886 of the 4,128 landfills in Brazil. A few of them may be
+real positions, because we can not tell them apart. All other lists are `site`,
+and so are all coal mines: half are more than 10 km from a town centre.
+
+**One exact list.** The version of the data is fixed in `ch4se/sources.py`, and so
+is the SHA-256 of the list. If one letter in `sources.csv` is changed or a row is
+lost, the engine refuses to read it. If a download is damaged, the command says so
+and keeps the old list. For a new version of the data: change `PACKAGES` and run the
+command. It saves nothing, but prints the new SHA-256. Put that in `SHA256`, run
+it again and look at what changed in the list before you commit it.
+
+What to keep in mind:
+
+- The list is not complete. Small, new and illegal sites can be missing.
+- Climate TRACE says if a landfill is active or not. We leave that out. 1,529 of the
+  landfills are not active, but they can leak for many years.
+- Not every site is confirmed. Climate TRACE says so about the landfills from
+  OpenStreetMap: "not every location in this dataset was confirmed".
+- A position is one point, but a big mine is many km wide. We compared points with
+  Wikidata, for sites with the same name. 20 of 22 landfills were less than 1.5 km
+  apart. Of 82 coal mines, 44 were less than 1 km apart and 68 less than 10 km. Two
+  coal mines in Wyoming (USA), Rawhide and Dry Fork, are 30 and 39 km from their
+  place in OpenStreetMap.
+- We left out 4 coal mines with a wrong point. Jellinbah (Australia), Santa Maria and
+  Sierra de Arcos (both Spain) have a point in the sea, over 3,000 km from their country.
+  Weller (USA) has only whole degrees, and OpenStreetMap shows it 40 km from there.
+- Some sites are on the list twice under two names. 507 sites share their exact
+  point with another one.
+- Many names say little, such as "Dump" or "Openstreetmap Landfill".
+
+Sources. We kept one row per site and six columns, added `position`, cleaned the
+names and rounded the positions:
+
+- [Climate TRACE](https://climatetrace.org) emissions data, v5.10.0 (August 2026),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Coal mines: Piscopo,
+  Tate, Mei and Lewis (2026), WattTime and Global Energy Monitor. Landfills:
+  Runyan, Wu, Scheinwald et al. (2026), RMI and WattTime.
+- Climate TRACE took every landfill from other lists: SINIR (Brazil, 3,886
+  landfills), OpenStreetMap (3,373), INEGI (Mexico, 2,137), LMOP and GHGRP of the US
+  EPA (1,831 and 1,229), GPW, which is Global Plastic Watch (1,642), E-PRTR (Europe,
+  1,027), Waste Atlas (272), GHGRP of Canada (117) and CATF (2). Some are on two or three
+  of them. One more landfill has only its outline from OpenStreetMap.
+- `sources.csv` contains information from
+  [OpenStreetMap](https://www.openstreetmap.org/copyright)
+  (© OpenStreetMap contributors, 3,374 landfills), which is made available here under
+  the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## What kind of leak it is
+
+`ch4se/categories.py` puts a find into words. It downloads and saves nothing. Wrong
+or contradicting input is a `ValueError`, never a guess.
+
+    from ch4se import categories, places, sources
+
+    known = categories.Known(sources.read_sources() + places.read_sites())
+    near = categories.nearby(28.74, 77.16, known, radius_km=12)
+    print(categories.source_type(near).words)
+
+    landfill: Bhalaswa, less than 1 km away and 3 more inside 12 km. This is the nearest
+    site on our lists, not proof of who leaks. Our lists have few or no wells, pipelines,
+    refineries or terminals, and they miss other sites too.
+
+`places.read_sites()` needs `requirements-places.txt` and the internet, and takes a
+few minutes. Make `known` once and use it for every find: it checks the whole list, and
+after that a find takes a few thousandths of a second.
+
+- `source_type(near)` gives `oil and gas`, `coal mine`, `landfill`, `several possible`
+  or `unknown` (no site on our lists inside the radius). One satellite pixel can be
+  5.5 x 7 km, so sites of several types inside the radius are normal. Then it lists them
+  all and picks none. Every answer says what the lists miss.
+- A landfill that is only known by its town (`position` is `town`, see above) counts if
+  the town is inside the radius. Sites with a real place are named first. The words give
+  a town no distance, and then they call no site the nearest. At -7.7792, -39.9382 in
+  Brazil they are:
+
+      landfill: Bom Jardim Dump and 5 more, known only by town. Where our lists only know
+      the town, the distance is not known. This is not proof of who leaks. Our lists have
+      few or no wells, pipelines, refineries or terminals, and they miss other sites too.
+
+- Distances in the words are whole km, because a point on the lists can be some km from
+  the part of the site that leaks. `near.sites` has the exact numbers. For a `town` the
+  number there is only the distance to the town, so the website must not show it.
+- `size_class(low, middle, high)` takes tonnes per hour. It gives `below 0.1 t/h`,
+  `super-emitter size (0.1 t/h or more)` or `ultra-emitter size (above 25 t/h)`. If the
+  range crosses a limit it says so, such as
+  `super-emitter size (0.1 t/h or more), maybe below 0.1 t/h`. No size gives `None`.
+- `pattern(days_seen, days_with_view)` gives `seen on most clear days`,
+  `seen on some clear days`, `seen on one clear day` or `too few clear days to say`. It
+  uses the 95% Wilson range of the share of clear days with a leak. "Most" needs the
+  whole range at 75% or more (12 of 12 days is enough, 11 of 11 is not). "Some" and
+  "one" need the whole range below 90%.
+- `fix_first(finds)` puts the most tonnes of methane per day first: middle size x 24
+  hours x the share of clear days with a leak. Finds without a size go last, with
+  `None`.
+
+What to keep in mind:
+
+- For oil and gas the lists only have compressor stations, processing plants and gas
+  flares. Wells, pipelines, refineries and terminals are left out (a few come in as
+  another kind, such as the processing plant Sturgeon Refinery), and sites of every kind
+  are missing. So a find with only a landfill near it can still be a gas leak.
+- If only the town is known, the landfill can be inside the radius and the town outside.
+  Then the words miss it. Only landfills in Brazil have such positions.
+- A wider radius finds more types. Use the distance the gas can really come from.
+- Site names come from outside lists and can hold HTML. The website must show them as
+  text, never as HTML.
+- Super-emitter: the US EPA uses the word for "100 kg/hr of methane or greater" at or near
+  an oil and gas site, found by remote detection
+  ([40 CFR 60.5371b](https://www.law.cornell.edu/cfr/text/40/60.5371b)). We only take the
+  size, and use it for every type. So it does not mean that the EPA calls this leak one.
+  As of January 2, 2027 the rule is on hold until January 22, 2027, and on October 29, 2026
+  the EPA
+  [proposed to end the program](https://www.govinfo.gov/content/pkg/FR-2026-10-29/html/2026-22082.htm).
+- Ultra-emitter: 25 t/h is "around" the detection limit that
+  [Lauvaux et al. 2022](https://arxiv.org/abs/2105.06387) give for the TROPOMI satellite.
+  They show smaller ones too. To use "above 25" as a class is our own reading.
+- The 75% and 90% are our own choice.
+- `pattern` and `fix_first` do not look at the order of the days. Whatever they say, the
+  leak can be over by now.
+- `fix_first` uses the plain share of days. A leak seen on its only clear day counts as
+  there every day, so show the pattern next to it.
 
 ## Run the tests
 
