@@ -34,7 +34,8 @@ THRESHOLD_NOISE = 2.0          # plume pixels are this many noise units below th
 SOURCE_REACH_M = 100           # a plume must come this close to the source
 MAX_GAP_M = 60                 # patches this close to the one at the source count too, if
                                # both have NO_LEAK_SEEN_MAX_PIXELS. Set by hand on one day
-                               # of one site.
+                               # of one site. Without that minimum, specks of 1 to 4 pixels
+                               # were joined and broke two length tests.
 NEAR_SOURCE_M = 500            # radius for masked_near_source and hidden_drop
 
 

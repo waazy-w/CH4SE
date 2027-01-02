@@ -234,6 +234,30 @@ def test_gap_is_measured_in_a_straight_line():
     np.testing.assert_array_equal(p.mask, AT_SOURCE)
 
 
+def gap_m(signal, a, b, pixel_m):
+    """Straight line between the nearest pixel centres of two patches the filter left alone."""
+    np.testing.assert_array_equal(_median3(signal) < -0.05, a | b)
+    apart = np.argwhere(a)[:, None] - np.argwhere(b)[None]
+    return np.hypot(*apart.T).min() * pixel_m
+
+
+def test_diagonal_patch_within_60_m_in_a_straight_line_is_joined():
+    diagonal = patch(slice(105, 125), slice(110, 130))  # 2 rows and 2 columns: 80 m that way
+    signal = map_with(AT_SOURCE, diagonal)
+    assert gap_m(signal, AT_SOURCE, diagonal, 20) == pytest.approx(20 * np.hypot(2, 2))  # 57 m
+    p = find_plume(signal, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | diagonal)
+
+
+def test_patch_61_m_away_is_not_joined():
+    beside = patch(slice(95, 105), slice(113, 133))
+    signal = map_with(AT_SOURCE, beside)
+    pixel_m = 15.25  # no gap between 60 and 62 m exists at 20 m, 4 of these pixels are 61 m
+    assert gap_m(signal, AT_SOURCE, beside, pixel_m) == 61
+    p = find_plume(signal, pixel_m=pixel_m, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE)
+
+
 def test_every_patch_close_to_the_one_at_the_source_is_joined():
     east = patch(slice(95, 105), slice(112, 130))
     west = patch(slice(95, 105), slice(70, 94))
