@@ -263,12 +263,15 @@ dd { margin: 0; font-weight: 600 }
 #all-dates { margin-left: auto; white-space: nowrap }
 /* Some date controls display today as a placeholder even when the value is empty. */
 .history-heading:has(#all-dates[aria-pressed=true]) .date-field:not(:focus-within)::after {
-  content: 'Pick date'; position: absolute; inset: 1px; pointer-events: none;
+  content: 'mm/dd/yyyy'; position: absolute; inset: 1px; pointer-events: none;
   display: grid; place-items: center; color: var(--text); background: var(--space); border-radius: 2px;
 }
+@supports selector(input::-webkit-calendar-picker-indicator) {
+  .history-heading:has(#all-dates[aria-pressed=true]) .date-field:not(:focus-within)::after { right: 1.55em }
+}
 #end-date {
-  color-scheme: dark; color: white; background: transparent; border: 0; border-bottom: 1px solid var(--edge);
-  padding: 4px; font: inherit; width: 100%; min-width: 0; border-radius: 0;
+  color-scheme: dark; color: white; background: transparent; border: 1px solid #ffffff4d;
+  padding: 4px; font: inherit; width: 100%; min-width: 0; border-radius: 3px;
 }
 #all-dates[aria-pressed=true] { color: white; text-decoration: underline; text-underline-offset: 4px }
 .date-track { position: relative; margin-top: 3px }
