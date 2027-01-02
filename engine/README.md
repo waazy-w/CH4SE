@@ -279,6 +279,57 @@ Sources. We grouped, filtered and joined their data, so the list is not theirs:
   Neither the European Commission nor ECMWF is responsible for any use that may
   be made of the Copernicus information or data it contains.
 
+## Look for new leaks
+
+Check a list of places and get a short list of alarms to look at. Inside this
+folder:
+
+    python -m ch4se.watch places.csv --data ~/ch4se-watch
+
+The list is a CSV file with the columns `id`, `name`, `lat` and `lon`. Other
+columns are ignored, but a cell with both a line break and a comma makes its row
+fail in any column: after a lost quote, such a cell can hide the places below it.
+An id may only have lowercase letters, digits and hyphens.
+For each place it picks the newest usable day and an earlier one (see "Pick the
+days") and scans them (see "Check a place"), one place after another.
+
+- `--data` is the folder for the results. It can't be the `data/` next to the
+  website's `web/` folder in any copy of this repo, or lead into it through a
+  symlink, because the website shows that and nobody has looked at these results yet.
+- `--before 2019-11-20` sets the last day it may pick. Without it, that is today.
+- `--first 10` does only the first 10 places.
+
+**An alarm is not a confirmed leak. A person must look at the pictures first.**
+An alarm is a place that reads `leaking` or where the AI detector gives an alarm.
+
+The list is printed and saved as `alarms.txt`, strongest first:
+
+1. both our own check and the AI
+2. only the AI
+3. only our own check, and the AI could not judge
+4. only our own check, and the AI saw nothing
+
+Within each group the highest AI score comes first. This order is our choice, not
+a measured accuracy. Below the alarms it counts the places where nothing was
+seen, those it could not judge and those that failed. Only the first of these
+means that we looked, and it does not prove that there is no leak. A place also
+counts as "could not judge" if nothing was seen but more than 35% of the earlier
+day is hidden.
+
+If a place fails, the run goes on. Ctrl-C keeps what is finished. If the output
+can't be printed any more, for example because you quit `less`, the run finishes
+and saves the place it is at and then stops with an error. Run the same command
+again to go on: places whose day is already in `watch.json` are skipped
+and failed ones are tried again. Alarms from earlier runs in the same folder stay
+on the list. A stored day is not checked again, even if the AI could not judge it.
+To do that, for example after you install the AI packages, use a new folder.
+If a value in `watch.json` is missing or wrong, the command stops before it checks
+anything and leaves the file as it is. It does the same if a place has two names or
+positions, in `watch.json` or between it and `leaks.json`. To check a place under
+another name or position, give it a new id or use a new folder.
+
+Use a folder for one run at a time.
+
 ## Run the tests
 
     pytest              # quick tests, no internet

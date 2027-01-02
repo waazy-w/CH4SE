@@ -1,12 +1,26 @@
-"""Offline tests of the files the watch reads and writes."""
+"""Offline tests of the watch command: fake days and scenes, the real scan."""
 
 import datetime as dt
+import fcntl
+import io
 import json
 import os
+import select
+import signal
+import sys
+import termios
+import time
+from pathlib import Path
+from subprocess import DEVNULL, PIPE, STDOUT, Popen
+from subprocess import run as run_program
+from types import SimpleNamespace
 
 import pytest
+from test_scan import NO_PACKAGES, NO_PLUME, PLUME, ai, fake_scene  # noqa: F401 (ai is a fixture)
 
 from ch4se import scan, watch
+from ch4se.days import Days, NoDayError
+from ch4se.detector import UnusableImageError
 
 DAY, CLEAN = "2026-12-20", "2026-12-10"
 RESULT = {"id": "a", "name": "Place 1", "lat": 1.0, "lon": 5.0, "day": DAY, "clean": CLEAN,
@@ -165,11 +179,24 @@ def test_a_normal_or_missing_folder_is_fine(tmp_path):
 
 
 def test_good_results_are_read(tmp_path):
-    other = {**RESULT, "day": "2026-12-25", "name": "N\u00e4me", "score": None, "ai_alarm": None,
+    one = {**RESULT, "name": "N\u00e4me"}
+    other = {**one, "day": "2026-12-25", "score": None, "ai_alarm": None,
              "ai": "the AI could not judge: cloud", "photo": "images/a/2026-12-25-photo.png",
              "methane": "images/a/2026-12-25-methane.png"}
-    (tmp_path / watch.RESULTS).write_text(json.dumps([RESULT, other]), encoding="utf-8")
-    assert watch.read_results(tmp_path) == {("a", DAY): RESULT, ("a", "2026-12-25"): other}
+    (tmp_path / watch.RESULTS).write_text(json.dumps([one, other]), encoding="utf-8")
+    assert watch.read_results(tmp_path) == {("a", DAY): one, ("a", "2026-12-25"): other}
+
+
+@pytest.mark.parametrize("key, value", [("name", "Place 2"), ("lat", 9.0), ("lon", 6.0)])
+def test_one_place_with_two_names_or_positions_is_refused(tmp_path, key, value):
+    other = {**RESULT, "day": "2026-12-25", "photo": "images/a/2026-12-25-photo.png",
+             "methane": "images/a/2026-12-25-methane.png"}
+    path = tmp_path / watch.RESULTS
+    path.write_text(json.dumps([RESULT, other]))
+    assert len(watch.read_results(tmp_path)) == 2
+    path.write_text(json.dumps([RESULT, {**other, key: value}]))
+    with pytest.raises(ValueError, match=f"contradicts itself, so it was left alone: a .* {key} "):
+        watch.read_results(tmp_path)
 
 
 def test_no_file_means_no_results(tmp_path):
@@ -281,6 +308,15 @@ def test_the_ai_text_must_match_the_score_and_the_alarm(tmp_path, score, ai_alar
                   score=score, ai_alarm=ai_alarm, ai=ai)
 
 
+@pytest.mark.parametrize("ai_alarm", [True, False])
+@pytest.mark.parametrize("score, good", [
+    (0.0, True), (1.0, True), (-0.001, False), (-5.0, False), (1.001, False), (1.9, False),
+    (5.0, False)])
+def test_a_score_outside_0_to_1_is_refused_with_a_matching_text(tmp_path, score, ai_alarm, good):
+    check_reading(tmp_path, good, score=score, ai_alarm=ai_alarm,
+                  ai=scan.ai_text(score, ai_alarm))
+
+
 @pytest.mark.parametrize("changes, good", [
     ({"hidden": 0.3}, True), ({"hidden": 0.3001}, False),
     ({"clean_hidden": 0.9999}, True), ({"clean_hidden": 1.0}, False),
@@ -341,3 +377,1183 @@ def test_a_write_that_fails_keeps_the_old_file(tmp_path):
     with pytest.raises(UnicodeEncodeError):
         watch.write(path, "new \ud800")
     assert path.read_text() == "old"
+
+
+def test_the_file_is_whole_at_every_moment_of_a_write(tmp_path):
+    """It looks after every single call that write() makes, as the website could."""
+    path, seen = tmp_path / "x.json", []
+    path.write_text("old")
+    os.link(path, tmp_path / "the old file")  # shows if somebody writes into it
+
+    def look(*args):
+        seen.append(path.read_text() if path.exists() else "missing")
+
+    before = sys.getprofile()
+    sys.setprofile(look)
+    try:
+        watch.write(path, "new")
+    finally:
+        sys.setprofile(before)
+    assert set(seen) == {"old", "new"}
+    assert (tmp_path / "the old file").read_text() == "old"
+
+
+@pytest.fixture
+def world(monkeypatch, tmp_path, ai):  # noqa: F811
+    """Places a, b, c ... at lat 1, 2, 3 ... Set days, plumes, cloudy and ai_finds per lat.
+
+    days[lat] is a Days or an exception. scanned lists the lats that were downloaded.
+    """
+    fake = SimpleNamespace(days={}, plumes=set(), cloudy=set(), ai_finds={},
+                           scanned=[], picked=[], ai=ai, data=tmp_path / "out",
+                           csv=tmp_path / "places.csv")
+
+    def pick_days(lat, lon, before=None):
+        fake.picked.append((lat, before))
+        found = fake.days.get(lat, days())
+        if isinstance(found, BaseException):
+            raise found
+        return found
+
+    def load_scene(lat, lon, day, tile=None):
+        if day not in (d.clean for d in [days(), *fake.days.values()] if isinstance(d, Days)):
+            fake.scanned.append(lat)
+            ai.found = fake.ai_finds.get(lat, NO_PLUME)
+            return fake_scene(day, plume=lat in fake.plumes, cloudy=lat in fake.cloudy)
+        return fake_scene(day)
+
+    monkeypatch.setattr(watch, "pick_days", pick_days)
+    monkeypatch.setattr(scan, "load_scene", load_scene)
+    return fake
+
+
+def days(day=DAY, clean=CLEAN, hidden=0.0, clean_hidden=0.0):
+    return Days(day, clean, "31SGR", 8, hidden, clean_hidden)
+
+
+def write_places(world, count):
+    rows = [f"{chr(96 + n)},Place {n},{n},5" for n in range(1, count + 1)]
+    world.csv.write_text("id,name,lat,lon\n" + "\n".join(rows) + "\n")
+
+
+def run(world, *options, code=None):
+    """Run the command. code is the expected exit code or message, None for success."""
+    arguments = [str(world.csv), "--data", str(world.data), *options]
+    if code is None:
+        return watch.main(arguments)
+    with pytest.raises(SystemExit) as stop:
+        try:
+            watch.main(arguments)
+        except KeyboardInterrupt:  # it would end all the tests
+            pytest.fail("Ctrl-C ends in a traceback")
+    if isinstance(code, int):
+        assert stop.value.code == code
+    else:
+        assert code in str(stop.value.code)
+
+
+def alarms(world):
+    return (world.data / watch.ALARMS).read_text()
+
+
+def counts(world):
+    """{label: number} of the lines at the end of the list."""
+    found = {}
+    for line in alarms(world).split("Places in this run", 1)[1].splitlines()[1:]:
+        label, _, number = line.partition(":")
+        if number.split() and number.split()[0].isdigit():
+            found[label.strip()] = int(number.split()[0])
+    return found
+
+
+def order(world):
+    """The ids on the list, top first."""
+    return [line.split("(")[1].split(")")[0]
+            for line in alarms(world).splitlines() if line[:1].isdigit()]
+
+
+def stored(world):
+    return {r["id"]: r for r in json.loads((world.data / watch.RESULTS).read_text())}
+
+
+def files(world):
+    """{path: content} of everything in the folder."""
+    return {p: p.read_bytes() for p in world.data.rglob("*") if p.is_file()}
+
+
+def found(score, alarm):
+    return SimpleNamespace(score=score, alarm=alarm)
+
+
+def test_the_strongest_alarms_come_first(world):
+    write_places(world, 7)
+    world.plumes = {1, 2, 3, 6}
+    world.ai_finds = {
+        1: found(0.1, False),                          # only our check, the AI disagrees
+        2: UnusableImageError("cloud"),                # only our check, the AI can't tell
+        3: found(0.80, True), 6: found(0.95, True),    # both
+        4: found(0.99, True), 5: found(0.999, True),   # only the AI
+        7: found(0.97, False),                         # a high score is not an alarm
+    }
+    run(world)
+    assert order(world) == ["f", "c", "e", "d", "b", "a"]
+    assert counts(world) == {"checked": 7, "alarm": 6, "nothing seen": 1, "could not judge": 0,
+                             "failed, not checked": 0}
+
+
+@pytest.mark.parametrize("wording", ["reworded", "reworded, alarm", "reworded, no alarm"])
+def test_a_new_wording_of_the_ai_text_changes_nothing_else(world, monkeypatch, wording):
+    for module in (scan, watch):  # the same function writes the text and checks a stored one
+        monkeypatch.setattr(module, "ai_text", lambda score, alarm, why="": wording)
+    write_places(world, 6)
+    world.plumes = {1, 2, 3}
+    cannot = UnusableImageError("cloud")
+    world.ai_finds = {1: found(0.1, False), 2: cannot, 3: found(0.8, True),
+                      4: found(0.9, True), 5: found(0.97, False), 6: cannot}
+    run(world)
+    assert order(world) == ["c", "d", "b", "a"]
+    assert {k: r["ai_alarm"] for k, r in stored(world).items()} == {
+        "a": False, "b": None, "c": True, "d": True, "e": False, "f": None}
+    assert counts(world)["alarm"] == 4 and counts(world)["nothing seen"] == 2
+    assert "(in 1 of them the AI could not judge)" in alarms(world)
+    assert alarms(world).count(f"; {wording}\n") == 4
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [] and order(world) == ["c", "d", "b", "a"]
+
+
+def test_without_a_score_the_stronger_signal_comes_first():
+    def alarm(leak_id, strength):
+        return {"id": leak_id, "day": DAY, "status": "leaking", "score": None,
+                "ai_alarm": None, "plume_strength": strength}
+
+    weak, strong = alarm("a", -3.0), alarm("b", -9.0)
+    assert sorted([weak, strong], key=watch.strength) == [strong, weak]
+
+
+def test_an_alarm_says_what_a_person_needs(world, capsys):
+    write_places(world, 1)
+    world.plumes, world.ai_finds = {1}, {1: PLUME}
+    world.days[1] = days(hidden=0.125, clean_hidden=0.02)
+    run(world)
+    text = alarms(world)
+    for part in ("Place 1 (a), 1.0, 5.0", f"day {DAY}, 12.5% hidden",
+                 f"earlier day {CLEAN}, 2.0% hidden", "status leaking, AI score 0.98",
+                 "why: our own check saw a large patch", "An alarm is not a confirmed leak",
+                 "A person must look at the pictures first."):
+        assert part in text
+    for kind in ("photo", "methane"):
+        picture = world.data.resolve() / f"images/a/{DAY}-{kind}.png"
+        assert str(picture) in text and picture.is_file()
+    out = capsys.readouterr().out
+    assert text in out
+    assert "found a leak" not in (text + out).lower()
+
+
+def test_an_ai_alarm_alone_is_on_the_list(world):
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    assert order(world) == ["a"]
+    assert "status unclear" in alarms(world) and "our own check saw nothing; AI" in alarms(world)
+
+
+@pytest.mark.parametrize("failure", [
+    NoDayError("too cloudy"), RuntimeError("catalogue search failed"), OSError("bad image"),
+    KeyError("grid:code")])
+def test_one_failing_place_does_not_stop_the_others(world, failure):
+    write_places(world, 3)
+    world.days[2] = failure
+    run(world)
+    assert world.scanned == [1, 3]
+    assert counts(world)["checked"] == 2 and counts(world)["failed, not checked"] == 1
+    assert f"- b: {type(failure).__name__}: " in alarms(world)
+    assert str(failure.args[0]) in alarms(world)
+
+
+def test_a_failing_scan_does_not_stop_the_others(world):
+    write_places(world, 3)
+    world.ai_finds = {2: ValueError("odd image")}
+    run(world)
+    assert set(stored(world)) == {"a", "c"}
+    assert "- b: ValueError: odd image" in alarms(world)
+
+
+def test_when_every_place_fails_the_command_fails(world):
+    write_places(world, 2)
+    world.days = {1: NoDayError("cloud"), 2: NoDayError("cloud")}
+    run(world, code="no place could be checked")
+    assert counts(world)["checked"] == 0 and counts(world)["failed, not checked"] == 2
+
+
+def test_running_again_skips_stored_places_and_retries_failed_ones(world):
+    write_places(world, 3)
+    world.plumes, world.days[2] = {1}, NoDayError("too cloudy")
+    run(world)
+    del world.days[2]
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [2]
+    assert counts(world)["checked"] == 3 and counts(world)["failed, not checked"] == 0
+    assert order(world) == ["a"] and "earlier run" not in alarms(world)
+
+
+def test_a_newer_day_is_scanned_and_the_old_alarm_stays(world):
+    write_places(world, 1)
+    world.plumes = {1}
+    run(world)
+    world.plumes, world.days[1] = set(), days("2026-12-25", DAY)
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [1]
+    assert "1. [earlier run] Place 1 (a)" in alarms(world)
+    assert "ALARMS TO LOOK AT: 1 (1 from earlier runs)" in alarms(world)
+    assert counts(world)["alarm"] == 0 and counts(world)["nothing seen"] == 1
+
+
+def test_a_failure_does_not_remove_an_old_alarm(world):
+    write_places(world, 2)
+    world.plumes = {1}
+    run(world)
+    world.days[1] = RuntimeError("no network")
+    run(world)
+    assert order(world) == ["a"] and counts(world)["failed, not checked"] == 1
+
+
+def test_a_lost_picture_is_made_again(world):
+    write_places(world, 2)
+    run(world)
+    (world.data / f"images/b/{DAY}-photo.png").unlink()
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [2]
+
+
+def test_a_moved_place_is_not_taken_as_stored(world):
+    write_places(world, 2)
+    run(world)
+    world.csv.write_text("id,name,lat,lon\na,Place 1,9,5\nb,Place 2,2,5\n")
+    run(world)
+    assert "- a: ValueError: a is already stored and its lat is 1.0, not 9.0" in alarms(world)
+
+
+def test_a_moved_place_keeps_its_old_alarm_also_without_leaks_json(world):
+    write_places(world, 2)
+    world.plumes = {1}
+    run(world)
+    (world.data / "leaks.json").unlink()
+    good = world.csv.read_text()
+    world.csv.write_text("id,name,lat,lon\na,Place 1,9,5\nb,Place 2,2,5\n")
+    world.days = {n: days("2026-12-25", DAY) for n in (1, 2, 9)}
+    world.scanned.clear()
+    run(world)
+    assert "- a: ValueError: a is already stored and its lat is 1.0, not 9.0" in alarms(world)
+    assert world.scanned == [2] and order(world) == ["a"] and stored(world)["a"]["lat"] == 1
+
+    world.csv.write_text(good)  # the file can still be used
+    run(world)
+    assert world.scanned == [2, 1] and counts(world)["checked"] == 2
+
+
+@pytest.mark.parametrize("key, value", [("name", "Place 2"), ("lat", 9.0), ("lon", 6.0)])
+@pytest.mark.parametrize("change", ["one of two days", "every day"])
+def test_a_place_edited_in_the_results_only_is_refused(world, key, value, change):
+    """It must not replace the old result, also not if the list of places has the same edit."""
+    write_places(world, 1)
+    world.plumes = {1}
+    run(world)
+    if change == "one of two days":
+        world.days[1] = days("2026-12-25", DAY)
+        run(world)
+        why = "watch.json contradicts itself, so it was left alone: a is"
+    else:
+        why = "watch.json contradicts leaks.json, so both were left alone: a is"
+    path = world.data / watch.RESULTS
+    *others, last = json.loads(path.read_text())
+    path.write_text(json.dumps([*others, {**last, key: value}]))
+    before = files(world)
+    world.picked.clear()
+    place = {"id": "a", "name": "Place 1", "lat": 1, "lon": 5}
+    for row in (place, {**place, key: value}):
+        world.csv.write_text("id,name,lat,lon\n" + ",".join(map(str, row.values())) + "\n")
+        run(world, code=why)
+        assert files(world) == before and world.picked == []
+
+
+def test_a_name_typed_another_way_is_still_the_same_place(world):
+    """Two Unicode forms of one name: scan() accepts both, so the results must too."""
+    write_places(world, 1)
+    one_letter, two_signs = "N\u00e4me", "Na\u0308me"
+    world.plumes = {1}
+    for day, name in ((DAY, one_letter), ("2026-12-25", two_signs)):
+        world.csv.write_text(f"id,name,lat,lon\na,{name},1,5\n", encoding="utf-8")
+        world.days[1] = days(day)
+        run(world)
+    assert [r["name"] for r in json.loads((world.data / watch.RESULTS).read_text())] == [
+        one_letter, two_signs]
+    world.scanned.clear()
+    before = files(world)
+    for day in (DAY, "2026-12-25"):
+        world.days[1] = days(day)
+        run(world)
+    assert world.scanned == [] and counts(world)["checked"] == 1
+    assert files(world)[world.data / watch.RESULTS] == before[world.data / watch.RESULTS]
+
+
+@pytest.mark.parametrize("during", ["pick", "scan"])
+def test_ctrl_c_keeps_what_is_finished(world, during):
+    write_places(world, 4)
+    world.plumes = {1}
+    if during == "pick":
+        world.days[3] = KeyboardInterrupt()
+    else:
+        world.ai_finds[3] = KeyboardInterrupt()
+    run(world, code=130)
+    assert set(stored(world)) == {"a", "b"} and order(world) == ["a"]
+    assert counts(world)["checked"] == 2 and counts(world)["not reached"] == 2
+    assert not list(world.data.rglob("*.tmp"))
+
+    world.days.clear(), world.ai_finds.clear(), world.scanned.clear()
+    run(world)
+    assert world.scanned == [3, 4] and counts(world)["checked"] == 4
+
+
+def ctrl_c_at(monkeypatch, name, call, half=False):
+    """Ctrl-C at this call of watch.<name>. half leaves half of the file that it writes."""
+    real, calls = getattr(watch, name), []
+
+    def stop(*args):
+        calls.append(args)
+        if len(calls) != call:
+            return real(*args)
+        if half:
+            args[0].with_name(args[0].name + ".tmp").write_text(args[1][:40])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch, name, stop)
+
+
+@pytest.mark.parametrize("name", [
+    "check_data_folder", "read_places", "read_results", "read_leaks"])
+def test_ctrl_c_before_the_first_place_ends_the_same_way(world, monkeypatch, capsys, name):
+    write_places(world, 2)
+    ctrl_c_at(monkeypatch, name, 1)
+    run(world, code=130)
+    assert capsys.readouterr().out == "\nstopped; finished places are kept\n"
+    assert world.picked == [] and not world.data.exists()
+
+
+@pytest.mark.parametrize("call", [1, 2])
+def test_ctrl_c_while_the_output_is_wrapped_ends_the_same_way(world, monkeypatch, capsys, call):
+    ctrl_c_at(monkeypatch, "Output", call)
+    run(world, code=130)
+    assert capsys.readouterr() == ("\nstopped; finished places are kept\n", "")
+    assert world.picked == [] and not world.data.exists()
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_ctrl_c_waits_a_moment_for_a_tee_that_ends_later(world, monkeypatch, capsys, again):
+    """again: a second Ctrl-C during this wait."""
+    write_places(world, 2)
+    world.days[2] = KeyboardInterrupt()
+    reader, writer = os.pipe()
+
+    def sleep(seconds):
+        os.close(reader)
+        if again:
+            raise KeyboardInterrupt
+
+    with open(writer, "w") as out:
+        monkeypatch.setattr(sys, "stdout", out)
+        monkeypatch.setattr(watch.time, "sleep", sleep)
+        run(world, code=130)
+    assert capsys.readouterr().err.endswith("\nstopped; finished places are kept\n")
+    assert set(stored(world)) == {"a"}
+
+
+@pytest.mark.parametrize("stopped_before", [False, True])
+@pytest.mark.parametrize("name, call", [("write", 5), ("write", 6), ("report", 3), ("print", 1)])
+def test_ctrl_c_at_the_end_ends_the_same_way(world, monkeypatch, capsys,
+                                             name, call, stopped_before):
+    """a and b take 4 writes and 2 reports. stopped_before: the second Ctrl-C of this run."""
+    write_places(world, 3)
+    world.plumes = {1}
+    world.days[3] = KeyboardInterrupt() if stopped_before else NoDayError("cloud")
+    if name == "print":
+        def stop(*args, **kwargs):
+            if "ALARMS TO LOOK AT" in str(args):
+                raise KeyboardInterrupt
+            print(*args, **kwargs)
+
+        monkeypatch.setattr(watch, "print", stop, raising=False)
+    else:
+        more = 0 if stopped_before else 2 if name == "write" else 1  # the failed place saves too
+        ctrl_c_at(monkeypatch, name, call + more, half=name == "write")
+    run(world, code=130)
+    assert capsys.readouterr().out.count("\nstopped; finished places are kept\n") == 1
+    assert set(stored(world)) == {"a", "b"} and order(world) == ["a"]
+
+    monkeypatch.setattr(watch, "print", print, raising=False)
+    world.days.clear(), world.scanned.clear()
+    run(world)
+    assert world.scanned == [3] and set(stored(world)) == {"a", "b", "c"}
+    assert not list(world.data.rglob("*.tmp"))
+
+
+def test_the_signal_is_stored_as_measured(world, monkeypatch):
+    real, seen = watch.judge, []
+    monkeypatch.setattr(watch, "judge", lambda plume: seen.append(plume.strength) or real(plume))
+    write_places(world, 2)
+    world.plumes = {1}
+    run(world)
+    assert [r["plume_strength"] for r in stored(world).values()] == seen
+    assert seen[0] != round(seen[0], 6)  # so a rounded one would differ
+
+
+def test_results_of_places_on_another_list_are_kept(world):
+    write_places(world, 2)
+    world.plumes = {1}
+    run(world)
+    first = stored(world)
+    world.csv.write_text("id,name,lat,lon\nc,Place 3,3,5\n")
+    run(world)
+    assert set(stored(world)) == {"a", "b", "c"}
+    assert {k: r for k, r in stored(world).items() if k != "c"} == first
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    """A stand-in for a checkout of the repo, so a broken rule cannot touch the real one."""
+    (tmp_path / "repo/web").mkdir(parents=True)
+    (tmp_path / "repo/web/index.html").touch()
+    (tmp_path / "repo/engine/ch4se").mkdir(parents=True)
+    (tmp_path / "repo/engine/ch4se/scan.py").touch()
+    (tmp_path / "repo/data/images").mkdir(parents=True)
+    return tmp_path / "repo"
+
+
+@pytest.mark.parametrize("way", ["absolute", "relative", "symlink", "inside", "images symlink",
+                                 "symlink above"])
+def test_the_repos_data_folder_is_refused(world, checkout, tmp_path, monkeypatch, way):
+    write_places(world, 1)
+    monkeypatch.chdir(checkout / "engine")
+    data, link = checkout / "data", tmp_path / "link"
+    if way == "symlink":
+        link.symlink_to(data)
+    elif way == "symlink above":
+        link.symlink_to(checkout)
+    elif way == "images symlink":
+        link.mkdir()
+        (link / "images").symlink_to(data / "images")
+    world.data = {"absolute": data, "relative": "../data", "inside": data / "new",
+                  "symlink above": link / "data"}.get(way, link)
+    run(world, code="must not be the repo's own data folder")
+    assert world.picked == []
+    assert [p.name for p in data.rglob("*")] == ["images"]
+
+
+def test_another_folder_named_data_is_fine(world, tmp_path):
+    write_places(world, 1)
+    world.data = tmp_path / "data"
+    run(world)
+    assert set(stored(world)) == {"a"}
+
+
+@pytest.mark.parametrize("name", ["engine/data", "data"])
+def test_a_data_folder_that_no_website_shows_is_fine(world, checkout, monkeypatch, name):
+    write_places(world, 1)
+    for folder in (checkout, checkout / "engine"):
+        (folder / "README.md").write_text("# CH4SE\n")
+    if name == "data":  # a copy without the website
+        (checkout / "web/index.html").unlink()
+    monkeypatch.chdir((checkout / name).parent)
+    world.data = Path("data")
+    run(world)
+    assert set(stored(world)) == {"a"}
+
+
+def test_two_dots_after_a_symlink_start_where_it_leads(world, website, tmp_path):
+    write_places(world, 1)
+    (tmp_path / "link").symlink_to(website / "data/images")
+    world.data = tmp_path / "link/../new"  # this is website/data/new
+    run(world, code="must not be the repo's own data folder")
+    assert world.picked == [] and [p.name for p in (website / "data").rglob("*")] == ["images"]
+
+
+def test_data_is_required(world, capsys):
+    write_places(world, 1)
+    with pytest.raises(SystemExit):
+        watch.main([str(world.csv)])
+    assert "--data" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("row, why", [
+    ("b,Place 2,north,5", "position is not a number"),
+    ("b,Place 2,nan,5", "position is out of range"),
+    ("b,Place 2,91,5", "position is out of range"),
+    ("B 2,Place 2,2,5", "id may only have lowercase"),
+    ("../b,Place 2,2,5", "id may only have lowercase"),
+    ("b,,2,5", "it has no name"),
+    ("b,Place 2,2", "it has 3 cells, the header has 4"),
+    ("b,Place 2,Algeria,2,5", "it has 5 cells, the header has 4"),
+    ("a,Place 2,2,5", "line 2 already uses this id"),
+])
+def test_a_bad_row_is_listed_and_the_rest_is_checked(world, row, why):
+    world.csv.write_text(f"id,name,lat,lon\na,Place 1,1,5\n{row}\n\n,,,\nc,Place 3,3,5\n")
+    run(world)
+    assert world.scanned == [1, 3]
+    assert f"- line 3, {row.split(',')[0]}: {why}" in alarms(world)
+    assert "Places in this run: 3\n" in alarms(world)
+    assert counts(world)["failed, not checked"] == 1
+
+
+def test_a_place_swallowed_by_a_lost_quote_is_not_lost_silently(world):
+    world.csv.write_text('id,name,lat,lon\na,Place 1,1,5\nb,"Place 2,2,5\nc,Place 3",3,5\n')
+    run(world)
+    assert world.scanned == [1]
+    assert "- line 4, b: a cell goes on over more than one line" in alarms(world)
+
+
+@pytest.mark.parametrize("text, why", [
+    ("", "must have one column each"),
+    ("id,name,lat\na,Place 1,1\n", "must have one column each"),
+    ("id,name,lat,lon,lat\na,Place 1,1,5,2\n", "must have one column each"),
+    ("id,name,lat,lon\n", "has no places"),
+    ("id,name,lat,lon\n,,,\n\n", "has no places"),
+    ('id,name,lat,lon\na,"Place 1,1,5\nb,Place 2,2,5\n', "is not a readable CSV file"),
+])
+def test_an_empty_or_wrong_list_is_an_error(world, text, why):
+    world.csv.write_text(text)
+    run(world, code=why)
+    assert not world.data.exists()
+
+
+def test_an_earlier_day_that_is_too_hidden_never_reads_as_nothing_seen(world):
+    write_places(world, 3)
+    for lat, share in ((1, 0.35), (2, 0.36), (3, 0.36)):
+        world.days[lat] = days(clean_hidden=share)
+    world.plumes = {3}
+    world.ai_finds = {n: UnusableImageError("cloud on the earlier day") for n in (1, 2, 3)}
+    run(world)
+    assert stored(world)["b"]["status"] == "no_leak_seen"
+    assert counts(world) == {"checked": 3, "alarm": 1, "nothing seen": 1, "could not judge": 1,
+                             "failed, not checked": 0}
+    assert f"- b: day {DAY}, 0.0% hidden; earlier day {CLEAN}, 36.0% hidden; " in alarms(world)
+    assert "much of the earlier day is hidden, so the comparison is weak" in alarms(world)
+
+
+def test_an_unclear_result_is_not_nothing_seen(world):
+    write_places(world, 1)
+    world.cloudy = {1}
+    run(world)
+    assert counts(world)["could not judge"] == 1 and counts(world)["nothing seen"] == 0
+
+
+def test_without_the_ai_packages_it_works_and_says_so(world):
+    write_places(world, 3)
+    world.plumes, world.ai.network = {2}, NO_PACKAGES
+    run(world)
+    assert order(world) == ["b"] and "AI score none" in alarms(world)
+    assert "nothing seen:      2 (in 2 of them the AI could not judge)" in alarms(world)
+    assert world.ai.calls == []
+
+
+def test_before_and_first_are_passed_on(world):
+    write_places(world, 3)
+    run(world, "--before", "2026-12-21", "--first", "2")
+    assert world.picked == [(1.0, "2026-12-21"), (2.0, "2026-12-21")]
+    assert "Places in this run: 2\n" in alarms(world)
+
+
+@pytest.mark.parametrize("options", [("--before", "2026-02-30"), ("--before", "20261221"),
+                                     ("--first", "0"), ("--first", "-1")])
+def test_bad_options_are_refused(world, options):
+    write_places(world, 1)
+    run(world, *options, code=2)
+    assert world.picked == []
+
+
+@pytest.mark.parametrize("name", [watch.RESULTS, "leaks.json"])
+@pytest.mark.parametrize("text", ["{", '[{"id": "a"}]', "[1]", "{}", '""'])
+def test_a_broken_file_is_left_alone(world, name, text):
+    write_places(world, 1)
+    world.data.mkdir()
+    (world.data / name).write_text(text)
+    run(world, code="is broken, so it was left alone")
+    assert (world.data / name).read_text() == text and world.picked == []
+
+
+@pytest.mark.parametrize("text", [
+    'a,Place 1,1,5,"lost\nb,Place 2,2,5,ok"\n',
+    'a,Place 1,1,5,"12 inch\nb,Place 2,2,5,12"\n',
+    'a,Place 1,1,5,x,"lost\nb,Place 2,2,5,ok"\n',
+    'a,Place 1,1,5,"lost\rb,Place 2,2,5,ok"\n',
+])
+def test_a_place_swallowed_in_another_column_is_not_lost_silently(world, text):
+    world.csv.write_text(f"id,name,lat,lon,note\n{text}c,Place 3,3,5,x\n")
+    run(world)
+    assert world.scanned == [3]
+    assert "- line 3, a: a cell goes on over more than one line" in alarms(world)
+
+
+def test_a_place_swallowed_by_the_header_is_not_lost_silently(world):
+    world.csv.write_text('id,name,lat,lon,"note\na,Place 1,1,5,x"\nb,Place 2,2,5,x\n')
+    run(world, code="goes on over more than one line")
+    assert world.picked == []
+
+
+@pytest.mark.parametrize("name", ["data", "DATA", "Data/Images", "data/new", "out/../data"])
+def test_the_data_folder_of_a_website_only_copy_is_refused(world, website, name):
+    write_places(world, 1)
+    (website / "out").mkdir()
+    world.data = website / name
+    run(world, code="must not be the repo's own data folder")
+    assert world.picked == [] and [p.name for p in (website / "data").rglob("*")] == ["images"]
+
+
+@pytest.mark.parametrize("name", ["images", "images/a", "images/a/x.png.tmp", "watch.json.tmp"])
+def test_a_symlink_inside_the_folder_into_the_data_folder_is_refused(world, website, name):
+    write_places(world, 1)
+    link = world.data / name
+    link.parent.mkdir(parents=True)
+    link.symlink_to(website / "data/images")
+    run(world, code="must not be the repo's own data folder")
+    assert world.picked == []
+
+
+@pytest.mark.parametrize("name", ["Images/a", "IMAGES/A", f"Images/a/{DAY}-photo.png.tmp"])
+def test_a_symlink_in_a_folder_spelled_another_way_is_refused(world, website, name):
+    write_places(world, 1)
+    link = world.data / name
+    link.parent.mkdir(parents=True)
+    if not (world.data / "images").exists():
+        pytest.skip("here Images and images are two folders, and only images is used")
+    target = website / "data/images"
+    link.symlink_to(target / "x.png" if link.suffix else target)
+    before = sorted(world.data.rglob("*"))
+    run(world, code="must not be the repo's own data folder")
+    assert world.picked == [] and sorted(world.data.rglob("*")) == before
+    assert [p.name for p in (website / "data").rglob("*")] == ["images"]
+
+
+def test_a_pictures_folder_that_cannot_be_listed_is_refused(world, website):
+    write_places(world, 1)
+    pictures = world.data / "images"
+    pictures.mkdir(parents=True)
+    (pictures / "a").symlink_to(website / "data/images")
+    pictures.chmod(0o300)  # files can be written in it, but the symlink can't be seen
+    try:
+        if os.access(pictures, os.R_OK):
+            pytest.skip("this user can read every folder")
+        run(world, code="Permission denied")
+    finally:
+        pictures.chmod(0o700)
+    assert world.picked == [] and [p.name for p in world.data.iterdir()] == ["images"]
+    assert [p.name for p in (website / "data").rglob("*")] == ["images"]
+
+
+@pytest.mark.parametrize("way", ["its name", "a link to it", "where it leads"])
+def test_a_data_folder_that_is_a_symlink_is_refused(world, website, tmp_path, monkeypatch, way):
+    write_places(world, 1)
+    store, link = tmp_path / "store", tmp_path / "link"
+    (website / "data").rename(store)
+    (website / "data").symlink_to("../store")
+    link.symlink_to(website / "data")
+    world.data = {"its name": website / "data", "a link to it": link / "new"}.get(way, store)
+    if way == "where it leads":  # only known for the copy that is running
+        monkeypatch.setattr(watch, "DATA", website / "data")
+    run(world, code="must not be the repo's own data folder")
+    assert world.picked == [] and [p.name for p in store.rglob("*")] == ["images"]
+
+
+@pytest.mark.parametrize("name", ["../out", "../../other/data"])
+def test_other_folders_can_be_used_twice(world, website, tmp_path, monkeypatch, name):
+    write_places(world, 1)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other/README.md").write_text("# Something else\n")
+    monkeypatch.chdir(website / "data")
+    world.data = type(tmp_path)(name)
+    run(world)
+    run(world)
+    assert world.scanned == [1] and set(stored(world)) == {"a"}
+
+
+def test_the_list_says_that_nothing_seen_is_no_proof(world):
+    write_places(world, 1)
+    run(world)
+    assert "Nothing seen does not prove that there is no leak." in alarms(world)
+
+
+def test_the_score_also_sorts_alarms_the_ai_disagrees_with(world):
+    write_places(world, 3)
+    world.plumes = {1, 2, 3}
+    world.ai_finds = {1: found(0.1, False), 2: found(0.4, False), 3: found(0.2, False)}
+    run(world)
+    assert order(world) == ["b", "c", "a"]
+
+
+def test_results_are_saved_after_each_place(world, monkeypatch):
+    write_places(world, 3)
+    real, seen = watch.pick_days, []
+
+    def pick_days(*args):
+        seen.append((set(stored(world)), counts(world)["checked"]) if world.picked else None)
+        return real(*args)
+
+    monkeypatch.setattr(watch, "pick_days", pick_days)
+    run(world)
+    assert seen == [None, ({"a"}, 1), ({"a", "b"}, 2)]
+
+
+@pytest.mark.parametrize("name", [watch.RESULTS, watch.ALARMS])
+def test_a_save_error_stops_the_run(world, monkeypatch, name):
+    write_places(world, 2)
+    real = watch.write
+
+    def write(path, text):
+        if path.name == name:
+            raise OSError("disk full")
+        real(path, text)
+
+    monkeypatch.setattr(watch, "write", write)
+    run(world, code="error: disk full")
+    assert len(world.picked) == 1
+
+
+def test_a_terminal_that_cannot_show_a_letter_is_no_error(world, monkeypatch):
+    world.csv.write_text("id,name,lat,lon\na,N\u00e4me,1,5\nb,Place 2,2,5\nc,Place 3,3,5\n",
+                         encoding="utf-8")
+    world.plumes, world.days[2] = {1}, RuntimeError("n\u00e4h")
+    out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+    monkeypatch.setattr("sys.stdout", out)
+    run(world)
+    out.flush()
+    assert b"1. N\\xe4me (a)" in out.buffer.getvalue()
+    assert world.scanned == [1, 3] and "N\u00e4me" in (world.data / watch.ALARMS).read_text("utf-8")
+
+
+@pytest.mark.parametrize("key, value", [
+    ("plume_strength", "x"), ("plume_strength", None), ("plume_strength", True),
+    ("ai_alarm", "no"), ("ai_alarm", 1), ("ai_alarm", 0), ("ai_alarm", [])])
+def test_a_wrong_value_in_the_results_is_a_broken_file(world, key, value):
+    write_places(world, 1)
+    run(world)
+    path = world.data / watch.RESULTS
+    path.write_text(json.dumps([{**stored(world)["a"], key: value}]))
+    before = path.read_text()
+    world.picked.clear()
+    run(world, code="is broken, so it was left alone")
+    assert path.read_text() == before and world.picked == []
+
+
+def test_every_kind_of_result_can_be_read_again(world):
+    write_places(world, 9)
+    world.plumes, world.cloudy = {1, 2, 3}, {4, 5, 6}
+    world.ai_finds = {n: (found(1.0, True), found(0.0, False), UnusableImageError("cloud"))[n % 3]
+                      for n in range(1, 10)}
+    world.days[1] = days(hidden=0.3, clean_hidden=0.99)
+    run(world)
+    path = world.data / watch.RESULTS
+    before, first = path.read_bytes(), stored(world)
+    kinds = {(r["own_status"], r["ai_alarm"]) for r in first.values()}
+    assert kinds == {(own, alarm) for own in watch.STATUSES for alarm in (True, False, None)}
+    assert {r["status"] for r in first.values()} == set(watch.STATUSES)
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [] and path.read_bytes() == before
+
+
+
+
+def test_a_wrong_value_in_any_field_is_a_broken_file(world):
+    write_places(world, 1)
+    world.plumes, world.ai_finds = {1}, {1: PLUME}
+    run(world)
+    path, good, listed = world.data / watch.RESULTS, stored(world)["a"], alarms(world)
+    assert good.keys() == WRONG.keys()
+    world.picked.clear()
+    changed = [{**good, "extra": 1}]
+    for key in good:
+        changed.append({k: v for k, v in good.items() if k != key})
+        changed += [{**good, key: value} for value in NEVER + WRONG[key]
+                    if not (key == "ai_alarm" and type(value) is bool)]  # both are real answers
+    for leak_id, day in (("../a", DAY), ("A", DAY), ("a", "2026-12-32"), ("a", "20261220")):
+        changed.append({**good, "id": leak_id, "day": day,  # with the pictures that go with it
+                        **{k: f"images/{leak_id}/{day}-{k}.png" for k in ("photo", "methane")}})
+    for result in changed:
+        path.write_text(json.dumps([result]))
+        before = path.read_bytes()
+        try:
+            run(world, code="is broken, so it was left alone")
+        except BaseException as e:
+            differs = {k: v for k, v in result.items() if good.get(k) != v or k not in good}
+            pytest.fail(f"{differs or good.keys() - result.keys()}: {e!r}")
+        assert path.read_bytes() == before and alarms(world) == listed and world.picked == []
+
+
+def test_two_results_for_one_day_are_a_broken_file(world):
+    write_places(world, 1)
+    world.plumes = {1}
+    run(world)
+    path, good = world.data / watch.RESULTS, stored(world)["a"]
+    other = {**good, "own_status": "unclear", "status": "unclear"}  # a good row on its own
+    path.write_text(json.dumps([good, other]))
+    before = path.read_bytes()
+    run(world, code="is broken, so it was left alone")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("key, other", [
+    ("ai_alarm", False), ("ai_alarm", True), ("status", "no_leak_seen"), ("day", "2026-12-19")])
+def test_a_key_that_is_twice_in_a_result_is_refused(world, key, other):
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    path, listed = world.data / watch.RESULTS, alarms(world)
+    assert order(world) == ["a"]
+    one = f'"{key}": {json.dumps(stored(world)["a"][key])}'
+    text = path.read_text()
+    assert text.count(one) == 1
+    path.write_text(text.replace(one, f'{one}, "{key}": {json.dumps(other)}'))
+    before = path.read_bytes()
+    world.picked.clear()
+    run(world, code=f'has "{key}" twice in one result, so it was left alone')
+    assert path.read_bytes() == before and alarms(world) == listed and world.picked == []
+
+
+def test_results_behind_a_symlink_that_leads_nowhere_are_not_a_first_run(world, tmp_path):
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    path, moved, listed = world.data / watch.RESULTS, tmp_path / "moved.json", alarms(world)
+    path.rename(moved)
+    path.symlink_to(tmp_path / "gone.json")
+    world.picked.clear()
+    run(world, code="No such file")
+    assert path.is_symlink() and alarms(world) == listed and world.picked == []
+
+
+@pytest.mark.parametrize("text", ["[" * 100_000, "[" + "1" * 5000 + "]"])
+def test_json_that_python_cannot_hold_is_a_broken_file(world, text):
+    write_places(world, 1)
+    world.data.mkdir()
+    (world.data / watch.RESULTS).write_text(text)
+    run(world, code="is broken, so it was left alone")
+    assert (world.data / watch.RESULTS).read_text() == text and world.picked == []
+
+
+def test_a_closed_stdout_is_no_error(world, monkeypatch):
+    write_places(world, 1)
+    world.plumes = {1}
+    monkeypatch.setattr("sys.stdout", None)
+    run(world)
+    assert set(stored(world)) == {"a"} and order(world) == ["a"]
+
+
+def test_a_place_is_not_shown_as_finished_if_its_save_fails(world, monkeypatch, capsys):
+    write_places(world, 2)
+
+    def write(path, text):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(watch, "write", write)
+    run(world, code="error: disk full")
+    assert capsys.readouterr().out == "[1/2] a: "
+
+
+@pytest.mark.parametrize("line, ctrl_c, tried", [
+    (1, False, []),            # the start of a
+    (2, False, [1]),           # its result
+    (3, False, [1]),           # the start of b
+    (4, False, [1, 2]),        # its failure
+    (5, False, [1, 2]),        # the start of c
+    (6, False, [1, 2, 3]),     # its result
+    (7, False, [1, 2, 3]),     # the start of d
+    (8, False, [1, 2, 3, 4]),  # its result
+    (9, False, [1, 2, 3, 4]),  # the list
+    (6, True, [1, 2, 3]),      # the empty line after Ctrl-C
+    (7, True, [1, 2, 3]),      # the list
+    (8, True, [1, 2, 3]),      # the message that it stopped
+])
+def test_the_reader_goes_away_before_any_line(world, monkeypatch, line, ctrl_c, tried):
+    """From this line on, no line can be printed. b fails, and Ctrl-C comes while c is checked."""
+    write_places(world, 4)
+    world.plumes, world.days[2] = {1}, NoDayError("cloud")
+    if ctrl_c:
+        world.days[3] = KeyboardInterrupt()
+    reader, writer = os.pipe()
+    printed = []
+
+    def print_or_lose(*args, **kwargs):
+        printed.append(args)
+        if len(printed) == line:
+            os.close(reader)
+        print(*args, **kwargs)
+
+    with monkeypatch.context() as patch, open(writer, "w") as out:
+        patch.setattr(watch, "print", print_or_lose, raising=False)
+        patch.setattr(sys, "stdout", out)
+        run(world, code=130 if ctrl_c else "error: the output can't be printed any more")
+    kept = [lat for lat in tried if lat != 2 and not (lat == 3 and ctrl_c)]
+    assert [lat for lat, _ in world.picked] == tried
+    assert set(stored(world)) == {"_abcd"[lat] for lat in kept}
+    assert order(world) == ["a"][:len(kept)]
+    assert counts(world)["checked"] == len(kept)
+    assert counts(world)["failed, not checked"] == (2 in tried)
+
+    world.days.clear(), world.scanned.clear()
+    run(world)
+    assert world.scanned == [lat for lat in (1, 2, 3, 4) if lat not in kept]
+
+
+def test_any_other_print_error_ends_the_same_way(world, monkeypatch):
+    write_places(world, 1)
+    with open(os.open(world.csv, os.O_RDONLY), "w") as out:  # as on a full disk, a write fails
+        monkeypatch.setattr(sys, "stdout", out)
+        run(world, code="error: the output can't be printed any more")
+    assert world.picked == [] and stored(world) == {}
+
+
+def test_lost_output_is_also_seen_when_the_command_runs_again(world, monkeypatch):
+    """Three runs in one process. The reader goes away after the first one."""
+    write_places(world, 1)
+    reader, writer = os.pipe()
+    with open(writer, "w") as out:
+        monkeypatch.setattr(sys, "stdout", out)
+        run(world)
+        os.close(reader)
+        for _ in range(2):
+            run(world, code="error: the output can't be printed any more")
+
+
+class FullDisk:
+    """An output without a file behind it."""
+
+    def write(self, text):
+        raise OSError(28, "No space left on device")
+
+    def flush(self):
+        self.write("")
+
+
+@pytest.mark.parametrize("way", ["a full disk", "no reader", "no file"])
+def test_help_that_cannot_be_printed_is_an_error(world, monkeypatch, way):
+    if way == "no reader":
+        reader, writer = os.pipe()
+        os.close(reader)
+    else:
+        world.csv.touch()
+        writer = os.open(world.csv, os.O_RDONLY)  # as on a full disk, a write fails
+    with open(writer, "w") as out:
+        monkeypatch.setattr(sys, "stdout", FullDisk() if way == "no file" else out)
+        run(world, "--help", code="error: the help can't be printed: [Errno ")
+
+
+def test_help_that_is_printed_is_no_error(world, monkeypatch, capsys):
+    run(world, "--help", code=0)
+    assert "--before" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "stdout", None)  # closed: the help goes to stderr
+    run(world, "--help", code=0)
+    assert "--before" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "stderr", None)
+    run(world, "--help", code="error: the help can't be printed: no output")
+
+
+def test_the_help_command_says_that_its_output_is_lost(world):
+    world.csv.touch()
+    with open(world.csv) as out:  # as on a full disk, a write fails
+        child = run_program([sys.executable, "-B", "-m", "ch4se.watch", "--help"],
+                            stdout=out, stderr=PIPE, text=True, timeout=60,
+                            env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert child.returncode == 1
+    assert child.stderr.startswith("error: the help can't be printed: [Errno ")
+    assert child.stderr.count("\n") == 1
+
+
+def test_an_error_that_cannot_be_printed_keeps_its_exit_code(world):
+    """Python prints this error itself, after main()."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "w") as out:
+        child = Popen([sys.executable, "-B", "-m", "ch4se.watch", world.csv, "--data", world.data],
+                      stdout=out, stderr=out,
+                      env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert child.wait(60) == 1
+
+
+# The command in its own process, without the AI packages. While it checks b it says "ready" and
+# waits for its stdin. With WAIT_AT=wrapping it does so before its output is wrapped.
+CHILD = f"""
+import os, sys
+import test_scan
+from ch4se import scan, watch
+from ch4se.days import Days
+
+def wait():
+    try:
+        print("ready", file=sys.stderr, flush=True)
+        os.read(0, 1)
+    except KeyboardInterrupt:
+        os.read(0, 1)
+        raise
+
+def pick_days(lat, lon, before=None):
+    if lat == 2:
+        wait()
+    return Days("{DAY}", "{CLEAN}", "31SGR", 8, 0.0, 0.0)
+
+def load_network():
+    raise test_scan.NO_PACKAGES
+
+watch.pick_days, scan.load_network = pick_days, load_network
+scan.load_scene = lambda lat, lon, day, tile=None: test_scan.fake_scene(
+    day, plume=lat == 2 and day == "{DAY}")
+scan.wind_at = lambda *args: test_scan.Wind(u=3.0, v=4.0, speed=5.0, bearing=36.9)
+
+def wrap(stream, real=watch.Output, waits=[wait]):
+    if waits:
+        waits.pop()()
+    return real(stream)
+
+if os.environ.get("WAIT_AT") == "wrapping":
+    watch.Output = wrap
+watch.main()
+"""
+
+
+def join_group(leader):
+    """For a new process: join this process group, 0 for its own one, where Ctrl-C works."""
+    def join():
+        os.setpgid(0, leader)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)  # it is ignored if the tests run with &
+    return join
+
+
+@pytest.fixture
+def start(world):
+    """Start CHILD on a list of three places. Returns it once it checks the second one."""
+    started = []
+
+    def start(stdout, stderr=PIPE, group=0):
+        write_places(world, 3)
+        child = Popen([sys.executable, "-B", "-c", CHILD, world.csv, "--data", world.data],
+                      stdin=PIPE, stdout=stdout, stderr=stderr, text=True,
+                      preexec_fn=join_group(group),
+                      env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+        started.append(child)
+        line = ""
+        while "ready" not in line:
+            line = (child.stderr or child.stdout).readline()
+            assert line, "it ended too early"
+        return child
+
+    yield start
+    for child in started:
+        with child:  # closes its pipes and waits
+            child.kill()
+
+
+def test_ctrl_c_that_also_ends_tee_keeps_what_is_finished(world, tmp_path, start):
+    tee = Popen(["tee", tmp_path / "log"], stdin=PIPE, stdout=DEVNULL, preexec_fn=join_group(0))
+    child = start(stdout=tee.stdin, group=tee.pid)
+    tee.stdin.close()
+    os.killpg(tee.pid, signal.SIGINT)
+    assert tee.wait(60) == -signal.SIGINT
+    _, error = child.communicate(timeout=60)
+    assert (child.returncode, error) == (130, "\nstopped; finished places are kept\n")
+    assert set(stored(world)) == {"a"} and counts(world)["not reached"] == 2
+
+    run(world)
+    assert world.scanned == [2, 3] and counts(world)["checked"] == 3
+
+
+@pytest.fixture
+def terminal(world, tmp_path):
+    """Run CHILD and a pipe in bash in a terminal of its own, and press Ctrl-C once it waits.
+
+    Returns all that the terminal shows.
+    """
+    master, slave = os.openpty()
+    started = []
+
+    def own_terminal():
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)  # it is ignored if the tests run with &
+
+    def read(until=None):
+        shown = b""
+        while until is None or until not in shown:
+            assert select.select([master], [], [], 60)[0], f"it hangs after {shown}"
+            try:
+                new = os.read(master, 1000)
+            except OSError:  # Linux says the end this way
+                new = b""
+            if not new:
+                assert until is None, f"it ended too early: {shown}"
+                break
+            shown += new
+        return shown
+
+    def press_ctrl_c(pipe, wait_at):
+        write_places(world, 3)
+        bash = Popen(["bash", "-c", f'trap : INT; "$@" {pipe}; echo "code ${{PIPESTATUS[0]}}"',
+                      "bash", sys.executable, "-B", "-c", CHILD, world.csv, "--data", world.data],
+                     stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path,
+                     preexec_fn=own_terminal,
+                     env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path),
+                          "WAIT_AT": wait_at})
+        started.append(bash)
+        os.close(slave)
+        shown = read(b"ready")
+        os.write(master, b"\x03")
+        end = time.monotonic() + 60
+        while "tee log" in pipe and run_program(  # Ctrl-C ends this tee too
+                ["pgrep", "-x", "-g", str(bash.pid), "tee"], stdout=DEVNULL).returncode == 0:
+            assert time.monotonic() < end, "tee goes on"
+            time.sleep(0.01)
+        os.write(master, b"\n")
+        shown += read()
+        assert bash.wait(60) == 0
+        return shown.decode()
+
+    yield press_ctrl_c
+    for bash in started:
+        if bash.poll() is None:
+            os.killpg(bash.pid, signal.SIGKILL)
+            bash.wait()
+    os.close(master)
+
+
+@pytest.mark.parametrize("wait_at", ["checking", "wrapping"])
+@pytest.mark.parametrize("pipe, messages", [
+    ("", 1), ("| tee log", 1), ("2>&1 | tee log", 0), ("| tee -i log", 1)])
+def test_ctrl_c_in_a_terminal_says_that_it_stopped(world, terminal, pipe, messages, wait_at):
+    """`2>&1 | tee log` leaves no place to say it. tee -i goes on after Ctrl-C."""
+    shown = terminal(pipe, wait_at)
+    assert shown.count("stopped; finished places are kept") == messages
+    assert "Traceback" not in shown and "Exception" not in shown
+    assert shown.splitlines()[-1].endswith("code 130")
+    if wait_at == "checking":
+        assert set(stored(world)) == {"a"} and counts(world)["not reached"] == 2
+    else:
+        assert not world.data.exists()
+
+
+@pytest.mark.parametrize("stderr", [PIPE, STDOUT])
+def test_a_reader_that_goes_away_during_a_check_loses_nothing(world, start, stderr):
+    """With STDOUT, as in `2>&1 | head`, the warning about the AI packages can't be printed."""
+    child = start(stdout=PIPE, stderr=stderr)
+    child.stdout.close()
+    if stderr == PIPE:
+        _, error = child.communicate(timeout=60)
+        assert error.splitlines()[-1].startswith("error: the output can't be printed any more")
+        assert "Traceback" not in error and "Exception" not in error
+    else:
+        child.stdin.close()
+    assert child.wait(60) == 1
+    assert set(stored(world)) == {"a", "b"} and order(world) == ["b"]
+    assert counts(world)["failed, not checked"] == 0 and counts(world)["not reached"] == 1
+
+    run(world)
+    assert world.scanned == [3] and counts(world)["checked"] == 3
