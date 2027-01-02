@@ -223,6 +223,50 @@ So a person must look at the pictures before anyone says there is a leak or that
 one is fixed. The limits were set by hand, mostly on one site, and the 60 m on a
 single day there. They are not an accuracy claim.
 
+## Circle around the signal
+
+`find_outline(day, clear_days, wind)` in `ch4se/outline.py` finds where in the
+picture the methane signal is. It compares the day with the six cloud-free days
+nearest in time and takes the patch of low signal nearest the source. The patch
+must come within 100 m of the source. More than 600 m away, only the side the
+wind blows to counts. You get the outline, its size and strength, and the centre
+and radius of a circle around it. `leak_picture(rgb, outline)` makes the
+satellite photo dark and lets the patch glow. The circle is not drawn in it.
+
+**A circle means that the signal looks like methane there. It is not proof.**
+Ground that changed can look the same. To leave out most of that, there is no
+circle if band B11 changed by more than 2% inside the patch: methane hardly
+changes B11, but changed ground often does.
+
+We counted how often it is right on 2024 images of a site in Bahrain and one in
+Texas, and on 2019 images of one in Algeria. The UN list of methane plumes says
+when there was a leak.
+
+| Where we looked | Circles |
+| --- | --- |
+| At the source, 29 days without a listed leak (Bahrain, Texas) | 0 |
+| At 2,252 made-up sources around those two sites, on days without a listed leak | 90 (4.0%) |
+| At the source, 23 other days with a listed leak (all three) | 17 |
+
+The second row is the honest one: point at any spot, and about 1 time in 25
+changed ground gets a circle. Without the B11 rule it was 11.8%. The 2% was
+chosen on these same days, so new places may do worse.
+
+There is no circle, and `why` gives the reason, if:
+
+- the wind is not known or is under 0.5 m/s
+- more than 30% of the ground within 500 m or within 1.5 km is hidden or off the map
+- there are fewer than six cloud-free days to compare with
+- the patch is partly hidden or runs off the map
+
+These leaks are missed or look different:
+
+- a leak that starts more than 100 m from the given position
+- a weak leak
+- a leak over ground that also got brighter or darker
+- a place that leaks on most of the days: it then looks normal
+- a plume longer than 2.4 km: the outline stops there and `cut_off` is true
+
 ## Pick the days
 
 Find the newest usable day of a place, and an earlier day to compare it with.

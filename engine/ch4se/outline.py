@@ -16,8 +16,8 @@ from scipy import ndimage as ndi
 from .methane import (MAX_MASKED_NEAR_SOURCE, MIN_REFLECTANCE, NEAR_SOURCE_M,
                       SOURCE_REACH_M, _unseen)
 
-# The limits below were set by hand on one picture each of three places. They
-# are not an accuracy claim. The README has the count of wrong circles.
+# The limits below were set by hand on images of three places. They are not an
+# accuracy claim. The README has the count of wrong circles.
 PIXEL_M = 20
 CLEAR_DAYS = 6         # the clear days nearest in time make the normal ground. With 3
                        # instead of 6 a Texas leak lost two thirds of its outline.
@@ -32,6 +32,8 @@ MAX_REACH_M = 2400     # we look no further than this from the source
 MIN_PIXELS = 30        # a smaller patch is noise
 MAX_HIDDEN_PATCH = 0.10  # share of the patch that may be marked as cloud. Bright
                          # sand is often marked too, so not zero.
+MAX_B11_CHANGE = 0.02  # methane darkens band B12 and hardly touches B11. If B11 changed
+                       # by more than 2 % inside the patch, the ground itself did.
 CIRCLE_MARGIN = 1.18   # the circle is this much wider than the patch needs
 
 GLOW_NOISE = 6         # a signal of this many noise units glows brightest
@@ -83,8 +85,8 @@ def find_outline(day, clear_days, wind, source=None) -> Outline:
 
     yy, xx = np.indices(shape)
     around = np.maximum(abs(yy - row), abs(xx - col)) <= AROUND_M / PIXEL_M
-    signal = _log_ratio(day)
-    hidden = np.asarray(day.bad, bool) | np.isnan(signal)
+    b11, ratio = _logs(day)
+    hidden = np.asarray(day.bad, bool) | np.isnan(ratio)
     for radius in (NEAR_SOURCE_M, AROUND_M):
         if _unseen(~hidden, row, col, radius / PIXEL_M) > MAX_MASKED_NEAR_SOURCE:
             return Outline("too much of the ground near the source is hidden or "
@@ -92,14 +94,14 @@ def find_outline(day, clear_days, wind, source=None) -> Outline:
 
     clear = []
     for scene in sorted(clear_days, key=lambda s: abs(_date(s) - _date(day))):
-        ratio = _log_ratio(scene)
-        if (np.asarray(scene.bad, bool) | np.isnan(ratio))[around].mean() < MAX_HIDDEN_CLEAR:
-            clear.append(ratio)
+        logs = _logs(scene)
+        if (np.asarray(scene.bad, bool) | np.isnan(logs[0]))[around].mean() < MAX_HIDDEN_CLEAR:
+            clear.append(logs)
     if len(clear) < CLEAR_DAYS:
         return Outline(f"only {len(clear)} clear days to compare with, and it "
                        f"takes {CLEAR_DAYS}")
-    signal = signal - np.median(clear[:CLEAR_DAYS], axis=0)
-    signal -= np.nanmedian(signal[around])
+    change = np.array([b11, ratio]) - np.median(clear[:CLEAR_DAYS], axis=0)
+    b11, signal = (c - np.nanmedian(c[around]) for c in change)
     missing = np.isnan(signal)
     signal = ndi.gaussian_filter(np.where(missing, 0, signal), SMOOTH_PIXELS)
     noise = 1.4826 * np.median(abs(signal[around] - np.median(signal[around])))
@@ -120,6 +122,8 @@ def find_outline(day, clear_days, wind, source=None) -> Outline:
     mask = min(patches, key=lambda p: distance[p].min())
     if hidden[mask].mean() > MAX_HIDDEN_PATCH:
         return Outline("too much of the signal is under cloud or missing")
+    if abs(np.nanmean(b11[mask])) > MAX_B11_CHANGE:
+        return Outline("the ground itself changed there, so the signal says nothing")
     if mask[[0, -1]].any() or mask[:, [0, -1]].any():
         return Outline("the signal runs off the map")
 
@@ -174,11 +178,15 @@ def _date(scene):
     return np.datetime64(scene.day, "D")
 
 
-def _log_ratio(scene):
-    """log(B12/B11): lower where there is methane. NaN where missing or too dark."""
+def _logs(scene):
+    """log(B11) and log(B12/B11), NaN where missing or too dark.
+
+    Methane lowers the second and leaves the first as it is.
+    """
     b11, b12 = np.asarray(scene.b11, float), np.asarray(scene.b12, float)
     good = (b11 > MIN_REFLECTANCE) & (b12 > MIN_REFLECTANCE) & np.isfinite(b11 * b12)
-    return np.log(np.where(good, b12, np.nan)) - np.log(np.where(good, b11, np.nan))
+    b11, b12 = np.log(np.where(good, b11, np.nan)), np.log(np.where(good, b12, np.nan))
+    return b11, b12 - b11
 
 
 def _circle(points):
