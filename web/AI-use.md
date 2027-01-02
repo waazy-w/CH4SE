@@ -2,7 +2,7 @@
 
 - Phase 0 — Codex wrote the static page, JSON loader and browser checks. It drew schematic SVG placeholders for the sample. They are not satellite evidence.
 - Codex added the date selector and tested the default date and day changes with temporary test data.
-- Codex updated the typography, wordmark and white page layout.
+- Codex updated the typography and wordmark, applied a dark theme across all screens and tested the print layout separately.
 - Codex built the map, site navigation and draggable image comparison.
 - Codex built date playback, the sighting interval and the display of measured ranges and confidence.
 - Codex built the printable evidence report view. The Algeria draft is local and awaits human review before publication.
@@ -17,5 +17,6 @@
 - Codex integrated NASA’s 2016 Black Marble night lights into the zoomable MapLibre globe and updated typography, controls and markers.
 - Codex adapted the Earth at night prototype for desktop and phone, including the globe layout and a static view made from the same night imagery while the map loads.
 - Codex tested damaged site records and stalled map requests, fixed marker visibility, touch controls and printing, and adjusted Pacific search views using Natural Earth data. The initial views for Kiribati and the US Minor Outlying Islands focus on Tarawa and Midway Atoll respectively.
+- Codex added local solar lighting using NOAA’s solar position equations and NASA Blue Marble imagery, and tested simulated times in Chrome and WebKit.
 - Codex added a warning when regional maps fail to load and checked that the homepage prints on one page with readable map notes and credits on Letter and A4 paper.
 - Codex added and tested a 30-day map slider and shortcuts between the last detection and the latest check at a site.
