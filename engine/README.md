@@ -216,6 +216,8 @@ The network can be wrong. A person must check every alarm.
 
 ## Test on past leaks
 
+[The results of our two tests](TEST-RESULTS.md) are on one page.
+
 `ch4se/past_leaks.py` tests the engine on past days: how often does it find a
 leak that was there, and how often does it raise a false alarm?
 
