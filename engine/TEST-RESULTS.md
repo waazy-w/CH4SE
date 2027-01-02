@@ -1,9 +1,10 @@
 # How well does our leak finder do?
 
 The UN's network found a bit more than half of the listed leaks, and most of the
-big ones (5 tonnes of methane an hour or more). Before
-[the engine change](#the-newer-engine), our own maths found few: under 5 tonnes
-an hour it found 0 of 16 leaks in test 1 and 1 of 22 in test 2.
+big ones (5 tonnes of methane an hour or more). Our own maths finds few. Before
+[the engine change](#the-newer-engine), under 5 tonnes an hour it found 0 of 16
+leaks in test 1 and 1 of 22 in test 2. With the change it found 11 of 63 leaks
+of all sizes, instead of 8.
 
 We asked both about past days, and compared the answers with the UN's lists.
 Each question was about one place on one past day. Each day is listed with a leak
@@ -26,8 +27,9 @@ without a leak. "Can't tell" counts as no alarm.
 ## The newer engine
 
 When the patch at the source has at least 20 pixels, the engine now also joins
-other patches of at least 20 pixels within 60 m of it. Before running it, we
-fixed this rule and the pass mark: at most one more false alarm than before.
+other patches of at least 20 pixels within 60 m of it. It stops there: a patch
+that is only near an added patch is left out. Before running it, we fixed this
+rule and the pass mark: at most one more false alarm than before.
 
 We ran it once on the same 125 days as tests 1 and 2 together (63 leak days, 62
 no-leak days), only with our own maths, without the UN's network.
@@ -39,9 +41,11 @@ no-leak days), only with our own maths, without the UN's network.
 
 Adding the two tests here only serves to compare before with after on the same
 days. Three more leaks are too few to claim that the engine got better in
-general, and these days were used before, so this is not a fresh test. None of
-the days is at the Algeria site where the problem was seen. We used extra scripts
-that are not in this repo, so this can't be repeated from the repo alone.
+general, and these days were used before, so this is not a fresh test. The
+problem was seen at a site in Algeria: on one day a small gap cut the plume off
+from its source, so the day came out "unclear". None of the 125 days is at that
+site. We used extra scripts that are not in this repo, so this can't be repeated
+from the repo alone.
 
 ## What we tried and did not build
 
