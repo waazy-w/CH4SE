@@ -95,20 +95,24 @@ Other assumptions:
 
 ## Effect on the climate
 
-`leak_effect(tonnes_low, tonnes_per_hour, tonnes_high)` in `ch4se/effect.py` says
-what a leak of that size does in one hour, and what it adds up to in a day, 30
-days and a year if nobody stops it. Use `fossil=True` (the default) for oil, gas
-and coal mines and `fossil=False` for landfills, farms and wetlands.
+`leak_effect(tonnes_low, tonnes_per_hour, tonnes_high, fossil=True)` in
+`ch4se/effect.py` says what a leak of that size does in one hour, and what it adds
+up to in a day, 30 days and a year if nobody stops it.
 
-For 7 tonnes per hour, with a range of 4 to 10, rounded for people:
+You must always say `fossil`: `True` for oil, gas and coal mines, `False` for
+landfills, farms and wetlands. A landfill counted as fossil comes out 3.6 % too
+high over 20 years and 11 % too high over 100 years.
+
+**A made-up example, not a real leak:** a gas leak of 7 tonnes per hour, with a
+range of 4 to 10, rounded for people:
 
 | If it keeps leaking like this | 1 hour | 1 year |
 | --- | --- | --- |
 | Methane, tonnes | 7 (4 to 10) | 61,000 (35,000 to 88,000) |
 | CO2 that traps as much heat over 20 years, tonnes | 540 (310 to 770) | 4,700,000 (2,700,000 to 6,800,000) |
-| The same as typical cars driven for a year | 120 (67 to 170) | 1,000,000 (590,000 to 1,500,000) |
+| The same as cars driven for a year, over 20 years | 120 (67 to 170) | 1,000,000 (590,000 to 1,500,000) |
 | CO2 that traps as much heat over 100 years, tonnes | 200 (110 to 280) | 1,700,000 (980,000 to 2,500,000) |
-| The same as typical cars driven for a year | 43 (24 to 61) | 370,000 (210,000 to 540,000) |
+| The same as cars driven for a year, over 100 years | 43 (24 to 61) | 370,000 (210,000 to 540,000) |
 
 **A day, 30 days and a year are only true if the leak keeps going at this rate.
 One picture cannot show that.** Every effect says so in `caution`, with the
@@ -120,23 +124,48 @@ caution of the size itself. Always show it next to the numbers.
 | Fossil methane, 100 years | 28.1 ± 10.4 times CO2 | the same |
 | Other methane, 20 years | 74.7 ± 24.3 times CO2 | the same |
 | Other methane, 100 years | 25.3 ± 10.4 times CO2 | the same |
-| A typical US car | 4.6 tonnes of CO2 a year, from the tailpipe only | [EPA](https://www.epa.gov/greenvehicles/greenhouse-gas-emissions-typical-passenger-vehicle) |
+| A car: a typical US passenger car, van, pickup or SUV | 4.6 tonnes of CO2 a year, from the tailpipe only | EPA: [the number](https://www.epa.gov/greenvehicles/greenhouse-gas-emissions-typical-passenger-vehicle), [which vehicles](https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references) |
 
 The IPCC chapter itself still prints 82.5 and 29.8 for fossil methane. The IPCC
 found a calculation error and
 [corrected them](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_Errata.pdf)
 (version 7 October 2025, page 3).
 
-Low to high covers only the size of the leak. It leaves out the ± of the IPCC
-figures, which is their 5 to 95 % range.
+### How sure the numbers are
+
+- **The size range is only about 68 %.** It is one standard error to each side. If
+  the errors follow a bell curve, the real size is outside it about 1 time in 3.
+  So it is not a 95 % range.
+- In this first set, low to high covers only the size of the leak. It leaves out
+  the ± of the IPCC figures, which is their 5 to 95 % range.
+- If the size came with a note of its own, give it as `size_note`. It is then shown
+  in `caution`. Without a size it is shown in `why`.
+
+### Only on the share of days we saw it
 
 With `days_seen=3, days_with_view=10` there is a second set of numbers, for a leak
 that is only there on the share of days we saw it. The share is 30 %, with a 95 %
 [Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
-of 11 to 60 %. A leak seen on 1 of 1 day gets 21 to 100 %. Low goes with low and
-high with high, which makes this range wide on purpose. Count the day of the size
-too. This set takes the clear days as a fair sample of all days, and a day with a
-leak as leaking all day.
+of 11 to 60 %. A leak seen on 1 of 1 day gets 21 to 100 %.
+
+`days_with_view` counts the days with the status `leaking` or `no_leak_seen`, and
+`days_seen` only those with `leaking`. Count the day of the size too. Days that are
+`unclear` or have no picture do not count. On such a day we could not tell, so it
+is no evidence for a leak and none against it. Counting it as a day without a leak
+would make the share too low.
+
+**This set can be far too low, and its high is no real upper limit.** A day when
+the leak was there but we missed it counts as a day without it. That happens a lot:
+in [our tests](TEST-RESULTS.md) our own maths found 11 of 63 known leaks. Many of
+the others were `unclear`, which does no harm here, but not all. Before the newest
+engine change, it judged 10 leak days in test 1 and missed the leak on 6 of them,
+and 15 in test 2 and missed it on 11. The 95 % does not cover missed leaks.
+
+In this set, low to high covers the size and the share. Low goes with low and high
+with high, which makes the range wide on purpose. It takes the clear days as a fair
+sample of all days, and a day with a leak as leaking all day at this rate.
+
+### As JSON
 
 `to_dict(effect)` gives a plain dict for JSON. `to_dict(effect, rounded=True)`
 rounds every number to two digits, to show to people. Without a size there is no

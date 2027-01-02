@@ -5,7 +5,7 @@ constants in the code:
 
     1 tonne of fossil methane = 77.4 t of CO2 over 20 years, 28.1 over 100
     1 tonne of other methane  = 74.7 t of CO2 over 20 years, 25.3 over 100
-    1 typical car             = 4.6 t of CO2 in a year
+    1 car                     = 4.6 t of CO2 in a year
 """
 
 import dataclasses
@@ -19,6 +19,7 @@ import pytest
 
 from ch4se import effect
 from ch4se.effect import Range, leak_effect, round_for_people, to_dict
+from ch4se.size import CAUTION
 
 
 def numbers(amount):
@@ -30,7 +31,7 @@ def near(*expected):
 
 
 def test_one_hour_matches_a_sum_done_by_hand():
-    hour = leak_effect(4, 7, 10).if_it_keeps_leaking["hour"]
+    hour = leak_effect(4, 7, 10, fossil=True).if_it_keeps_leaking["hour"]
     assert numbers(hour.methane_tonnes) == near(4, 7, 10)
     # 4, 7 and 10 times 77.4, then divided by 4.6
     assert numbers(hour.over_20_years.co2_tonnes) == near(309.6, 541.8, 774)
@@ -52,7 +53,7 @@ def test_one_hour_matches_a_sum_done_by_hand():
 ])
 def test_longer_times_match_sums_done_by_hand(name, methane, co2_20, cars_20,
                                               co2_100, cars_100):
-    amounts = leak_effect(4, 7, 10).if_it_keeps_leaking[name]
+    amounts = leak_effect(4, 7, 10, fossil=True).if_it_keeps_leaking[name]
     for amount, middle in (
             (amounts.methane_tonnes, methane),
             (amounts.over_20_years.co2_tonnes, co2_20),
@@ -64,7 +65,7 @@ def test_longer_times_match_sums_done_by_hand(name, methane, co2_20, cars_20,
 
 
 def test_has_an_hour_a_day_30_days_and_a_year():
-    result = leak_effect(4, 7, 10, days_seen=3, days_with_view=10)
+    result = leak_effect(4, 7, 10, fossil=True, days_seen=3, days_with_view=10)
     names = ["hour", "day", "days_30", "year"]
     assert list(result.if_it_keeps_leaking) == names
     assert list(result.if_only_on_the_share_of_days) == names
@@ -76,7 +77,43 @@ def test_methane_that_is_not_fossil_warms_a_little_less():
     assert numbers(hour.over_20_years.co2_tonnes) == near(298.8, 522.9, 747)
     assert numbers(hour.over_100_years.co2_tonnes) == near(101.2, 177.1, 253)
     assert result.fossil is False
-    assert leak_effect(4, 7, 10).fossil is True  # the default, and it shows
+    assert leak_effect(4, 7, 10, fossil=True).fossil is True
+
+
+def test_a_landfill_stays_a_landfill_in_both_sets():
+    result = leak_effect(4, 7, 10, fossil=False, days_seen=3,
+                         days_with_view=10)
+    hour = result.if_it_keeps_leaking["hour"]
+    assert numbers(hour.over_20_years.co2_tonnes) == near(298.8, 522.9, 747)
+    assert numbers(hour.over_100_years.co2_tonnes) == near(101.2, 177.1, 253)
+    # 298.8 * 0.107789, 522.9 * 0.3 and 747 * 0.603222
+    hour = result.if_only_on_the_share_of_days["hour"]
+    assert numbers(hour.over_20_years.co2_tonnes) == near(
+        32.2074, 156.87, 450.607)
+    assert numbers(hour.over_100_years.co2_tonnes) == near(
+        10.9083, 53.13, 152.615)
+    assert result.fossil is False
+    assert to_dict(result)["fossil"] is False
+    assert "counted as non-fossil (landfills" in result.caution
+
+
+def test_a_landfill_without_a_size_stays_a_landfill():
+    with pytest.raises(TypeError, match="fossil"):
+        leak_effect(None, None, None)
+    for days in {}, {"days_seen": 0, "days_with_view": 3}:
+        result = leak_effect(None, None, None, fossil=False, **days)
+        assert result.fossil is False
+        assert to_dict(result)["fossil"] is False
+
+
+def test_the_kind_of_methane_must_be_said():
+    with pytest.raises(TypeError, match="fossil"):
+        leak_effect(4, 7, 10)
+    with pytest.raises(TypeError, match="positional"):
+        leak_effect(4, 7, 10, False)  # by name only, so nobody mixes it up
+    amounts = leak_effect(4, 7, 10, fossil=True).if_it_keeps_leaking
+    with pytest.raises(TypeError, match="fossil"):
+        effect.Effect(amounts)
 
 
 @pytest.mark.parametrize("fossil", [None, 0, 1, "False", "landfill", np.True_])
@@ -86,17 +123,38 @@ def test_fossil_must_be_true_or_false(fossil):
 
 
 def test_says_in_words_what_the_numbers_leave_out():
-    caution = leak_effect(4, 7, 10).caution
+    caution = leak_effect(4, 7, 10, fossil=True).caution
     assert "dark patch of ground can look like methane" in caution
     assert "person must check the picture" in caution
     assert "day, 30 days and a year are only true if the leak keeps" in caution
     assert "One picture cannot show that" in caution
-    assert "covers only the size of the leak" in caution
-    assert "not how unsure the warming figures are" in caution
+    assert "Low to high covers only the size of the leak" in caution
+    assert "Low to high leaves this plus or minus out" in caution
     assert "77.4 plus or minus 24.3 tonnes of CO2 over 20 years" in caution
     assert "28.1 plus or minus 10.4 over 100 years" in caution
-    assert "typical US car, with 4.6 tonnes of CO2" in caution
-    assert "share of days" not in caution  # no days were given
+    assert "typical US passenger car, van, pickup or SUV" in caution
+    assert "with 4.6 tonnes of CO2 from its tailpipe in a year" in caution
+    for second in "share", "second set", "first set", "Wilson", "unclear":
+        assert second not in caution  # no days were given
+
+
+@pytest.mark.parametrize("days", [{}, {"days_seen": 3, "days_with_view": 10}])
+@pytest.mark.parametrize("fossil", [True, False])
+def test_says_how_often_the_size_is_outside_its_range(fossil, days):
+    caution = leak_effect(4, 7, 10, fossil=fossil, **days).caution
+    assert "The size range is only about 68 %" in caution
+    assert "one standard error each way" in caution
+    assert "if the errors follow a bell curve" in caution
+    assert "about 1 time in 3 the real size is outside it" in caution
+
+
+def test_the_caution_names_the_kind_of_methane():
+    fossil = leak_effect(4, 7, 10, fossil=True).caution
+    other = leak_effect(4, 7, 10, fossil=False).caution
+    assert "counted as fossil (oil, gas, coal)" in fossil
+    assert "landfills" not in fossil
+    assert "counted as non-fossil (landfills, farms, wetlands)" in other
+    assert "oil, gas" not in other
 
 
 def test_the_caution_names_the_figures_it_used():
@@ -107,19 +165,19 @@ def test_the_caution_names_the_figures_it_used():
 
 
 def test_numbers_cannot_lose_their_caution():
-    result = leak_effect(4, 7, 10)
+    result = leak_effect(4, 7, 10, fossil=True)
     with pytest.raises(dataclasses.FrozenInstanceError):
         result.caution = ""
     with pytest.raises(ValueError):
         dataclasses.replace(result, caution="")
     with pytest.raises(TypeError):
-        effect.Effect(result.if_it_keeps_leaking, caution="")
+        effect.Effect(result.if_it_keeps_leaking, fossil=True, caution="")
     assert to_dict(result)["caution"] == result.caution
     assert to_dict(result, rounded=True)["caution"] == result.caution
 
 
 def test_no_days_give_no_second_set():
-    result = leak_effect(4, 7, 10)
+    result = leak_effect(4, 7, 10, fossil=True)
     assert result.if_only_on_the_share_of_days is None
     assert result.share_of_days is None
 
@@ -128,7 +186,7 @@ def test_the_share_of_days_matches_a_sum_done_by_hand():
     # Wilson, 3 of 10 days, z = 1.96 and z^2 = 3.8415:
     # centre = (3 + 1.9207) / 13.8415 = 0.35551
     # half   = 1.96 * sqrt(3 * 7 / 10 + 0.9604) / 13.8415 = 0.24772
-    result = leak_effect(4, 7, 10, days_seen=3, days_with_view=10)
+    result = leak_effect(4, 7, 10, fossil=True, days_seen=3, days_with_view=10)
     assert numbers(result.share_of_days) == pytest.approx(
         [0.10779, 0.3, 0.60322], abs=2e-5)
     year = result.if_only_on_the_share_of_days["year"]
@@ -142,17 +200,20 @@ def test_the_share_of_days_matches_a_sum_done_by_hand():
 
 
 def test_the_first_set_does_not_change_when_days_are_given():
-    with_days = leak_effect(4, 7, 10, days_seen=3, days_with_view=10)
+    with_days = leak_effect(4, 7, 10, fossil=True, days_seen=3,
+                            days_with_view=10)
     assert (with_days.if_it_keeps_leaking
-            == leak_effect(4, 7, 10).if_it_keeps_leaking)
+            == leak_effect(4, 7, 10, fossil=True).if_it_keeps_leaking)
 
 
 def test_one_of_one_day_is_not_a_certain_100_percent():
     # low = 1 / (1 + 3.8415)
-    share = leak_effect(4, 7, 10, days_seen=1, days_with_view=1).share_of_days
+    share = leak_effect(4, 7, 10, fossil=True, days_seen=1,
+                        days_with_view=1).share_of_days
     assert numbers(share) == pytest.approx([0.20655, 1, 1], abs=2e-5)
     # 20 of 20 days say more: 20 / (20 + 3.8415)
-    share = leak_effect(4, 7, 10, days_seen=20, days_with_view=20).share_of_days
+    share = leak_effect(4, 7, 10, fossil=True, days_seen=20,
+                        days_with_view=20).share_of_days
     assert numbers(share) == pytest.approx([0.83887, 1, 1], abs=2e-5)
 
 
@@ -166,12 +227,47 @@ def test_the_share_keeps_its_order_and_stays_between_0_and_1():
 
 
 def test_the_second_set_says_what_it_assumes():
-    caution = leak_effect(4, 7, 10, days_seen=3, days_with_view=10).caution
+    caution = leak_effect(4, 7, 10, fossil=True, days_seen=3,
+                          days_with_view=10).caution
     assert "share of days with a clear view that showed the leak" in caution
     assert "fair sample" in caution
     assert "Wilson" in caution
-    assert "range wide on purpose" in caution
+    assert "range is wide on purpose" in caution
     assert "One picture cannot show that" in caution  # the others stay
+
+
+def test_the_second_set_says_that_missed_leaks_make_it_too_low():
+    caution = leak_effect(4, 7, 10, fossil=False, days_seen=1,
+                          days_with_view=1).caution
+    assert ("A day when we missed the leak counts as a day without it"
+            in caution)
+    assert "in our tests we missed many known leaks" in caution
+    assert "can be far too low" in caution
+    assert "its high is no real upper limit" in caution
+    assert "95 % range (Wilson interval)" in caution
+    assert "does not cover missed leaks" in caution
+
+
+def test_the_second_set_says_which_days_count():
+    caution = leak_effect(4, 7, 10, fossil=True, days_seen=3,
+                          days_with_view=10).caution
+    assert ('A clear view means we judged the day "leaking" or "no leak seen"'
+            in caution)
+    assert ('Days that are "unclear" or have no picture do not count'
+            in caution)
+
+
+def test_each_sentence_says_which_set_it_is_about():
+    caution = leak_effect(4, 7, 10, fossil=True, days_seen=3,
+                          days_with_view=10).caution
+    shared, rest = caution.split("In the first set, ")
+    first, second = rest.split("The second set ")
+    assert first.startswith("the numbers for a day, 30 days and a year are "
+                            "only true if the leak keeps going at this rate")
+    assert "Its low to high covers only the size of the leak." in first
+    assert "Its low to high covers the size and the share." in second
+    assert "only true if" not in shared + second
+    assert "covers only the size" not in shared + second
 
 
 @pytest.mark.parametrize("seen, with_view", [
@@ -197,18 +293,21 @@ def test_the_second_set_says_what_it_assumes():
 @pytest.mark.parametrize("sizes", [(4, 7, 10), (None, None, None)])
 def test_bad_days_are_refused_with_or_without_a_size(sizes, seen, with_view):
     with pytest.raises(ValueError, match="days_"):
-        leak_effect(*sizes, days_seen=seen, days_with_view=with_view)
+        leak_effect(*sizes, fossil=True, days_seen=seen,
+                    days_with_view=with_view)
 
 
 def test_a_size_contradicts_a_leak_never_seen():
     with pytest.raises(ValueError, match="seen on at least one day"):
-        leak_effect(4, 7, 10, days_seen=0, days_with_view=3)
-    nothing = leak_effect(None, None, None, days_seen=0, days_with_view=3)
+        leak_effect(4, 7, 10, fossil=True, days_seen=0, days_with_view=3)
+    nothing = leak_effect(None, None, None, fossil=True, days_seen=0,
+                          days_with_view=3)
     assert nothing.if_it_keeps_leaking is None
 
 
 def test_no_size_gives_no_effect_and_says_why():
-    result = leak_effect(None, None, None, days_seen=1, days_with_view=2,
+    result = leak_effect(None, None, None, fossil=True, days_seen=1,
+                         days_with_view=2,
                          size_note="the wind is too light: below 2.0 m/s")
     assert result.if_it_keeps_leaking is None
     assert result.if_only_on_the_share_of_days is None
@@ -216,13 +315,45 @@ def test_no_size_gives_no_effect_and_says_why():
     assert result.why == ("there is no size, so no effect: "
                           "the wind is too light: below 2.0 m/s")
     assert result.caution == ""
-    for note in None, "":
-        assert (leak_effect(None, None, None, size_note=note).why
+    for note in None, "", " \n":
+        assert (leak_effect(None, None, None, fossil=True, size_note=note).why
                 == "there is no size, so no effect")
 
 
 def test_an_effect_has_no_reason_for_being_absent():
-    assert leak_effect(4, 7, 10, size_note="A dark patch of ground").why == ""
+    assert leak_effect(4, 7, 10, fossil=True,
+                       size_note="A dark patch of ground").why == ""
+
+
+@pytest.mark.parametrize("days", [{}, {"days_seen": 3, "days_with_view": 10}])
+def test_a_note_that_comes_with_a_size_is_shown(days):
+    plain = leak_effect(4, 7, 10, fossil=True, **days)
+    light = "the wind is too light: below 2.0 m/s"
+    for note in light, f" {light}\n", f"{CAUTION} {light}":
+        noted = leak_effect(4, 7, 10, fossil=True, size_note=note, **days)
+        assert (f'The size came with this note: "{light}". The size range'
+                in noted.caution)
+        assert noted.caution.count(CAUTION) == 1
+        assert noted.size_note == to_dict(noted)["size_note"] == light
+        assert dataclasses.replace(noted).caution == noted.caution
+        assert noted.if_it_keeps_leaking == plain.if_it_keeps_leaking
+
+
+@pytest.mark.parametrize("note", [None, "", " \t\n", CAUTION, f" {CAUTION}\n"])
+def test_a_note_without_news_changes_nothing(note):
+    plain = leak_effect(4, 7, 10, fossil=True)
+    assert plain.size_note == ""
+    assert "came with this note" not in plain.caution
+    assert plain.caution.count(CAUTION) == 1
+    assert leak_effect(4, 7, 10, fossil=True, size_note=note) == plain
+
+
+@pytest.mark.parametrize("sizes", [(4, 7, 10), (None, None, None)])
+@pytest.mark.parametrize("note", [5, 0, False, True, 1.5, b"windy", [], ["a"],
+                                  math.nan])
+def test_a_note_that_is_not_text_is_refused(sizes, note):
+    with pytest.raises(ValueError, match="size_note must be text or None"):
+        leak_effect(*sizes, fossil=True, size_note=note)
 
 
 BAD_SIZES = [0, 0.0, -0.0, -1, math.nan, math.inf, -math.inf, True, False, "7",
@@ -236,28 +367,68 @@ BAD_SIZES = [0, 0.0, -0.0, -1, math.nan, math.inf, -math.inf, True, False, "7",
 def test_bad_sizes_are_refused(place, name, bad):
     sizes = [4, 7, 10]
     sizes[place] = bad
-    with pytest.raises(ValueError, match=f"{name}|far too large"):
-        leak_effect(*sizes)
+    with pytest.raises(ValueError, match=name):
+        leak_effect(*sizes, fossil=True)
+
+
+LONG = 10**5000  # Python itself refuses to print this
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"tonnes_low": LONG}, "tonnes_low is far too large"),
+    ({"tonnes_per_hour": LONG}, "tonnes_per_hour is far too large"),
+    ({"tonnes_high": LONG}, "tonnes_high is far too large"),
+    ({"tonnes_high": -LONG}, "tonnes_high must be above 0 and finite"),
+    ({"tonnes_low": Fraction(1, LONG)},
+     "tonnes_low must be above 0 and finite"),
+    ({"tonnes_low": [LONG]}, "tonnes_low must be a number"),
+    ({"tonnes_low": "7" * 5000}, "tonnes_low must be a number"),
+    ({"days_seen": LONG}, "days_seen must be from 0 to days_with_view"),
+    ({"days_seen": -LONG}, "days_seen must be from 0 to days_with_view"),
+    ({"days_with_view": -LONG}, "days_seen must be from 0 to days_with_view"),
+    ({"days_with_view": LONG}, "days_with_view is far too large"),
+    ({"days_seen": LONG, "days_with_view": LONG},
+     "days_seen is far too large"),
+    ({"days_seen": Fraction(LONG, 3)}, "days_seen must be a whole number"),
+    ({"fossil": LONG}, "fossil must be True or False"),
+    ({"size_note": LONG}, "size_note must be text or None"),
+    ({"size_note": ["a" * 5000]}, "size_note must be text or None"),
+], ids=range(16))
+def test_a_message_names_the_input_and_stays_short(bad, message):
+    good = {"tonnes_low": 4, "tonnes_per_hour": 7, "tonnes_high": 10,
+            "fossil": True, "days_seen": 1, "days_with_view": 3}
+    with pytest.raises(ValueError) as refused:
+        leak_effect(**{**good, **bad})
+    assert str(refused.value).startswith(message)
+    assert len(str(refused.value)) < 160
+
+
+def test_a_range_out_of_order_has_a_short_message_too():
+    with pytest.raises(ValueError, match="in that order") as refused:
+        Range(LONG, 7, 10)
+    assert len(str(refused.value)) < 160
 
 
 @pytest.mark.parametrize("sizes", [
     (7.1, 7, 10), (4, 10.1, 10), (10, 7, 4), (7, 4, 10), (4, 10, 7)])
 def test_sizes_out_of_order_are_refused(sizes):
     with pytest.raises(ValueError, match="in that order"):
-        leak_effect(*sizes)
+        leak_effect(*sizes, fossil=True)
 
 
 def test_an_answer_too_large_for_a_computer_is_refused():
     with pytest.raises(ValueError, match="finite"):
-        leak_effect(1e300, 1e305, 1e306)
+        leak_effect(1e300, 1e305, 1e306, fossil=True)
 
 
 def test_other_kinds_of_numbers_count_too():
-    expected = leak_effect(4.0, 7.0, 10.0, days_seen=3, days_with_view=10)
-    assert leak_effect(np.float32(4), Fraction(7), np.int64(10),
+    expected = leak_effect(4.0, 7.0, 10.0, fossil=True, days_seen=3,
+                           days_with_view=10)
+    assert leak_effect(np.float32(4), Fraction(7), np.int64(10), fossil=True,
                        days_seen=np.int64(3),
                        days_with_view=np.uint8(10)) == expected
-    assert leak_effect(7, 7, 7).if_it_keeps_leaking  # a range of one number
+    # a range of one number
+    assert leak_effect(7, 7, 7, fossil=True).if_it_keeps_leaking
 
 
 @pytest.mark.parametrize("rounded", [False, True])
@@ -268,15 +439,15 @@ def test_other_kinds_of_numbers_count_too():
     ((None, None, None), {}),
 ])
 def test_the_dict_can_go_into_json_and_back(sizes, days, rounded):
-    plain = to_dict(leak_effect(*sizes, **days), rounded)
+    plain = to_dict(leak_effect(*sizes, fossil=True, **days), rounded)
     assert json.loads(json.dumps(plain, allow_nan=False)) == plain
     assert list(plain) == ["if_it_keeps_leaking",
                            "if_only_on_the_share_of_days", "share_of_days",
-                           "fossil", "why", "caution"]
+                           "fossil", "why", "size_note", "caution"]
 
 
 def test_the_dict_holds_the_same_numbers():
-    result = leak_effect(4, 7, 10, days_seen=3, days_with_view=10)
+    result = leak_effect(4, 7, 10, fossil=True, days_seen=3, days_with_view=10)
     year = to_dict(result)["if_it_keeps_leaking"]["year"]
     assert list(year) == ["methane_tonnes", "over_20_years", "over_100_years"]
     assert list(year["over_20_years"]) == ["co2_tonnes", "cars_for_a_year"]
@@ -287,7 +458,7 @@ def test_the_dict_holds_the_same_numbers():
 
 
 def test_the_rounded_dict_has_two_digits_everywhere():
-    result = leak_effect(4, 7, 10, days_seen=3, days_with_view=10)
+    result = leak_effect(4, 7, 10, fossil=True, days_seen=3, days_with_view=10)
     plain = to_dict(result, rounded=True)
     year = plain["if_it_keeps_leaking"]["year"]
     assert year == {
