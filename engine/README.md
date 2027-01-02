@@ -411,18 +411,35 @@ and failed ones are tried again. Alarms from earlier runs in the same folder sta
 on the list. A stored day is not checked again, even if the AI could not judge it.
 To do that, for example after you install the AI packages, use a new folder.
 
-A stored day is checked again only if one of its pictures is missing or if
-`watch.json` and `leaks.json` disagree about it. If this time the AI or our own
-check can't judge, or there is no wind for the size, and the old result does have
-that answer, the old result stays in every file. The place then counts as failed
-and the next run tries it again. Otherwise the new result replaces the old one in
-every file, even if its answers differ. This is the only way an alarm can leave
-the list.
+A stored day is checked again only if one of its pictures is missing, empty or cut
+off, or if `leaks.json` lacks that day or has another result for it than
+`watch.json`. Other damage to a picture isn't noticed. A day that only `leaks.json`
+has, from a scan by hand or a run that was cut off, is checked too.
 
-If a value in `watch.json` is missing or wrong, the command stops before it checks
-anything and leaves the file as it is. It does the same if a place has two names or
-positions, in `watch.json`, in `leaks.json` or between them. To check a place under
-another name or position, give it a new id or use a new folder.
+If such a check can't judge what was judged before, every file stays as it is, also
+the mark that a person checked the day. That is so if the AI or our own check has no
+answer this time and the old result has one, or if a stored size can't be worked out
+again. The place then counts as failed and the next run tries it again. Otherwise the
+new result replaces the old one in every file, even if its answers differ and even if
+a person had checked the old one. This is the only way an alarm that is in
+`watch.json` can leave the list.
+
+- An alarm that only `leaks.json` has comes last in the list, marked
+  `[only in leaks.json]`. An unclear day with an AI score is listed there too, because
+  that file doesn't say if the AI gave an alarm. A scan by hand can change it.
+- An AI alarm replaces a result that only `leaks.json` has, unless that is `leaking`,
+  even if our own check can't judge.
+- The size of a day that only `leaks.json` has is not kept if the new check sees the
+  leak but can't work out its size.
+- If you scan a stored day by hand and that scan can't judge it, the alarm stays in
+  `watch.json` and on the list, but `leaks.json` and the pictures show the scan by
+  hand until a later run can judge the day.
+
+If a value in `watch.json` or `leaks.json` is missing or wrong, the command stops
+before it checks anything and leaves the files as they are. It does the same if
+`leaks.json` has two results for one day, or if a place has two names or positions,
+in one of these files or between them. To check a place under another name or
+position, give it a new id or use a new folder.
 
 Use a folder for one run at a time.
 
