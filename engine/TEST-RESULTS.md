@@ -26,6 +26,10 @@ Comparing our maths with up to five earlier days instead of one found 5 leaks
 instead of 4, with 1 false alarm instead of 0. Neither passed, so we built
 neither.
 
+Giving the network several earlier days did not reach test 2. In a practice test
+on 40 other days, its best version found 11 of 20 leaks instead of 12, with the
+same false alarms (1 of 20).
+
 ## What these numbers do not show
 
 - The network may look better in test 2 than it is. All 30 leak places and 15 of
@@ -35,6 +39,7 @@ neither.
 - About half of the test days had a leak. In real use far fewer do, so a much
   larger share of the alarms will be false.
 - The numbers of days are small. Do not add the two tests together.
+- Both tests ran on an older version of the engine than today's.
 - A person must check every alarm.
 
 ## Credit
