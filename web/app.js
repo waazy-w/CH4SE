@@ -305,9 +305,12 @@ function timelineRows(site) {
 // The image credit must name the year of every image. The page has it without
 // a year, which stays true if no date can be read. Sentinel-2 started in 2015.
 // The data file does not say which clean day a check was compared with.
+// A damaged place must not stop the site, so anything that is not a list is skipped.
 function showCredit(sites) {
-  const dates = sites.flatMap(site => [...site.checks, ...timelineRows({ ...site, checks: [] })])
-    .map(row => row?.date).filter(isDate);
+  const list = value => Array.isArray(value) ? value : [];
+  const dates = sites.flatMap(site => [
+    ...list(site?.checks), ...timelineRows({ archive: list(site?.archive), checks: [] })
+  ]).map(row => row?.date).filter(isDate);
   const years = [...new Set(dates.map(date => date.slice(0, 4)))].sort()
     .filter(year => year >= 2015 && year <= new Date().getUTCFullYear());
   $('.imagery-credit').textContent = ('Contains modified Copernicus Sentinel data ' +
