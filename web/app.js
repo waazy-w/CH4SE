@@ -270,14 +270,18 @@ function measurements(check) {
   for (const field of [$('#size'), $('#confidence')]) field.classList.toggle('pending', field.textContent === empty);
 }
 
+function isDate(date) {
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+}
+
 // Archive dates have no detection status. Never include them in map markers,
 // latest checks, or the count of days between actual methane sightings.
 function timelineRows(site) {
   const captures = new Map();
   for (const capture of site.archive || []) {
     const date = capture?.date;
-    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) continue;
+    if (!isDate(date)) continue;
     if (capture.time != null && (typeof capture.time !== 'string' ||
         !Number.isFinite(Date.parse(capture.time)))) continue;
     captures.set(date, capture);
@@ -296,6 +300,21 @@ function timelineRows(site) {
     });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// The image credit must name the year of every image. The page has it without
+// a year, which stays true if no date can be read. Sentinel-2 started in 2015.
+// The data file does not say which clean day a check was compared with.
+// A damaged place must not stop the site, so anything that is not a list is skipped.
+function showCredit(sites) {
+  const list = value => Array.isArray(value) ? value : [];
+  const dates = sites.flatMap(site => [
+    ...list(site?.checks), ...timelineRows({ archive: list(site?.archive), checks: [] })
+  ]).map(row => row?.date).filter(isDate);
+  const years = [...new Set(dates.map(date => date.slice(0, 4)))].sort()
+    .filter(year => year >= 2015 && year <= new Date().getUTCFullYear());
+  $('.imagery-credit').textContent = ('Contains modified Copernicus Sentinel data ' +
+    new Intl.ListFormat('en-GB').format(years)).trim();
 }
 
 function showWeather(capture) {
@@ -579,6 +598,7 @@ async function load() {
     return;
   }
   $('#message').hidden = true;
+  showCredit(sites);
   setupSearch(sites);
   setupDirectory(sites);
   let previousView;
@@ -590,7 +610,9 @@ async function load() {
       signal: AbortSignal.timeout(5000)
     }).then(async response => {
       const rows = response.ok ? await response.json() : null;
-      if (Array.isArray(rows)) site.archive = rows;
+      if (!Array.isArray(rows)) return;
+      site.archive = rows;
+      showCredit(sites);
     }).catch(() => {
       // The real checks remain usable. Reopening the site retries the archive.
     }).finally(() => { site.archiveRequest = null; });
