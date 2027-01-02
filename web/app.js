@@ -14,11 +14,134 @@ function latestCheck(site) {
   });
 }
 
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const resultLabel = status => status === 'leaking' ? 'Leak detected' : statusLabel(status);
+const checkStamp = check => resultLabel(check.status) + ' · ' + dateLabel(check.date);
+const dayMs = 86400000;
+const dayNumber = date => Date.parse(date) / dayMs;
+const dayString = number => new Date(number * dayMs).toISOString().slice(0, 10);
+const shortDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function setupHistory(sites, today) {
+  const checks = sites.flatMap(site => site.checks).sort((a, b) => a.date.localeCompare(b.date));
+  const first = checks[0].date;
+  const last = checks.at(-1).date;
+  const detections = [...new Set(checks.filter(c => c.status === 'leaking').map(c => c.date))];
+  const visible = new Map();
+  const pins = new Map();
+  const slider = $('#date-slider');
+  const picker = $('#end-date');
+  const all = $('#all-dates');
+  const previous = $('#earlier-leak');
+  const next = $('#later-leak');
+  const scale = $('#date-scale');
+  let active = '';
+
+  picker.min = first;
+  picker.max = today;
+  slider.min = dayNumber(first);
+  slider.max = dayNumber(today);
+  const length = Math.max(1, slider.max - slider.min);
+  const position = date => (dayNumber(date) - slider.min) / length * 100 + '%';
+  scale.replaceChildren();
+  for (const check of checks) {
+    const tick = document.createElement('i');
+    tick.style.left = position(check.date);
+    tick.dataset.state = check.status;
+    scale.append(tick);
+  }
+
+  function updatePin(site, pin) {
+    const check = visible.get(site);
+    pin.hidden = !check;
+    if (!check) return;
+    if (check.status == null) delete pin.dataset.state;
+    else pin.dataset.state = check.status;
+    const stamp = checkStamp(check);
+    pin.setAttribute('aria-label', site.name + ', ' + stamp);
+    pin.querySelector('small').textContent = stamp;
+  }
+
+  function select(end) {
+    active = end;
+    // The selected day and the 29 preceding UTC dates, including month and year boundaries.
+    const start = end && dayString(dayNumber(end) - 29);
+    visible.clear();
+    let hits = 0;
+    let conclusive = false;
+    let focus;
+    for (const site of sites) {
+      const rows = end ? site.checks.filter(c => c.date >= start && c.date <= end) : site.checks;
+      if (!rows.length) continue;
+      // An inconclusive revisit must not hide a detection inside the window.
+      const leaks = end ? rows.filter(c => c.status === 'leaking') : [];
+      const check = latestCheck({ checks: leaks.length ? leaks : rows });
+      visible.set(site, check);
+      if (check.status === 'leaking') hits++;
+      if (rows.some(c => c.status === 'no_leak_seen')) conclusive = true;
+      if (end && hasLocation(site) && (!focus || check.status === 'leaking')) focus = site;
+    }
+    pins.forEach((pin, site) => updatePin(site, pin));
+    // Rotate the default globe to reveal distant results. Preserve a manual pan or zoom.
+    if (worldFocus !== focus) {
+      worldFocus = focus;
+      if (map && $('#reset').hidden) {
+        map.easeTo({ ...worldView(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
+      }
+    }
+    picker.value = end;
+    slider.value = dayNumber(end || last);
+    scale.style.setProperty('--start', end && start > first ? position(start) : '0%');
+    scale.style.setProperty('--end', end ? position(end) : '100%');
+    all.setAttribute('aria-pressed', String(!end));
+    const before = end ? detections.findLast(date => date < end) : detections.at(-1);
+    const after = end ? detections.find(date => date > end) : detections[0];
+    previous.disabled = !before;
+    next.disabled = !after;
+    previous.onclick = () => select(before);
+    next.onclick = () => select(after);
+    const count = visible.size;
+    const period = end ? shortDate.format(Date.parse(start)) + ' – ' + shortDate.format(Date.parse(end)) : 'All dates';
+    slider.setAttribute('aria-valuetext', period);
+    let summary = 'No checks in this window';
+    if (hits) summary = 'Leak detected at ' + hits + (hits === 1 ? ' site' : ' sites');
+    else if (count) summary = conclusive ? 'No detections' : 'No conclusive checks';
+    $('#period-summary').textContent = end ? period + ' · ' + summary :
+      (last < today ? 'No checks today · Last checked ' + dateLabel(last) : 'Latest check today (UTC)');
+    $('#browse').disabled = !count;
+    $('#directory-title').textContent = end ? period : 'Browse sites';
+    $('#results').hidden = true;
+  }
+
+  $('#first-date').textContent = first.slice(0, 4);
+  $('#first-date').onclick = () => select(first);
+  $('#today').onclick = () => select(today);
+  $('#jump-leak').hidden = !detections.length;
+  slider.oninput = () => select(dayString(slider.valueAsNumber));
+  // From All dates, pressing the resting thumb should also activate its window.
+  slider.onclick = () => { if (!active) slider.oninput(); };
+  picker.onchange = () => {
+    if (picker.validity.valid) select(picker.value);
+  };
+  picker.onblur = () => { if (!picker.validity.valid) picker.value = active; };
+  all.onclick = () => select('');
+  select('');
+  return {
+    visible,
+    attach(site, pin) {
+      pins.set(site, pin);
+      updatePin(site, pin);
+    },
+    selected(site) { return active ? visible.get(site) : undefined; }
+  };
+}
+
+let worldFocus;
 function worldView() {
   const { clientWidth: width, clientHeight: height } = $('#map');
   // Keep the whole globe in view as the two columns stack on smaller screens.
   const diameter = Math.max(1, Math.min(width, height));
-  return { center: [16, 32], zoom: Math.log2(diameter / 215) };
+  return { center: worldFocus ? [worldFocus.lon, worldFocus.lat] : [16, 32], zoom: Math.log2(diameter / 215) };
 }
 
 function zoomTo(name, bounds) {
@@ -136,7 +259,7 @@ async function loadRegionalMap() {
   }
 }
 
-function buildMap(sites) {
+function buildMap(sites, historyView) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
   try {
@@ -164,16 +287,12 @@ function buildMap(sites) {
       const pin = document.createElement('a');
       pin.href = '#' + encodeURIComponent(site.id);
       pin.className = 'pin';
-      const latest = latestCheck(site);
-      if (latest.status != null) pin.dataset.state = latest.status;
-      pin.setAttribute('aria-label', site.name + ', ' + statusLabel(latest.status) + ', ' + dateLabel(latest.date));
       const tag = document.createElement('span');
       tag.textContent = site.name;
-      const stamp = document.createElement('small');
-      stamp.textContent = statusLabel(latest.status) + ' · ' + dateLabel(latest.date);
-      tag.append(stamp);
+      tag.append(document.createElement('small'));
       tag.hidden = true;
       pin.append(tag);
+      historyView.attach(site, pin);
       new maplibregl.Marker({ element: pin, opacityWhenCovered: '0' })
         .setLngLat([site.lon, site.lat]).addTo(map);
     }
@@ -442,7 +561,7 @@ function showWeather(capture) {
   else field.replaceChildren(arrow, ' ' + wind.speed.toFixed(2) + ' m/s toward ' + towards);
 }
 
-function openSite(site) {
+function openSite(site, startAt) {
   preferredView = 'normal';
   setZoom(1);
   $('#meaning').open = false;
@@ -450,11 +569,11 @@ function openSite(site) {
   $('#place').textContent = site.name;
   $('#source').hidden = !/^https?:\/\//i.test(site.source_url);
   $('#source').href = site.source_url || '';
-  return setupDates(site);
+  return setupDates(site, startAt);
 }
 
 // Add late archive dates without resetting the selected check, zoom or image.
-function setupDates(site, selected) {
+function setupDates(site, selected, keepImage = false) {
   const checks = timelineRows(site);
   const newest = latestCheck(site);
   const photosOnly = checks.filter(item => item.status === 'archive').length;
@@ -483,7 +602,7 @@ function setupDates(site, selected) {
   $('#date-label').textContent = picker.disabled ? "Last checked" : "Viewing";
   $('#span').hidden = sightings.length < 2;
   if (sightings.length >= 2) {
-    const days = (Date.parse(sightings.at(-1).date) - Date.parse(sightings[0].date)) / 86400000;
+    const days = dayNumber(sightings.at(-1).date) - dayNumber(sightings[0].date);
     const count = document.createElement('strong');
     count.textContent = days + (days === 1 ? ' day' : ' days');
     $('#span').replaceChildren(count, ' between first and last detections');
@@ -494,6 +613,18 @@ function setupDates(site, selected) {
   previous.hidden = next.hidden = picker.disabled;
   $('#date-label').hidden = !picker.disabled;
   const timeline = $('#timeline');
+  const detection = sightings.at(-1);
+  const latest = checks.find(row => row.original === newest);
+  const lastSighting = $('#last-sighting');
+  const lastCheck = $('#last-check');
+  lastSighting.hidden = !detection || detection === latest;
+  if (!lastSighting.hidden) {
+    lastSighting.textContent = 'Last detection · ' + dateLabel(detection.date);
+    lastSighting.onclick = () => render(checks.indexOf(detection));
+  }
+  lastCheck.textContent = 'Latest check · ' + dateLabel(newest.date) + ' · ' + resultLabel(newest.status);
+  lastCheck.onclick = () => render(checks.indexOf(latest));
+  $('#last').hidden = checks.length === 1;
   timeline.replaceChildren();
   timeline.hidden = checks.length < 2;
   if (!timeline.hidden) checks.forEach((check, index) => {
@@ -518,27 +649,29 @@ function setupDates(site, selected) {
     $('#status').dataset.state = check.status;
     $('#status').textContent = statusLabel(check.status);
     const photoOnly = check.status === 'archive';
+    $('#when').textContent = photoOnly ? 'Archive photo' :
+      check.date === utcDay() ? 'Today (UTC)' : 'Past check';
+    lastSighting.disabled = check === detection;
+    lastCheck.disabled = check === latest;
     $('#estimates').hidden = $('#meaning').hidden = photoOnly;
     const review = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
     const cloudy = check.capture?.mostly_cloudy === true;
     $('#review').textContent = [photoOnly ? '' : review, cloudy ? 'Mostly cloudy' : ''].filter(Boolean).join(' · ');
     $('#review').hidden = photoOnly && !cloudy;
     showWeather(check.capture);
-    $('#last').textContent = 'Last methane check ' + dateLabel(newest.date) + ' · ' + statusLabel(newest.status);
-    $('#last').hidden = checks.length === 1;
     measurements(check);
     if (!keepImage) showImages(check);
   }
   picker.onchange = () => render(picker.selectedIndex);
   previous.onclick = () => render(picker.selectedIndex - 1);
   next.onclick = () => render(picker.selectedIndex + 1);
-  render(picker.selectedIndex, !!selected && initial.original === selected);
+  render(picker.selectedIndex, keepImage && initial.original === selected);
   return () => checks[picker.selectedIndex]?.original;
 }
 
 const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
-function setupDirectory(sites) {
+function setupDirectory(sites, visible) {
   const dialog = $('#directory');
   const filter = $('#filter');
   const list = $('#sightings');
@@ -547,16 +680,15 @@ function setupDirectory(sites) {
 
   function refresh() {
     const terms = normalize(filter.value).split(/[\s,]+/).filter(Boolean);
-    const matches = sorted.filter(site => terms.every(term => normalize(site.name).includes(term)));
+    const matches = sorted.filter(site => visible.has(site) && terms.every(term => normalize(site.name).includes(term)));
     list.replaceChildren();
     for (const site of matches) {
       const link = document.createElement('a');
       link.href = '#' + encodeURIComponent(site.id);
       const description = document.createElement('span');
       description.textContent = site.name;
-      const latest = latestCheck(site);
       const stamp = document.createElement('small');
-      stamp.textContent = statusLabel(latest.status) + ' · Last checked ' + dateLabel(latest.date);
+      stamp.textContent = checkStamp(visible.get(site));
       description.append(stamp);
       link.append(description);
       list.append(link);
@@ -589,7 +721,7 @@ function setupDirectory(sites) {
   });
 }
 
-function setupSearch(sites) {
+function setupSearch(sites, visible) {
   const form = $('#search');
   const query = $('#query');
   const results = $('#results');
@@ -639,12 +771,10 @@ function setupSearch(sites) {
       matches.push({ place, score: exact ? 0 : prefix ? 1 : 2 });
     }
     matches.sort((a, b) => a.score - b.score);
-    const tracked = sites.filter(site => terms.every(term => normalize(site.name).includes(term)));
+    const tracked = sites.filter(site => visible.has(site) && terms.every(term => normalize(site.name).includes(term)));
     function addSites() {
       for (const site of tracked) {
-        const status = latestCheck(site).status;
-        const label = status == null ? 'Not checked yet' : statusLabel(status);
-        addResult(site.name, 'View site · ' + label, () => { location.hash = encodeURIComponent(site.id); });
+        addResult(site.name, 'View site · ' + checkStamp(visible.get(site)), () => { location.hash = encodeURIComponent(site.id); });
       }
     }
     const regionFirst = matches[0]?.score === 0 && !matches[0].place.type.startsWith('City ·');
@@ -691,10 +821,11 @@ function setupSearch(sites) {
 async function load() {
   const response = await fetch('../data/leaks.json');
   if (!response.ok) throw new Error(response.status);
+  const today = utcDay();
   const sites = (await response.json()).filter(site => {
     if (typeof site?.id !== 'string' || !site.id || typeof site.name !== 'string' ||
         !Array.isArray(site.checks)) return false;
-    site.checks = site.checks.filter(check => isDate(check?.date));
+    site.checks = site.checks.filter(check => isDate(check?.date) && check.date <= today);
     return site.checks.length > 0;
   });
   if (!sites.length) {
@@ -703,8 +834,9 @@ async function load() {
   }
   $('#message').hidden = true;
   showCredit(sites);
-  setupSearch(sites);
-  setupDirectory(sites);
+  const historyView = setupHistory(sites, today);
+  setupSearch(sites, historyView.visible);
+  setupDirectory(sites, historyView.visible);
   let previousView;
   let navigation = 0;
   const currentSite = () => sites.find(item => encodeURIComponent(item.id) === location.hash.slice(1));
@@ -725,14 +857,14 @@ async function load() {
 
   function displaySite(site) {
     const version = navigation;
-    const selected = openSite(site);
+    const selected = openSite(site, historyView.selected(site));
     if (site.archive) return;
     const summary = $('#archive-summary');
     summary.hidden = false;
     summary.textContent = 'Loading more dates…';
     archiveFor(site).then(() => {
       if (version !== navigation || currentSite() !== site) return;
-      if (site.archive?.length) setupDates(site, selected());
+      if (site.archive?.length) setupDates(site, selected(), true);
       else summary.hidden = true;
     });
   }
@@ -753,7 +885,7 @@ async function load() {
       if (previousView) map.jumpTo($('#reset').hidden ? worldView() : previousView);
       previousView = null;
     }
-    else buildMap(sites);
+    else buildMap(sites, historyView);
   }
   window.onhashchange = async () => {
     const token = ++navigation;
@@ -766,7 +898,7 @@ async function load() {
       previousView ??= { center: map.getCenter(), zoom: map.getZoom() };
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
-      const check = ordered.find(item => item.status === 'leaking') || ordered[0];
+      const check = historyView.selected(site) || ordered.find(item => item.status === 'leaking') || ordered[0];
       if (!site.archive) archiveFor(site);
       preparedPair = { check, images: loadPair(check) };
       $('#home').classList.add('approaching');
@@ -790,7 +922,7 @@ async function load() {
       route();
     }
   };
-  $('#library').onload = () => { if (!map && !$('#home').hidden) buildMap(sites); };
+  $('#library').onload = () => { if (!map && !$('#home').hidden) buildMap(sites, historyView); };
   $('#library').onerror = () => { $('#offline').hidden = false; };
   window.addEventListener('load', () => {
     if (!window.maplibregl) $('#offline').hidden = false;

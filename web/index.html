@@ -31,6 +31,27 @@
         <button id="browse" aria-haspopup="dialog" aria-controls="directory">
           Browse sites <span aria-hidden="true">↗</span>
         </button>
+        <section class="history" aria-label="Methane check timeline">
+          <div class="history-heading">
+            <label for="end-date">30 days ending</label>
+            <input id="end-date" type="date" aria-label="Last day of the 30-day window in UTC">
+            <button id="all-dates" aria-pressed="true">All dates</button>
+          </div>
+          <div class="date-track">
+            <div id="date-scale" aria-hidden="true"></div>
+            <input id="date-slider" type="range" aria-label="30 days ending on this date (UTC)">
+          </div>
+          <div class="date-actions">
+            <button id="first-date" aria-label="First check"></button>
+            <span id="jump-leak">
+              <button id="earlier-leak" aria-label="Previous detection">←</button>
+              Jump to leak
+              <button id="later-leak" aria-label="Next detection">→</button>
+            </span>
+            <button id="today" title="Past 30 days through today (UTC)">Today</button>
+          </div>
+          <p id="period-summary" role="status"></p>
+        </section>
       </div>
       <dialog id="directory" aria-labelledby="directory-title">
         <div class="directory-heading">
@@ -51,8 +72,8 @@
           © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>
         </div>
       </div>
-      <div class="legend" aria-label="Latest observation">
-        <span data-state="leaking">Leaking</span>
+      <div class="legend" aria-label="Sites with detections and other checks">
+        <span data-state="leaking">Leak detected</span>
         <span data-state="no_leak_seen">No leak seen</span>
         <span data-state="unclear">Inconclusive</span>
         <a class="night-credit" href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">Night lights · NASA Black Marble, 2016 ↗</a>
@@ -61,7 +82,7 @@
     <article hidden>
       <div class="info">
         <h1 id="place"></h1>
-        <div class="details"><b id="status" aria-live="polite"></b><span id="review"></span></div>
+        <div class="details"><span id="when"></span><b id="status" aria-live="polite"></b><span id="review"></span></div>
         <div class="dates">
           <label for="day" id="date-label">Last checked</label>
           <button id="previous" aria-label="Previous satellite date" title="Previous date" hidden>←</button>
@@ -70,7 +91,10 @@
         </div>
         <div id="timeline" role="group" aria-label="Satellite images by date"></div>
         <p id="archive-summary" role="status" hidden></p>
-        <p id="last"></p>
+        <div id="last">
+          <button id="last-sighting">Last detection</button>
+          <button id="last-check">Latest check</button>
+        </div>
         <div class="evidence">
           <p id="span" hidden></p>
           <dl id="weather" hidden>
