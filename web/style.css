@@ -57,7 +57,7 @@ p { color: var(--muted); margin: 12px 0 24px }
   body:has(article[hidden]) header { padding: clamp(14px, 2.3vh, 27px) 0 }
   body:has(article[hidden]) .logo { font-size: clamp(26px, 2.45vw, 40px) }
   body:has(article[hidden]) main { display: flex; flex: 1; padding: 0 }
-  body:has(article[hidden]) .imagery-credit { text-align: right }
+  body:has(#home:not([hidden])) .imagery-credit { display: none }
 }
 #message { color: inherit; margin-block: 36px }
 #home {
@@ -225,7 +225,6 @@ dd { margin: 0; font-weight: 600 }
 }
 
 .map-frame { position: relative; isolation: isolate }
-.print-map-credit { display: none }
 #reset, #area:not(:empty), #offline {
   position: absolute; background: #080f1ee8; color: white; border: 1px solid #ffffff4d;
   border-radius: 3px; padding: 9px 12px; font-size: 16px; margin: 0;
@@ -297,18 +296,18 @@ dd { margin: 0; font-weight: 600 }
 .date-actions { margin: 0 0 4px; color: #c5ccda }
 #jump-leak button { width: 40px; font-size: 1.15em }
 #period-summary { color: #c5ccda; font-size: .95em; min-height: 1.45em; text-wrap: balance }
-html:has(#directory[open]) { overflow: hidden }
-#directory {
+html:has(dialog[open]) { overflow: hidden }
+#directory, #credits {
   width: min(500px, 92vw); max-height: 80dvh; padding: clamp(18px, 4vw, 30px);
   border: 1px solid var(--edge); border-radius: 3px; color: var(--text); background: var(--panel);
 }
 #directory[open] { display: flex; flex-direction: column; gap: 14px }
-#directory::backdrop { background: rgb(0 3 10 / 72%) }
+#directory::backdrop, #credits::backdrop { background: rgb(0 3 10 / 72%) }
 .directory-heading, .directory-summary, #sightings a {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
 .directory-heading h2 { margin: 0; font-size: clamp(22px, 5vw, 28px); letter-spacing: -.035em }
-#dismiss { padding: 0; width: 40px; height: 40px; background: var(--control); border: none; border-radius: 3px; font-size: 24px }
+#dismiss, #credits button { padding: 0; width: 40px; height: 40px; background: var(--control); border: none; border-radius: 3px; font-size: 24px }
 #filter { width: 100%; padding: 12px 14px; color: var(--text); background: var(--space); border: 1px solid var(--edge); border-radius: 3px; font: inherit; font-size: 16px }
 #filter::placeholder { color: var(--muted); opacity: 1 }
 .directory-summary { color: var(--muted); font-size: 14px }
@@ -364,9 +363,22 @@ html:has(#directory[open]) { overflow: hidden }
   .heading h1, .history { margin-top: auto }
   .legend { padding-left: 1.65vw }
 }
-.globe-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
-.globe-credit a { text-decoration: none }
-.globe-credit a:hover { text-decoration: underline }
+#show-credits {
+  margin-left: auto; padding: 0 4px; min-height: 36px; font-size: 16px;
+  background: none; border: none; color: var(--muted); text-underline-offset: 4px;
+}
+#show-credits:hover { color: var(--text); text-decoration: underline }
+#credits { font-size: 17px }
+#credits h3 { margin: 20px 0 4px; font-size: 16px; color: var(--muted); font-weight: 400 }
+@media screen {
+  #credits a { display: block; width: fit-content; padding: 5px 0; text-decoration-color: var(--edge) }
+  #credits a:hover { color: var(--focus) }
+  #credits a::after { content: ' ↗'; font-size: .85em; color: var(--muted) }
+}
+#credits button:hover { background: var(--hover) }
+@media screen and (prefers-reduced-motion: no-preference) {
+  #credits[open] { animation: menu-in 150ms ease-out }
+}
 .legend span { display: inline-flex; align-items: center; gap: 7px; color: inherit }
 .legend span::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--marker) }
 @media (prefers-reduced-motion: no-preference) {
@@ -403,10 +415,8 @@ html:has(#directory[open]) { overflow: hidden }
   #browse { height: 44px; font-size: 17px; padding: 0 17px }
   .history { font-size: 16px }
   .legend { font-size: 15px; gap: 10px 14px }
-  body:has(article[hidden]) .imagery-credit { text-align: left }
   #last { margin: 0 }
   #print { float: none; margin-bottom: 14px }
-  .globe-credit { margin: 0; width: 100%; font-size: 14px }
 }
 @media (max-width: 660px) {
   header { gap: 10px }
@@ -428,7 +438,12 @@ html:has(#directory[open]) { overflow: hidden }
   #map.ready:has(+ #reset[hidden]) { clip-path: circle(closest-side) }
   /* Keep the credit in page flow, outside the scaled screen-sized map. */
   #map .maplibregl-control-container { display: none }
-  .print-map-credit { display: block; font-size: 9pt; margin-top: 4pt }
+  #credits a + a { margin-left: 6pt }
+  #show-credits, #credits form, #credits h3, #sentinel-credit { display: none }
+  #credits {
+    display: block; position: static; margin: 4pt 0 0; padding: 0; width: auto; max-height: none;
+    border: 0; background: none; color: #171717; font-size: 9pt; text-align: center;
+  }
   #area:not(:empty), #offline {
     position: static; transform: none; width: auto; max-width: none;
     color: #171717; background: none; border: none; padding: 3pt 0 0; font-size: 11pt;

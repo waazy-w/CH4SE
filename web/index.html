@@ -72,20 +72,32 @@
         <button id="reset" hidden>↶ World view</button>
         <div id="area" role="status"></div>
         <p id="offline" hidden>Map unavailable. Use Browse sites to view the satellite checks.</p>
-        <div class="print-map-credit">
-          <a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a>
-          © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>
-        </div>
       </div>
       <div class="legend" aria-label="Sites with detections and other checks">
         <span data-state="leaking">Leak detected</span>
         <span data-state="no_leak_seen">No leak seen</span>
         <span data-state="unclear">Inconclusive</span>
-        <div class="globe-credit">NASA ·
-          <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/" target="_blank" rel="noopener">Blue Marble, 2004</a> /
-          <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">Black Marble, 2016 ↗</a>
-        </div>
+        <button id="show-credits" aria-haspopup="dialog" aria-controls="credits">Credits</button>
       </div>
+      <dialog id="credits" aria-labelledby="credits-title">
+        <form method="dialog" class="directory-heading">
+          <h2 id="credits-title">Credits</h2>
+          <button aria-label="Close credits" autofocus>×</button>
+        </form>
+        <h3>Globe imagery</h3>
+        <div class="globe-credit">
+          <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/" target="_blank" rel="noopener">NASA Blue Marble, 2004</a>
+          <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">NASA Black Marble, 2016</a>
+        </div>
+        <h3>Map data</h3>
+        <div class="print-map-credit">
+          <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>
+          <a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+        </div>
+        <h3>Satellite images</h3>
+        <div id="sentinel-credit"></div>
+      </dialog>
     </section>
     <article hidden>
       <div class="info">
