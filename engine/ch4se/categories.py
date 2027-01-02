@@ -15,15 +15,20 @@ from ch4se import effect, places, sources
 TYPE_OF = {**dict.fromkeys(places.KINDS.values(), "oil and gas"),
            **{kind: kind for kind in sources.KINDS}}
 SEVERAL, UNKNOWN = "several possible", "unknown"
-NOT_PROOF = "nearest site on our lists, not proof of who leaks"
+NOT_PROOF = "This is not proof of who leaks."
+# Not "this is the nearest site": two can be equally near, and a site without a known place can
+# be nearer than all of them.
+NOT_NEARER = "other site with a known place on our lists is nearer"
 # What a point on the lists can be (see sources.Source), and how the words say it. Only the
-# point of a "site" has a distance. With another one in the words no site is called the
-# nearest, because the real place of the other one can be nearer.
+# point of a "site" has a distance.
 KNOWN_BY = {"site": None, "town": "town", "approximate": "a rough place"}
 # "Few or no": places.py skips these kinds, but a few come in as another kind, such as the
 # processing plant "Sturgeon Refinery, Canada".
+# "Of some": a landfill can be inside the radius while its town, the only point we have, is
+# outside. Then nearby() can't find it, so every answer says it.
 LEFT_OUT = ("Our lists have few or no wells, pipelines, refineries or terminals, and they miss "
-            "other sites too.")
+            "other sites too. Of some landfills and coal mines they only know the town or a rough "
+            "place, so one can be near without being named here.")
 
 # Tonnes of methane per hour. The US EPA calls "100 kg/hr of methane or greater" a super-emitter
 # event, if it is at or near an oil and gas site and was found by remote detection: 40 CFR
@@ -203,7 +208,7 @@ def source_type(near):
         types.setdefault(TYPE_OF[n.kind], []).append(n)
     if not types:
         return SourceType(UNKNOWN, (),
-                          f"{UNKNOWN}: no site on our lists within {radius}. {LEFT_OUT}")
+                          f"{UNKNOWN}: our lists show no site within {radius}. {LEFT_OUT}")
     parts = []
     for what, sites in types.items():  # in the order of inside
         kinds = ", ".join(dict.fromkeys(n.kind for n in sites))
@@ -228,9 +233,9 @@ def source_type(near):
     several = len(types) > 1
     if unsure:
         last = (f"Where our lists only know {' or '.join(unsure)}, the distance is not known. "
-                "This is not proof of who leaks.")
+                f"{NOT_PROOF}")
     else:
-        last = f"For each type this is the {NOT_PROOF}." if several else f"This is the {NOT_PROOF}."
+        last = f"{'For each type no' if several else 'No'} {NOT_NEARER}. {NOT_PROOF}"
     first = f"{SEVERAL}{'' if unsure else ', nearest first'}: " if several else ""
     return SourceType(SEVERAL if several else what, tuple(inside),
                       f"{first}{parts}. {last} {LEFT_OUT}")

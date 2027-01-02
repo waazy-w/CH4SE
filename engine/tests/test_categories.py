@@ -18,9 +18,11 @@ TOWN_2 = Near("landfill", "Dump U", 7.0, "town")
 ROUGH = Near("coal mine", "Mine R", 9.0, "approximate")
 ROUGH_DUMP = ROUGH._replace(kind="landfill")
 ROUGH_2 = Near("coal mine", "Mine S", 0.1, "approximate")
-NOT_PROOF = "nearest site on our lists, not proof of who leaks"
+NOT_NEARER = ("no other site with a known place on our lists is nearer. This is not proof of who "
+              "leaks.")
 LEFT_OUT = ("Our lists have few or no wells, pipelines, refineries or terminals, and they miss "
-            "other sites too.")
+            "other sites too. Of some landfills and coal mines they only know the town or a rough "
+            "place, so one can be near without being named here.")
 TOWN_WORDS = ("Where our lists only know the town, the distance is not known. This is not proof of "
               "who leaks.")
 # A time span of numpy says that it is a whole number.
@@ -189,7 +191,7 @@ def test_nearby_in_the_saved_list():
 def test_one_type(near, type_, words):
     assert source_type(Around(near, 12)) == (
         type_, tuple(sorted(near, key=lambda n: n.distance_km)),
-        f"{words} This is the {NOT_PROOF}. {LEFT_OUT}")
+        f"{words} N{NOT_NEARER[1:]} {LEFT_OUT}")
 
 
 def test_several_types_name_them_all_and_pick_none():
@@ -200,7 +202,7 @@ def test_several_types_name_them_all_and_pick_none():
         "several possible, nearest first: oil and gas (gas flare, compressor station): "
         "Flare F, Algeria, 2 km away and 1 more inside 12 km; coal mine: Mine M, 4 km away; "
         "landfill: Dump D, 5 km away. "
-        f"For each type this is the {NOT_PROOF}. {LEFT_OUT}")
+        f"For each type {NOT_NEARER} {LEFT_OUT}")
 
 
 GAS = ("oil and gas (gas flare, compressor station): Flare F, Algeria, 2 km away and 1 more "
@@ -253,8 +255,8 @@ BOTH_WORDS = TOWN_WORDS.replace("the town", "the town or a rough place")
      ROUGH_WORDS),
     ([ROUGH_2, DUMP], [DUMP, ROUGH_2], "several possible: landfill: Dump D, 5 km away; "
      "coal mine: Mine S, known only by a rough place", ROUGH_WORDS),
-    ([ROUGH_2, TOWN_2], [TOWN_2, ROUGH_2], "several possible: landfill: Dump U, known only by town; "
-     "coal mine: Mine S, known only by a rough place", BOTH_WORDS),
+    ([ROUGH_2, TOWN_2], [TOWN_2, ROUGH_2], "several possible: "
+     "landfill: Dump U, known only by town; coal mine: Mine S, known only by a rough place", BOTH_WORDS),
     ([ROUGH_DUMP, TOWN_2, TOWN], [TOWN, TOWN_2, ROUGH_DUMP],
      "landfill: Dump T and 1 more, known only by town, and 1 known only by a rough place",
      BOTH_WORDS),
@@ -285,10 +287,33 @@ def test_rough_places_with_one_name_do_not_depend_on_the_order_of_the_input():
     assert source_type(Around(twins, 12)) == source_type(Around(twins[::-1], 12))
 
 
-def test_a_town_outside_the_radius_changes_nothing():
-    far = TOWN._replace(distance_km=12.1)
-    assert source_type(Around([far, DUMP], 12)) == source_type(Around([DUMP], 12))
-    assert source_type(Around([far], 12)).type == "unknown"
+def test_two_sites_at_one_distance_are_not_the_nearest():
+    twins = [DUMP, DUMP._replace(name="Dump E")]
+    for near in (twins, twins[::-1], [*twins, MINE]):
+        words = source_type(Around(near, 12)).words
+        assert "landfill: Dump D, 5 km away and 1 more inside 12 km" in words
+        assert "the nearest" not in words and NOT_NEARER in words.replace("No other", "no other")
+
+
+@pytest.mark.parametrize("far", [TOWN, ROUGH_DUMP])
+def test_a_town_or_rough_place_outside_the_radius_can_still_be_near(far):
+    # Its point is 12.1 km away, but the landfill itself can be inside the 12 km.
+    far = far._replace(distance_km=12.1)
+    for near, type_ in (([far, DUMP], "landfill"), ([far], "unknown"), ([far, TOWN], "landfill"),
+                        ([far, DUMP, MINE], "several possible")):
+        found = source_type(Around(near, 12))
+        assert found == source_type(Around(near[1:], 12)) and found.type == type_
+        assert found.words.endswith("Of some landfills and coal mines they only know the town or "
+                                    "a rough place, so one can be near without being named here.")
+        assert "no site on our lists" not in found.words
+
+
+def test_only_landfills_and_coal_mines_lack_a_known_place():
+    # The words say so in every answer.
+    saved = {(s.position, s.kind) for s in sources.read_sources()}
+    assert {position for position, _ in saved} == {"site", "town", "approximate"}
+    assert {kind for position, kind in saved if position != "site"} == {"landfill", "coal mine"}
+    assert "position" not in Site._fields
 
 
 def test_nearby_keeps_what_the_position_is():
@@ -359,7 +384,7 @@ def test_a_landfill_of_brazil_in_the_saved_list():
 ])
 def test_distances_are_whole_km(km, radius, words):
     found = source_type(Around([DUMP._replace(distance_km=km)], radius))
-    assert found.words.startswith(f"landfill: Dump D, {words} away. This is the ")
+    assert found.words.startswith(f"landfill: Dump D, {words} away. No other site ")
     assert found.sites[0].distance_km == km  # the exact number stays there
 
 
@@ -378,7 +403,7 @@ def test_the_radius_counts_itself_in(radius, type_):
 @pytest.mark.parametrize("near", [[], [MINE._replace(distance_km=12.1)]])
 def test_nothing_near_is_unknown(near):
     assert source_type(Around(near, 12)) == (
-        "unknown", (), f"unknown: no site on our lists within 12 km. {LEFT_OUT}")
+        "unknown", (), f"unknown: our lists show no site within 12 km. {LEFT_OUT}")
 
 
 @pytest.mark.parametrize("radius, shown", [
@@ -386,13 +411,13 @@ def test_nothing_near_is_unknown(near):
     (1e-7, "0.0000001"), (1e30, "1" + "0" * 30)])
 def test_the_words_give_the_radius_with_all_its_digits(radius, shown):
     sites = [DUMP._replace(distance_km=0)] * 2
-    assert f"lists within {shown} km. " in source_type(Around((), radius)).words
+    assert f"no site within {shown} km. " in source_type(Around((), radius)).words
     assert f"and 1 more inside {shown} km. " in source_type(Around(sites, radius)).words
 
 
 def test_the_radius_of_nearby_is_the_one_in_the_words():
     known = Known(sites_at((0, 0.1)))  # 11.119 km away
-    assert "no site on our lists within 1.5 km." in source_type(nearby(0, 0, known, 1.5)).words
+    assert "our lists show no site within 1.5 km." in source_type(nearby(0, 0, known, 1.5)).words
     assert source_type(nearby(0, 0, known, 50)).type == "landfill"
 
 
