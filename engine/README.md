@@ -115,8 +115,8 @@ range of 4 to 10, rounded for people:
 | The same as cars driven for a year, over 100 years | 43 (24 to 61) | 370,000 (210,000 to 540,000) |
 
 **A day, 30 days and a year are only true if the leak keeps going at this rate.
-One picture cannot show that.** Every effect says so in `caution`, with the
-caution of the size itself. Always show it next to the numbers.
+One picture cannot show that.** Every effect with a size says so in `caution`, with
+the caution of the size itself. Always show it next to the numbers.
 
 | Figure | Value | Where from |
 | --- | --- | --- |
@@ -137,7 +137,8 @@ found a calculation error and
   the errors follow a bell curve, the real size is outside it about 1 time in 3.
   So it is not a 95 % range.
 - In this first set, low to high covers only the size of the leak. It leaves out
-  the ± of the IPCC figures, which is their 5 to 95 % range.
+  the ± of the IPCC figures, which is their 5 to 95 % range
+  ([Table 7.SM.8](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_Chapter07_SM.pdf)).
 - If the size came with a note of its own, give it as `size_note`. It is then shown
   in `caution`. Without a size it is shown in `why`.
 
@@ -150,16 +151,24 @@ of 11 to 60 %. A leak seen on 1 of 1 day gets 21 to 100 %.
 
 `days_with_view` counts the days with the status `leaking` or `no_leak_seen`, and
 `days_seen` only those with `leaking`. Count the day of the size too. Days that are
-`unclear` or have no picture do not count. On such a day we could not tell, so it
-is no evidence for a leak and none against it. Counting it as a day without a leak
-would make the share too low.
+`unclear` or have no picture do not count. On an `unclear` day our own maths could
+not tell, or it saw no leak but the AI did. So the day is not settled, and we leave
+it out, even when the AI did see signs of a leak.
 
-**This set can be far too low, and its high is no real upper limit.** A day when
-the leak was there but we missed it counts as a day without it. That happens a lot:
-in [our tests](TEST-RESULTS.md) our own maths found 11 of 63 known leaks. Many of
-the others were `unclear`, which does no harm here, but not all. Before the newest
-engine change, it judged 10 leak days in test 1 and missed the leak on 6 of them,
-and 15 in test 2 and missed it on 11. The 95 % does not cover missed leaks.
+**This set can be far too low, but also too high.** Its low is no real lower limit
+and its high is no real upper limit. The 95 % range covers none of this:
+
+- **Missed leaks make it too low.** A day when the leak was there but we missed it
+  counts as a day without it. That happens a lot: in [our tests](TEST-RESULTS.md)
+  our own maths found 11 of 63 known leaks. Before the newest engine change, it
+  judged 10 leak days in test 1 and missed the leak on 6 of them, and 15 in test 2
+  and missed it on 11.
+- **Days we leave out can push it up or down.** In the same tests, also before that
+  change, our own maths could not tell on 38 of 63 leak days and on 46 of 62 days
+  without a leak. At those rates alone, a true share of 30 % reads as about 40 %, and
+  50 % as about 61 %. Where a bigger part of the leak days is left out than of the
+  days without a leak, the share gets too low.
+- **A false alarm makes it too high.** It counts as a day with the leak.
 
 In this set, low to high covers the size and the share. Low goes with low and high
 with high, which makes the range wide on purpose. It takes the clear days as a fair
@@ -168,8 +177,8 @@ sample of all days, and a day with a leak as leaking all day at this rate.
 ### As JSON
 
 `to_dict(effect)` gives a plain dict for JSON. `to_dict(effect, rounded=True)`
-rounds every number to two digits, to show to people. Without a size there is no
-effect, and `why` says why.
+rounds every number to two digits, halves up, to show to people. Without a size
+there is no effect, and `why` says why.
 
 ## Methane signal
 
