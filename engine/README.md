@@ -378,7 +378,7 @@ To make the list again (one or two minutes; it needs the internet):
     python -m ch4se.sources
 
 This reads only the parts it needs of the data of Climate TRACE (about 67 of 310 MB)
-and three files to check the coal mines with (61 MB). It saves only the list.
+and five files to check the points with (64 MB). It saves only the list.
 
 Columns: `id` is the number of the site at Climate TRACE. `country` is the
 three-letter ISO code (and `XKX` for Kosovo). `lat` and `lon` have 4 digits, which
@@ -386,8 +386,8 @@ is about 11 m. `position` says what the point is:
 
 - `site`: a point for the site itself, and we found no sign that it is wrong. It can
   still be wrong, see below.
-- `approximate`: a coal mine with a sign that its point is wrong. The real mine can be
-  hundreds of km away.
+- `approximate`: there is a sign that the point is wrong. The real mine or landfill can
+  be hundreds of km away.
 - `town`: only the centre of the town. The real site can be many km away.
 
 Only for a `site` does it make sense to say how far away it is, or that it is the
@@ -400,7 +400,7 @@ out: SINIR, the national list of Brazil. Half of its points are less than 0.3 km
 from a town centre, and 88% are less than 1 km. For points from OpenStreetMap half
 are more than 4.9 km away, and 2% are less than 1 km. So every site that SINIR is a
 source of is a `town`: 3,886 of the 4,128 landfills in Brazil. A few of them may be
-real positions, because we can not tell them apart. All other landfills are `site`.
+real positions, because we can not tell them apart.
 Coal mines are not at town centres: half are more than 10 km from one.
 
 **Which coal mines are approximate.** Climate TRACE takes its coal mines from
@@ -427,9 +427,43 @@ Some of these points are right. Two mines can stand side by side, a big mine is 
 km wide, and the register has mistakes too. We do not move any point, we only say that
 we doubt it.
 
-**How many wrong points are left.** Some `site` points of coal mines are wrong, and we
-can not say which. We could only measure it in the USA, for the 516 mines that the
-register has with the same name, state and operator:
+**Which landfills are approximate.** 18 of the 13,656 landfills are `approximate`. Two
+official lists name an area for each id that Climate TRACE gives. The
+[landfill list](https://www.epa.gov/lmop/lmop-landfill-and-project-database) of the US
+Environmental Protection Agency (EPA) names the county. An id of the European register
+E-PRTR starts with the country. So we look how far outside that area the point is:
+
+| | USA, outside the county | Europe, outside the country |
+| --- | --- | --- |
+| Inside | 1,799 | 869 |
+| Less than 6 km | 13 | 5 |
+| 14 km | 1 | 0 |
+| 63 to 2,330 km | 16 | 1 |
+| Checked | 1,829 | 875 |
+
+Over 20 km is `approximate`. Any limit between 15 and 60 km finds the same 17 landfills.
+The one at 14 km (Dartmouth, Massachusetts) stays a `site`: its point is right, and the
+county in the list of the EPA is wrong. For 2 of the 17 that may be so too: Union Hill
+Church Road (Georgia) and Guayama (Puerto Rico).
+
+We added one by hand: Juan Grande in Spain. It is on Gran Canaria, but its point is on
+Lanzarote, another island. This check can not see that, because both are in Spain.
+
+The 16 wrong points in the USA are not a mistake of Climate TRACE: the list of the EPA has
+the same ones. Juan Grande has the same point in a copy of the E-PRTR from 2022. Andria
+(Italy) does not: there it is 4 degrees further south. Here it is in Croatia, and we do
+not know who changed it.
+
+**Landfills that nobody checked.** These are 7,066 of the 9,752 landfills that are a
+`site`: 7 from the EPA whose county we do not know, 152 from the E-PRTR whose id does not
+name a country, and 6,907 that are on neither list. So nobody checked any landfill
+outside the USA, Europe and their overseas areas. For the other 2,686 we only know that
+the county or the country fits. A county can be over 100 km wide, so these points can be
+wrong too.
+
+**How many wrong points of coal mines are left.** Some `site` points of coal mines are
+wrong, and we can not say which. We could only measure it in the USA, for the 516 mines
+that the register has with the same name, state and operator:
 
 | | Mines | Over 10 km off | Over 25 km off |
 | --- | --- | --- | --- |
@@ -451,11 +485,11 @@ and keeps the old list. For a new version of the data: change `PACKAGES` and run
 command. It saves nothing, but prints the new SHA-256. Put that in `SHA256`, run
 it again and look at what changed in the list before you commit it.
 
-The three files for the checks are fixed by their SHA-256 in the same way. Two of them
-are at addresses that do not change. GEM can replace its file or take it away. Then the
-command stops, and `sources.csv` stays as it is and stays good. To make it again, put old
-copies of the three files in a folder and add `--checks FOLDER`. Or put the address and
-the SHA-256 of the new file in `CHECKS`. Then other mines can become `approximate`.
+The five files for the checks are fixed by their SHA-256 in the same way. If one of them
+is replaced or taken away, the command stops, and `sources.csv` stays as it is and stays
+good. That is most likely for the file of GEM. To make the list again, put old copies of
+the five files in a folder and add `--checks FOLDER`. Or put the address and the SHA-256
+of the new file in `CHECKS`. Then other sites can become `approximate`.
 
 What to keep in mind:
 
@@ -513,6 +547,11 @@ names and rounded the positions:
   [Natural Earth](https://www.naturalearthdata.com/) 5.1.2, public domain.
   [Mine register of the USA](https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp):
   Mine Safety and Health Administration (MSHA), 18 December 2026.
+- We found the `approximate` landfills with the same borders and two more files.
+  [Landfill list of the LMOP](https://www.epa.gov/lmop/lmop-landfill-and-project-database):
+  US Environmental Protection Agency (EPA), September 2024.
+  [Borders of the counties](https://www.census.gov/geographies/mapping-files/time-series/geo/kml-cartographic-boundary-files.html):
+  US Census Bureau, 2021.
 
 ## Run the tests
 

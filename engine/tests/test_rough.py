@@ -1,11 +1,12 @@
-"""The signs that the point of a coal mine is wrong, on a small world of squares."""
+"""The signs that the point of a coal mine or a landfill is wrong, on a small world of squares."""
 import io
 import json
 import zipfile
 
 import pytest
 
-from ch4se.rough import SIGNS, read_borders, read_gem, read_register, signs
+from ch4se.rough import (E_PRTR_COUNTRIES, LANDFILL_KM, SIGNS, km_outside, read_borders, read_counties,
+                         read_gem, read_lmop, read_register, signs)
 from ch4se.sources import Source
 
 KM = 1 / 111.195  # one km in degrees, to the north
@@ -212,3 +213,129 @@ def test_of_mines_with_one_name_those_of_the_same_operator_count(owner, operator
 def test_of_mines_of_the_same_operator_the_nearest_counts():
     near = [("OH", "Big", 40 + km * KM, -101, "C", "Ramaco") for km in (300, 5)]
     assert check(HERE, [("Big", "Ohio", *HERE, "Ramaco [100.0%]")], near) == set()
+
+
+# Landfills
+
+def lmop(*landfills):
+    """The list of the EPA, an Excel file, from (GHGRP ID, Landfill ID, state, county)."""
+    texts, rows = [], []
+    for row in [("GHGRP ID", "Landfill ID", "State", "County"), *landfills]:
+        cells = []
+        for column, value in zip("ABDH", row):  # other columns are between them
+            if isinstance(value, str):  # a text is in a file of its own, and the cell has its number
+                texts.append(f"<si><t>{value}</t></si>")
+                cells.append(f'<c r="{column}{len(rows) + 1}" t="s"><v>{len(texts) - 1}</v></c>')
+            else:
+                cells.append(f'<c r="{column}{len(rows) + 1}" s="4">' + (f"<v>{value}</v>" if value else "")
+                             + "</c>")
+        rows.append(f"<row>{''.join(cells)}</row>")
+    about = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as z:
+        z.writestr("xl/sharedStrings.xml", f"<sst {about}>{''.join(texts)}</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f"<worksheet {about}><sheetData/></worksheet>")
+        z.writestr("xl/worksheets/sheet2.xml",
+                   f"<worksheet {about}><sheetData>{''.join(rows)}</sheetData></worksheet>")
+    return read_lmop(content.getvalue())
+
+
+def counties(*areas):
+    """The map of the Census Bureau, from (state, name, full name, outer border, *holes)."""
+    def ring(kind, points):
+        points = " ".join(f"{lon},{lat},0.0" for lon, lat in points)
+        return (f"<{kind}BoundaryIs><LinearRing><coordinates>{points}</coordinates></LinearRing>"
+                f"</{kind}BoundaryIs>")
+
+    marks = [f'<Placemark><name>x</name><ExtendedData><SchemaData><SimpleData name="NAME">{name}</SimpleData>'
+             f'<SimpleData name="NAMELSAD">{full}</SimpleData><SimpleData name="STUSPS">{state}</SimpleData>'
+             f"</SchemaData></ExtendedData><MultiGeometry><Polygon>{ring('outer', outer)}"
+             f"{''.join(ring('inner', hole) for hole in holes)}</Polygon></MultiGeometry></Placemark>"
+             for state, name, full, outer, *holes in areas]
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as z:
+        z.writestr("cb_2021_us_county_5m.kml.iso.xml", "<x/>")
+        z.writestr("cb_2021_us_county_5m.kml", '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+                                               f"{''.join(marks)}</Document></kml>")
+    return read_counties(content.getvalue())
+
+
+POLK = ("IA", "Polk", "Polk County", square(39, -102))
+LAKE = ("IA", "Lake", "Lake County", square(50, -80))
+ITALY = ("ITA", None, [[square(39, -102)]], {"name": "Puglia"})
+SICILY = ("ITA", None, [[square(50, -80)]], {"name": "Sicilia"})
+
+
+def outside(point, official_id, listed=((1000001, 7, "IA", "Polk"),), areas=(POLK, LAKE),
+            world=(ITALY, SICILY), country="USA"):
+    landfill = Source(1, "landfill", "Dump", country, *point, official_id=official_id)
+    return km_outside([landfill], borders(*world), lmop(*listed), counties(*areas))[landfill]
+
+
+@pytest.mark.parametrize("official_id", ["EPA 7", "EPA 1000001"])  # Climate TRACE has both kinds
+@pytest.mark.parametrize("km", [0, 1, 19, 21, 900])
+def test_a_landfill_of_the_epa_is_compared_with_its_county(official_id, km):
+    assert outside((41 + km * KM, -101), official_id) == pytest.approx(km, abs=0.01)
+    assert outside(HERE, official_id) == 0
+
+
+def test_the_limit_is_in_the_empty_space_between_right_and_wrong_points():
+    """In the USA no point is 14.2 to 62 km outside its county, see the README."""
+    assert 15 <= LANDFILL_KM <= 60
+
+
+@pytest.mark.parametrize("epa_has, map_has", [
+    ("Polk", ("POLK", "x")), ("St. Clair", ("St. Clair", "x")), ("Dona Ana", ("Doña Ana", "x")),
+    ("LaSalle", ("La Salle", "x")), ("Carson City", ("Carson", "Carson City")),
+    ("Prince George&apos;s", ("Prince George&apos;s", "x")), ("Añasco", ("Añasco", "x")),
+])
+def test_counties_are_known_by_both_their_names(epa_has, map_has):
+    areas = ("IA", *map_has, square(39, -102)), LAKE
+    assert outside(HERE, "EPA 7", [(None, 7, "IA", epa_has)], areas) == 0
+    assert outside((51, -79), "EPA 7", [(None, 7, "IA", epa_has)], areas) > 1000
+
+
+def test_of_two_counties_with_one_name_only_those_in_the_state_count():
+    here, other = ("IA", "Polk", "x", square(50, -80)), ("OH", "Polk", "x", square(39, -102))
+    assert outside(HERE, "EPA 7", areas=(here, other)) > 1000
+    # A city and the county around it can have one name. The nearest one counts.
+    assert outside(HERE, "EPA 7", areas=(here, ("IA", *other[1:]))) == 0
+
+
+def test_a_landfill_in_a_hole_of_its_county_is_outside():
+    hole = square(39.5, -101.5, 1)
+    assert outside(HERE, "EPA 7", areas=[(*POLK, hole)]) == pytest.approx(0.383 / KM, abs=1)
+
+
+def test_one_id_of_the_epa_for_two_landfills():
+    both = [(1000001, 7, "IA", "Lake"), (1000001, 8, "IA", "Polk")]
+    assert outside(HERE, "EPA 1000001", both) == 0
+    assert outside(HERE, "EPA 7", both) > 1000
+
+
+@pytest.mark.parametrize("official_id, listed", [
+    ("", [(1000001, 7, "IA", "Polk")]),  # not from a list that we can check
+    ("EPA 1000002", [(1000001, 7, "IA", "Polk")]),  # the EPA does not have it in this list
+    ("EPA 7", [(None, 7, "GU", None)]),  # no county in it
+    ("E-PRTR 10023", []), ("E-PRTR http://a.b/c.FACILITY", []),  # an id that names no country
+])
+def test_a_landfill_that_nobody_can_check_is_told_from_one_in_its_place(official_id, listed):
+    assert outside(HERE, official_id, listed) is None
+
+
+def test_a_county_that_the_map_does_not_have_is_an_error():
+    with pytest.raises(ValueError, match="no borders for the county Pulk, IA"):
+        outside(HERE, "EPA 7", [(None, 7, "IA", "Pulk")])
+
+
+@pytest.mark.parametrize("official_id", ["E-PRTR IT.EEA/12.FACILITY", "E-PRTR IT.CAED/a b.Facility"])
+def test_a_landfill_of_europe_is_compared_with_the_country_in_its_id(official_id):
+    for country in ("ITA", "HRV"):  # Andria in Italy is on the list for Croatia, where its point is
+        assert outside((41 + 21 * KM, -101), official_id, country=country) == pytest.approx(21, abs=0.01)
+    assert outside(HERE, official_id) == outside((51, -79), official_id) == 0  # in one of its regions
+
+
+def test_a_country_that_we_do_not_know_in_an_id_is_an_error():
+    with pytest.raises(ValueError, match="unknown country in the id E-PRTR XX.EEA/12"):
+        outside(HERE, "E-PRTR XX.EEA/12")
+    assert (E_PRTR_COUNTRIES["UK"], E_PRTR_COUNTRIES["EL"]) == ("GBR", "GRC")  # not the ISO codes

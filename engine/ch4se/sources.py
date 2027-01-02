@@ -31,11 +31,11 @@ from ch4se.places import TIMEOUT, TRIES, USER_AGENT, _number, _position, _write
 PACKAGES = "https://downloads.climatetrace.org/v5.10.0/sector_packages/ch4"
 # The checksum of the list that this version gives. For a new version, or after a change to the
 # code below, run the command: it prints the new one. Look at the new list before you trust it.
-SHA256 = "1ccf8181a5f6602a449affd00f68069d7729db7abe45db68fffab5aecd7b5372"
-# What we look for wrong points of coal mines with, see rough.py: the SHA-256 of each file, and
-# what reads it. The first one is the only one that can be replaced at its address. If that
-# happens, the saved list stays good, but to make it again you need the old file (--checks) or
-# the address of the new one, which is in
+SHA256 = "14e08df63aa49f6fdcfc5112166f24bd361e345227eeec9ead63de632df0eb0d"
+# What we look for wrong points with, see rough.py: the SHA-256 of each file, and what reads it.
+# The first three are for coal mines, and the last three for landfills. If one is replaced at its
+# address, the saved list stays good, but to make it again you need the old file (--checks) or the
+# address of the new one. For the first one that is in
 # https://globalenergymonitor.github.io/interim-maps/trackers/gcmt/config.js
 CHECKS = {
     # Global Energy Monitor, Global Coal Mine Tracker, August 2026 release, CC BY 4.0
@@ -51,6 +51,13 @@ CHECKS = {
     "https://web.archive.org/web/20261224024857id_/"
     "https://arlweb.msha.gov/OpenGovernmentData/DataSets/Mines.zip":
         ("44ba4e7fb0fc324e9b71ef1db99a32617cb6640e7bbec654bf4ff603585fe6c6", rough.read_register),
+    # Landfill list of the EPA (LMOP), September 2024
+    "https://www.epa.gov/system/files/documents/2024-09/landfilllmopdata.xlsx":
+        ("2fc1d72ca9c022fb3ce9225f3b4ae5466b0b9c28b7d7efe7a10d2ac1415a0aa6", rough.read_lmop),
+    # US Census Bureau, borders of the counties in 2021. In later files Connecticut has other areas,
+    # but the EPA names the old counties.
+    "https://www2.census.gov/geo/tiger/GENZ2021/kml/cb_2021_us_county_5m.zip":
+        ("333abcfe5c60ff6e101e07334087aed31a81bbd9d7e790c833df5e9cdc02b341", rough.read_counties),
 }
 # What we call it: the package, and the name Climate TRACE uses in it.
 KINDS = {
@@ -60,12 +67,21 @@ KINDS = {
 # This list gives the middle of the town, not the landfill: half of its points are less than
 # 0.3 km from a town centre. For OpenStreetMap that is 5 km. No other list is like this.
 TOWN_LIST = "SINIR"  # the waste register of Brazil
+# The lists whose ids we can look up. The first two are both from the EPA.
+OFFICIAL_LISTS = {"LMOP (USA)": "EPA", "GHGRP (USA)": "EPA", "E-PRTR (EU)": "E-PRTR"}
 # Left out, because the point is wrong in the data. Look again in a new version.
 WRONG = {
     14896,  # Jellinbah, Australia: in the Pacific, 3,600 km north of Australia
     56166205,  # Santa Maria, Spain: in the sea near the equator, 3,500 km from Spain
     56166207,  # Sierra de Arcos, Spain: the same point
     43162266,  # Weller, USA: 33, -87 in whole degrees. OpenStreetMap has it 40 km from there
+}
+# Kept, but the point is wrong and the files in CHECKS do not show it. Look again in a new version.
+DOUBTFUL = {
+    # Juan Grande, Spain: the landfill is in San Bartolomé de Tirajana on Gran Canaria, see
+    # https://www.gobiernodecanarias.org/boc/2019/006/022.html. The point is in San Bartolomé on
+    # Lanzarote, another island. A copy of the E-PRTR from 2022 has it there too.
+    46007016,
 }
 NAMES = {"Coru¿A": "Coruña"}  # a letter that got lost in the data
 OUT = Path(__file__).resolve().parents[1] / "sources.csv"
@@ -83,6 +99,10 @@ class Source(NamedTuple):
     # "site", "town" if the point is only the middle of the town, or "approximate" if something
     # speaks against it. Only a "site" has a distance, and even that point can be wrong.
     position: str = "site"
+    official_id: str = ""  # its id on one of the OFFICIAL_LISTS. Not saved, only for the check
+
+
+COLUMNS = Source._fields[:-1]  # of the saved list
 
 
 def _start(work, *args):
@@ -192,7 +212,7 @@ def _name(text, kind):
     return " ".join(text.split()).lstrip("=+-@ ") or f"Unnamed {kind}"
 
 
-def _source(kind, source_id, name, country, lat, lon, position):
+def _source(kind, source_id, name, country, lat, lon, position, official_id=""):
     """A Source from text. Anything odd is an error."""
     if kind not in KINDS:
         raise ValueError(f"unknown kind: {kind!r}")
@@ -206,7 +226,8 @@ def _source(kind, source_id, name, country, lat, lon, position):
     lat, lon = (round(x, 4) + 0.0 for x in _position(_number(lat), _number(lon)))
     if lat == lon == 0:  # open sea, and what a lost position looks like
         raise ValueError("no position, it is 0, 0")
-    return Source(int(source_id), kind, _name(name, kind), country, lat, lon, position)
+    return Source(int(source_id), kind, _name(name, kind), country, lat, lon, position,
+                  official_id)
 
 
 def _rows(lines, wanted):
@@ -233,23 +254,32 @@ def _known_place(meaning, lists):
     return "town" if TOWN_LIST in lists else "site"
 
 
+def _official_id(meaning, native, lists):
+    """What a landfill is called on the official list that it comes from."""
+    if meaning != "Native waste id":
+        raise ValueError("it does not say which id it has on that list")
+    found = [register for name, register in OFFICIAL_LISTS.items() if name in lists]
+    return f"{found[0]} {native}" if found and native else ""
+
+
 def read_sector(lines, kind):
     """One Source per site from a Climate TRACE file, which has a row per site and month."""
     sector = KINDS[kind][1]
     wanted = ["source_id", "source_name", "iso3_country", "lat", "lon", "subsector"]
     if kind == "landfill":
-        wanted += ["other1_def", "other1"]
+        wanted += ["other1_def", "other1", "other3_def", "other3"]
     found, seen = [], {}
     for where, row in _rows(lines, wanted):
         if seen.get(row[0]) == row:
             continue  # another month of the same site
-        *site, subsector = row[:6]
+        site, subsector, about = row[:5], row[5], row[6:]
         try:
             if subsector != sector:
                 raise ValueError(f"sector is {subsector!r}, not {sector!r}")
             if row[0] in seen:
                 raise ValueError(f"id {row[0]} has two different rows")
-            found.append(_source(kind, *site, _known_place(*row[6:]) if row[6:] else "site"))
+            known = [_known_place(*about[:2]), _official_id(*about[2:], about[1])] if about else ["site"]
+            found.append(_source(kind, *site, *known))
         except ValueError as e:
             raise ValueError(f"{where}: {e}") from e
         seen[row[0]] = row
@@ -305,7 +335,7 @@ def sources_csv(sources):
         ids.add(s.id)
     text = io.StringIO()
     rows = csv.writer(text, lineterminator="\n")
-    rows.writerow(Source._fields)
+    rows.writerow(COLUMNS)
     for s in sorted(sources, key=lambda s: (s.kind, s.country, s.id)):
         rows.writerow([s.id, s.kind, s.name, s.country, f"{s.lat:.4f}", f"{s.lon:.4f}",
                        s.position])
@@ -323,7 +353,7 @@ def read_sources(path=OUT):
         if not text.endswith("\n"):
             raise ValueError("cut off, its last line has no end")
         found = {}
-        for where, row in _rows(io.StringIO(text, newline=""), Source._fields):
+        for where, row in _rows(io.StringIO(text, newline=""), COLUMNS):
             source_id, kind, *rest = row
             try:
                 source = _source(kind, source_id, *rest)
@@ -359,9 +389,15 @@ def main(argv=None):
                   for url, how in CHECKS.items()]
         mines, landfills = [_start(read_package, f"{args.packages}/{package}", kind)
                             for kind, (package, _) in KINDS.items()]
-        signs = rough.signs(mines.result(), *(check.result() for check in checks))
-        lists = [[mine._replace(position="approximate") if found else mine
-                  for mine, found in signs.items()], landfills.result()]
+        mines, landfills = mines.result(), landfills.result()
+        gem, borders, register, lmop, counties = (check.result() for check in checks)
+        signs = rough.signs(mines, gem, borders, register)
+        outside = rough.km_outside(landfills, borders, lmop, counties)
+        far = {landfill for landfill, km in outside.items()
+               if landfill.id in DOUBTFUL or km is not None and km > rough.LANDFILL_KM}
+        doubtful = far.union(mine for mine, found in signs.items() if found)
+        lists = [[site._replace(position="approximate") if site in doubtful else site for site in sites]
+                 for sites in (mines, landfills)]
         text = sources_csv([s for found in lists for s in found])
         if _checksum(text) != SHA256:
             raise ValueError(
@@ -376,6 +412,8 @@ def main(argv=None):
     print(f"{sum(map(bool, signs.values()))} coal mines are approximate, some for more than one reason:")
     for sign, meaning in rough.SIGNS.items():
         print(f"  {sum(sign in found for found in signs.values())} {meaning}")
+    print(f"{len(far)} landfills are approximate, {sum(km is not None for km in outside.values())} could "
+          "be checked")
     print(f"{len(text.encode('utf-8'))} bytes saved")
 
 

@@ -10481,7 +10481,7 @@ id,kind,name,country,lat,lon,position
 46007012,landfill,Ecoparque Gran Canaria Norte,ESP,28.0600,-15.4200,site
 46007013,landfill,Complejo Medioambiental De Zurita,ESP,28.4800,-13.8900,site
 46007014,landfill,Complejo Medioambiental De Zonzamas,ESP,29.0366,-13.5567,site
-46007016,landfill,Complejo Ambiental De Juan Grande,ESP,29.0010,-13.6118,site
+46007016,landfill,Complejo Ambiental De Juan Grande,ESP,29.0010,-13.6118,approximate
 46007018,landfill,Cogersa - Centro De Tratamiento De Residuos,ESP,43.5013,-5.8189,site
 46007020,landfill,Mancomunidad De La Ribera,ESP,42.0655,-1.7371,site
 46007021,landfill,Mancomunidad De Sakana,ESP,42.9151,-2.0385,site
@@ -11033,7 +11033,7 @@ id,kind,name,country,lat,lon,position
 46010667,landfill,West New Territories Landfill,HKG,22.4214,113.9345,site
 46013341,landfill,Openstreetmap Landfill,HKG,22.5238,114.1203,site
 46015346,landfill,Tegucigalpa Dump,HND,14.1484,-87.2241,site
-46007649,landfill,Discarica Rsu E Rsau Di Andria,HRV,45.2500,16.2000,site
+46007649,landfill,Discarica Rsu E Rsau Di Andria,HRV,45.2500,16.2000,approximate
 46011062,landfill,Anba Gwo Mòn,HTI,19.1500,-72.6726,site
 46014670,landfill,"1Re Des Varreux, Croix-Des-Bouquets, Commune Croix-Des-Bouquets",HTI,18.6611,-72.2961,site
 46015324,landfill,Trutier,HTI,18.6102,-72.3340,site
@@ -14822,7 +14822,7 @@ id,kind,name,country,lat,lon,position
 46007888,landfill,Cayey Landfill,PRI,18.1458,-66.1029,site
 46007951,landfill,Culebra Landfill,PRI,18.3220,-65.3215,site
 46007982,landfill,Florida Landfill,PRI,18.3659,-66.5549,site
-46008018,landfill,Guayama Landfill,PRI,17.9863,-66.1385,site
+46008018,landfill,Guayama Landfill,PRI,17.9863,-66.1385,approximate
 46008047,landfill,Hormigueros Landfill,PRI,18.1508,-67.0978,site
 46008060,landfill,Isabela Landfill,PRI,18.4779,-67.0422,site
 46008066,landfill,Jayuya Landfill,PRI,18.2067,-66.6318,site
@@ -17602,7 +17602,7 @@ id,kind,name,country,lat,lon,position
 46007616,landfill,Wlssd Slf,USA,46.8540,-92.1600,site
 46007622,landfill,Blue Bonnet Lf,USA,29.8183,-95.2437,site
 46007630,landfill,Recology Yuba-Sutter Landfill,USA,39.1671,-121.5571,site
-46007636,landfill,Pine Tree Landfill,USA,44.7697,-98.8695,site
+46007636,landfill,Pine Tree Landfill,USA,44.7697,-98.8695,approximate
 46007685,landfill,Bondi Island Landfill,USA,42.0925,-72.5946,site
 46007687,landfill,Campbell County Landfill,USA,37.2805,-79.1550,site
 46007688,landfill,Bourne Lf,USA,41.7280,-70.5813,site
@@ -17641,7 +17641,7 @@ id,kind,name,country,lat,lon,position
 46007722,landfill,Blydenburgh Road Landfill,USA,40.8140,-73.1806,site
 46007723,landfill,City Of Chandler Landfill,USA,33.2510,-111.8251,site
 46007724,landfill,Pine Grove Landfill Inc.,USA,40.5675,-76.4055,site
-46007725,landfill,Franklin County Lf,USA,36.2825,-83.4400,site
+46007725,landfill,Franklin County Lf,USA,36.2825,-83.4400,approximate
 46007726,landfill,Piedmont Slf,USA,36.1944,-80.0407,site
 46007727,landfill,Pisgah Slf,USA,38.5357,-77.1491,site
 46007728,landfill,East Bridgewater Lf,USA,42.0634,-70.9786,site
@@ -17738,7 +17738,7 @@ id,kind,name,country,lat,lon,position
 46007832,landfill,Bedford County Slf,USA,37.3097,-79.5028,site
 46007833,landfill,Bedford Landfill,USA,42.9424,-71.5204,site
 46007834,landfill,Bell County/Sparks Lf,USA,30.9260,-97.3835,site
-46007835,landfill,Bell Processing Inc. Lf,USA,32.7167,-97.8575,site
+46007835,landfill,Bell Processing Inc. Lf,USA,32.7167,-97.8575,approximate
 46007836,landfill,Ben Lomond Solid Waste Disposal Site,USA,37.0938,-122.0754,site
 46007837,landfill,Bennett Road Landfill,USA,43.0780,-115.5760,site
 46007838,landfill,Benton County Sanitary Landfill,USA,41.8757,-92.0968,site
@@ -17766,7 +17766,7 @@ id,kind,name,country,lat,lon,position
 46007860,landfill,Boundary County Landfill,USA,48.7186,-116.3171,site
 46007862,landfill,Brattleboro,USA,42.8948,-72.5401,site
 46007863,landfill,Brawley Disposal Site,USA,32.9833,-115.5333,site
-46007864,landfill,Bridgeport Slf,USA,34.1833,-118.3000,site
+46007864,landfill,Bridgeport Slf,USA,34.1833,-118.3000,approximate
 46007865,landfill,Bristol,USA,41.6780,-71.2520,site
 46007866,landfill,Broadacres Landfill Inc.,USA,38.1389,-104.4853,site
 46007867,landfill,Brooke County Lf (Subtitle D),USA,40.3812,-80.5775,site
@@ -17775,7 +17775,7 @@ id,kind,name,country,lat,lon,position
 46007870,landfill,Brunswick County Lf,USA,34.0564,-78.1702,site
 46007871,landfill,Brunswick Lf,USA,43.9700,-70.0370,site
 46007872,landfill,Butte County Howe Landfill,USA,43.7885,-113.0150,site
-46007873,landfill,Buttonwillow Slf,USA,34.1500,-118.7333,site
+46007873,landfill,Buttonwillow Slf,USA,34.1500,-118.7333,approximate
 46007874,landfill,Caldwell County Mt. Herman Landfill,USA,35.8770,-81.4672,site
 46007875,landfill,Calexico Solid Waste Disposal Site,USA,32.6764,-115.5456,site
 46007876,landfill,Camp Roberts Solid Waste Disposal Site,USA,35.7751,-120.7343,site
@@ -17889,7 +17889,7 @@ id,kind,name,country,lat,lon,position
 46007987,landfill,Fort Irwin Sanitary Landfill,USA,35.2659,-116.6623,site
 46007988,landfill,Fort Meade Slf,USA,39.1250,-76.7700,site
 46007989,landfill,Fountain County Lf,USA,40.1337,-87.3811,site
-46007990,landfill,Foxen Canyon Slf,USA,37.9500,-121.2833,site
+46007990,landfill,Foxen Canyon Slf,USA,37.9500,-121.2833,approximate
 46007991,landfill,Franklin County Lf,USA,36.0640,-78.3780,site
 46007992,landfill,Franklin County Sanitary Landfill,USA,42.1433,-111.8192,site
 46007993,landfill,Freeport Municipal Landfill #4,USA,42.2657,-89.6212,site
@@ -17911,7 +17911,7 @@ id,kind,name,country,lat,lon,position
 46008009,landfill,Great Plains Landfill,USA,35.1952,-97.9924,site
 46008010,landfill,Greater New Orleans Lf,USA,29.9180,-90.2650,site
 46008011,landfill,Greenbrier County Landfill,USA,37.8276,-80.3793,site
-46008012,landfill,Greenfield Lf,USA,36.3838,-86.4496,site
+46008012,landfill,Greenfield Lf,USA,36.3838,-86.4496,approximate
 46008013,landfill,Greensville County Lf,USA,36.7450,-77.6000,site
 46008014,landfill,Groton Landfill,USA,43.7063,-71.8341,site
 46008015,landfill,Groton Lf,USA,41.3703,-72.0793,site
@@ -17930,7 +17930,7 @@ id,kind,name,country,lat,lon,position
 46008029,landfill,Hatch Hill Lf,USA,44.3228,-69.7087,site
 46008030,landfill,Haverstraw Slf,USA,41.2129,-73.9698,site
 46008031,landfill,Hawthorne Sanitary Landfill,USA,38.5042,-118.6686,site
-46008032,landfill,Haywood County Lf,USA,36.5700,-89.2875,site
+46008032,landfill,Haywood County Lf,USA,36.5700,-89.2875,approximate
 46008033,landfill,Herrin Municipal,USA,37.7760,-89.0055,site
 46008034,landfill,Hertford County Lf,USA,36.3838,-76.9367,site
 46008035,landfill,Hesperia Refuse Disposal Site,USA,34.3460,-117.3490,site
@@ -18020,11 +18020,11 @@ id,kind,name,country,lat,lon,position
 46008125,landfill,Mariposa County Slf,USA,37.5043,-120.0058,site
 46008126,landfill,Marquette County Swl,USA,46.4896,-87.4715,site
 46008127,landfill,Marshfield Lf,USA,42.1120,-70.7080,site
-46008128,landfill,Martin City Lf,USA,35.6531,-87.0611,site
+46008128,landfill,Martin City Lf,USA,35.6531,-87.0611,approximate
 46008129,landfill,Mccloud Community Services District Lf,USA,41.2420,-122.1320,site
 46008130,landfill,Mccurtain County Landfill,USA,33.8609,-94.8461,site
 46008131,landfill,Mcdowell County Lf,USA,35.6570,-81.9550,site
-46008132,landfill,Mckenzie Lf,USA,35.3861,-84.5972,site
+46008132,landfill,Mckenzie Lf,USA,35.3861,-84.5972,approximate
 46008133,landfill,Mcnairy County Lf,USA,35.2126,-88.5174,site
 46008134,landfill,Mcpherson County Landfill,USA,38.4784,-97.6536,site
 46008135,landfill,Mecca Lf Ii,USA,33.5719,-116.0031,site
@@ -18039,7 +18039,7 @@ id,kind,name,country,lat,lon,position
 46008144,landfill,Milan Arsenal Lf,USA,35.8950,-88.7194,site
 46008145,landfill,Milan City Lf,USA,35.9290,-88.7950,site
 46008146,landfill,Millard County Lf,USA,39.3205,-112.4714,site
-46008147,landfill,Milton-Freewater Lf,USA,44.0945,-121.2936,site
+46008147,landfill,Milton-Freewater Lf,USA,44.0945,-121.2936,approximate
 46008148,landfill,Moberly Municipal Slf,USA,39.4770,-92.5080,site
 46008150,landfill,Mojave-Rosamond Slf,USA,34.9934,-118.1388,site
 46008151,landfill,Monroe County Lf,USA,35.4944,-84.2862,site
@@ -18082,12 +18082,12 @@ id,kind,name,country,lat,lon,position
 46008189,landfill,Page County Sanitary Landfill,USA,40.7509,-95.1107,site
 46008190,landfill,Pahrump Valley Sanitary Landfill,USA,36.2465,-115.9826,site
 46008191,landfill,Palmer Lf,USA,42.2025,-72.3220,site
-46008192,landfill,Palo Verde Cut & Fill Site,USA,33.3500,-118.3167,site
+46008192,landfill,Palo Verde Cut & Fill Site,USA,33.3500,-118.3167,approximate
 46008193,landfill,Paris-Henry County Lf,USA,36.3180,-88.3565,site
 46008194,landfill,Pasquotank County Lf,USA,36.2401,-76.2655,site
 46008195,landfill,Payson City Lf,USA,40.0400,-111.8040,site
 46008196,landfill,Pekin Metropolitan Landfill,USA,40.5664,-89.6282,site
-46008197,landfill,Pendleton Lf,USA,45.5990,-121.1904,site
+46008197,landfill,Pendleton Lf,USA,45.5990,-121.1904,approximate
 46008199,landfill,Peoria Disposal Company #1,USA,40.7655,-89.6983,site
 46008200,landfill,Pershing County Sanitary Landfill,USA,40.1841,-118.5453,site
 46008201,landfill,Peters Mountain Lf,USA,37.7720,-80.0725,site
@@ -18150,7 +18150,7 @@ id,kind,name,country,lat,lon,position
 46008258,landfill,San Onofre Lf,USA,33.3967,-117.5403,site
 46008259,landfill,Sanitary Lf,USA,40.1521,-79.8837,site
 46008260,landfill,Sauk County Slf,USA,43.5184,-89.8780,site
-46008261,landfill,Savannah City\Hardin County Lf,USA,36.4381,-84.5322,site
+46008261,landfill,Savannah City\Hardin County Lf,USA,36.4381,-84.5322,approximate
 46008262,landfill,Sayre Municipal Landfill,USA,35.3337,-99.6309,site
 46008263,landfill,Scotland County Lf,USA,34.7260,-79.3830,site
 46008264,landfill,Scott County Sanitary Lf,USA,36.6384,-82.5668,site
@@ -18230,7 +18230,7 @@ id,kind,name,country,lat,lon,position
 46008338,landfill,Unalaska Landfill,USA,53.8846,-166.5066,site
 46008339,landfill,Unified Greeley County Landfill,USA,38.4853,-101.7443,site
 46008340,landfill,Union County Lf,USA,35.0355,-80.4630,site
-46008341,landfill,Union Hill Church Road Mswlf,USA,32.9540,-83.3290,site
+46008341,landfill,Union Hill Church Road Mswlf,USA,32.9540,-83.3290,approximate
 46008342,landfill,Union Mine Disposal Site,USA,38.6480,-120.8298,site
 46008343,landfill,University Of California At Davis Slf,USA,38.5297,-121.8056,site
 46008344,landfill,Upper Cumberland Lf,USA,36.5604,-85.7079,site
