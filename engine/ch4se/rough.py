@@ -33,6 +33,7 @@ SIGNS = {
 REGION_WORDS = {"of", "the", "republic", "autonomous", "province", "state", "region", "oblast",
                 "krai", "aimag", "voivodeship"}
 MINE_WORDS = {"coal", "mine", "mines", "the", "no", "number", "inc", "llc"}
+COMPANY_WORDS = {"the", "co", "company", "corp", "corporation", "inc", "llc", "lp", "ltd"}
 
 
 class Region(NamedTuple):
@@ -45,6 +46,7 @@ class Mine(NamedTuple):
     """A mine in the map file of GEM."""
     name: str
     region: str
+    owners: frozenset
 
 
 def _words(text):
@@ -61,6 +63,10 @@ def _mine_name(text):
     return " ".join(w for w in _words(text) if w not in MINE_WORDS)
 
 
+def _company_name(text):
+    return " ".join(w for w in _words(text) if w not in COMPANY_WORDS)
+
+
 def _point(lat, lon):
     """As many digits as our list has, 11 m."""
     return round(float(lat), 4), round(float(lon), 4)
@@ -71,8 +77,11 @@ def read_gem(content):
     points = {}
     for mine in json.loads(content)["features"]:
         mine = mine["properties"]
+        # Each owner has its share behind it: "Ramaco Resources [50.0%]; Other Co [50.0%]".
+        owners = re.sub(r"\[[^]]*\]", "", mine["owner"] or "").split(";")
         points.setdefault(_point(mine["Latitude"], mine["Longitude"]), set()).add(
-            Mine(mine["name"], mine["subnational"] or ""))
+            Mine(mine["name"], mine["subnational"] or "",
+                 frozenset(_company_name(owner) for owner in owners) - {""}))
     return points
 
 
@@ -91,14 +100,15 @@ def read_borders(content):
 
 
 def read_register(content):
-    """{(state, name): points} of the coal mines in the mine register of the USA (MSHA)."""
+    """{(state, name): (lat, lon, operator) of each} of the coal mines in the register of the USA."""
     mines = {}
     with zipfile.ZipFile(io.BytesIO(content)) as z, z.open("Mines.txt") as packed:
         for row in csv.DictReader(io.TextIOWrapper(packed, "latin-1", newline=""), delimiter="|"):
             if row["COAL_METAL_IND"] == "C" and row["LATITUDE"] and row["LONGITUDE"]:
                 # Some have lost the minus sign, but all of the USA is west.
                 mines.setdefault((row["STATE"], _mine_name(row["CURRENT_MINE_NAME"])), set()).add(
-                    (float(row["LATITUDE"]), -abs(float(row["LONGITUDE"]))))
+                    (float(row["LATITUDE"]), -abs(float(row["LONGITUDE"])),
+                     _company_name(row["CURRENT_OPERATOR_NAME"])))
     return mines
 
 
@@ -155,6 +165,10 @@ def _signs(mine, ours, gem, borders, register):
     # Other countries have regions with the same two letters: SC is in Brazil too.
     places = {place for region in regions if mine.country == "USA"
               for place in register.get((region.state, _mine_name(mine.name)), ())}
-    if places and min(_km(mine, *place) for place in places) > REGISTER_KM:
+    # Hundreds of mines are called No. 1, and the nearest one is often of another company. But the
+    # lists do not always name the same one, so a mine of another operator is better than none.
+    owners = frozenset().union(*(other.owners for other in same))
+    places = {place for place in places if place[2] in owners} or places
+    if places and min(_km(mine, lat, lon) for lat, lon, _ in places) > REGISTER_KM:
         found.add("register")
     return found

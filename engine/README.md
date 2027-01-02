@@ -409,34 +409,40 @@ Coal mines are not at town centres: half are more than 10 km from one.
 [its own count](https://github.com/GlobalEnergyMonitor/gem-tracker-metadata-audit)
 1,048 of 5,382 mines (19%, May 2026). But its map file does not say which ones, and
 neither does Climate TRACE. So `ch4se/rough.py` looks for signs that a point is wrong.
-449 of the 4,799 coal mines are `approximate`, and 193 of them are in the USA. Some
+455 of the 4,799 coal mines are `approximate`, and 199 of them are in the USA. Some
 have more than one sign:
 
 | Sign | Mines |
 | --- | --- |
 | Another mine has exactly the same point | 239 |
-| USA only: over 10 km from the mine of that name in the same state in the mine register (MSHA) | 139 |
+| USA only: over 10 km from the mine of that name in the same state in the mine register (MSHA) | 147 |
 | Over 5 km outside the state or province that GEM gives. If our map does not have it: outside the country | 102 |
 | GEM does not have this point any more | 13 |
+
+Many mines in the register have the same name: in Virginia alone hundreds are called
+"No. 1". So we look at those of the operator that GEM names, and only if there are none
+at all mines of that name. In both cases the nearest one counts.
 
 Some of these points are right. Two mines can stand side by side, a big mine is many
 km wide, and the register has mistakes too. We do not move any point, we only say that
 we doubt it.
 
 **How many wrong points are left.** Some `site` points of coal mines are wrong, and we
-can not say which. We could only measure it in the USA, for 428 mines with the same
-name, state and operator in the register:
+can not say which. We could only measure it in the USA, for the 516 mines that the
+register has with the same name, state and operator:
 
 | | Mines | Over 10 km off | Over 25 km off |
 | --- | --- | --- | --- |
-| Before, when all were `site` | 428 | 100 (23%) | 55 (13%) |
-| With the three signs that work everywhere | 385 | 77 (20%) | 37 (10%) |
-| With all four signs | 308 | 0 | 0 |
+| Before, when all were `site` | 516 | 119 (23%) | 65 (13%) |
+| With the three signs that work everywhere | 460 | 92 (20%) | 43 (9%) |
+| With all four signs | 368 | 0 | 0 |
 
 The last line looks better than it is, because the fourth sign uses the same register.
-79 more mines in the USA are a `site`, but the register does not have their name, so
-nobody checked them. For the rest of the world nobody has measured it. The middle line
-is the only hint: there, one in ten could be over 25 km off.
+In the USA 124 more mines are a `site`. For 45 of them the register has the name, but
+not with this operator, so the mine we compared them with can be another one. For the
+other 79 it does not have the name, so nobody checked them. For the rest of the world
+nobody has measured it. The middle line is the only hint: there, about one in ten could
+be over 25 km off.
 
 **One exact list.** The version of the data is fixed in `ch4se/sources.py`, and so
 is the SHA-256 of the list. If one letter in `sources.csv` is changed or a row is
@@ -460,7 +466,7 @@ What to keep in mind:
   OpenStreetMap: "not every location in this dataset was confirmed".
 - A position is one point, but a big mine is many km wide. We compared points with
   Wikidata, for sites with the same name. 20 of 22 landfills were less than 1.5 km
-  apart. Of 185 coal mines that are a `site`, 168 were less than 10 km apart and 12 more
+  apart. Of 185 coal mines that were a `site` then, 168 were less than 10 km apart and 12 more
   than 25 km. (This is without China, where Wikidata often copies GEM.) Of those 12, 7
   look like another mine with the same name. The other 5 are Savage, Dry Fork and
   Rawhide (USA, 54, 37 and 31 km), Kalinin (Ukraine, 41 km) and La Francia (Colombia,

@@ -41,7 +41,8 @@ def normal_field_limit():
 def check_files(folder, lat=36.2142812, region="Shanxi", near=(36.2, 113.1)):
     """Small files like the three in CHECKS, with one mine in a square province."""
     folder.mkdir()
-    gem = {"name": "Xiaochang Coal Mine", "subnational": region, "Latitude": lat, "Longitude": 113.016781}
+    gem = {"name": "Xiaochang Coal Mine", "subnational": region, "Latitude": lat, "Longitude": 113.016781,
+           "owner": "Gaoping Coal [100.0%]"}
     (folder / "gem.geojson").write_text(json.dumps({"features": [{"properties": gem}]}))
     names = dict.fromkeys(("name_alt", "name_local", "name_en", "gn_name", "gns_name", "woe_name",
                            "abbrev", "region", "geonunit"))
@@ -51,8 +52,9 @@ def check_files(folder, lat=36.2142812, region="Shanxi", near=(36.2, 113.1)):
          "geometry": {"type": "Polygon", "coordinates": [square]}} for country in
         ("CHN", "IND", "USA")]}))
     with zipfile.ZipFile(folder / "Mines.zip", "w") as z:
-        z.writestr("Mines.txt", "CURRENT_MINE_NAME|COAL_METAL_IND|STATE|LATITUDE|LONGITUDE\n"
-                                f"XIAOCHANG|C|SX|{near[0]}|-{near[1]}\n")
+        z.writestr("Mines.txt",
+                   "CURRENT_MINE_NAME|COAL_METAL_IND|CURRENT_OPERATOR_NAME|STATE|LATITUDE|LONGITUDE\n"
+                   f"XIAOCHANG|C|GAOPING COAL|SX|{near[0]}|-{near[1]}\n")
     return {str(folder / name): (hashlib.sha256((folder / name).read_bytes()).hexdigest(), read)
             for name, read in (("gem.geojson", rough.read_gem), ("borders.geojson", rough.read_borders),
                                ("Mines.zip", rough.read_register))}

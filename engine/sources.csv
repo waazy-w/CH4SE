@@ -4028,7 +4028,7 @@ id,kind,name,country,lat,lon,position
 708710,coal mine,Bishop Surface Coal Mine,USA,37.2030,-81.5764,approximate
 708734,coal mine,Bold Camp Surface Mine,USA,37.0543,-82.5900,site
 708748,coal mine,Bowser Mine,USA,40.9441,-78.9887,approximate
-708761,coal mine,Buck Mountain Slope Mine,USA,40.5903,-76.5672,site
+708761,coal mine,Buck Mountain Slope Mine,USA,40.5903,-76.5672,approximate
 708762,coal mine,Buck Mountain Stripping Mine,USA,40.9437,-76.2087,approximate
 708769,coal mine,Bull Branch Surface Mine,USA,37.4722,-82.5252,approximate
 708788,coal mine,CCU Athens Strip,USA,39.4071,-81.9495,approximate
@@ -4127,11 +4127,11 @@ id,kind,name,country,lat,lon,position
 710493,coal mine,New Summit Coal Mine,USA,41.3466,-77.2810,approximate
 710495,coal mine,Newcombe Creek Coal Mine,USA,38.1178,-83.0644,site
 710497,coal mine,Newhall Surface Mine No. 3,USA,37.2988,-81.6241,site
-710526,coal mine,No. 1 Strip Mine (MD),USA,39.3997,-79.1750,site
+710526,coal mine,No. 1 Strip Mine (MD),USA,39.3997,-79.1750,approximate
 710535,coal mine,No. 4 (KY) Mine,USA,37.3044,-82.3161,site
 710536,coal mine,No. 4 Coal Mine (AL),USA,33.3286,-87.3316,site
 710539,coal mine,No. 5 Coal Mine,USA,37.3042,-82.3103,approximate
-710547,coal mine,No.32 Coal Mine,USA,37.4159,-81.6911,site
+710547,coal mine,No.32 Coal Mine,USA,37.4159,-81.6911,approximate
 710548,coal mine,Noble Coal Mine 2,USA,37.3450,-83.1378,site
 710553,coal mine,North Fork Winifrede Deep Mine,USA,37.8545,-81.9698,approximate
 710580,coal mine,Old House Mining #1,USA,36.9306,-83.3361,site
@@ -4180,7 +4180,7 @@ id,kind,name,country,lat,lon,position
 711391,coal mine,Strip Coal Mine (KY),USA,37.3733,-82.8478,site
 711396,coal mine,Sugar Run Surface Mine No. 1,USA,37.6035,-81.7048,approximate
 711409,coal mine,Surface 4 Coal Mine,USA,37.9194,-82.8911,site
-711410,coal mine,Surface Mine 1,USA,37.7433,-82.2639,site
+711410,coal mine,Surface Mine 1,USA,37.7433,-82.2639,approximate
 711411,coal mine,Surface Mine No. 1,USA,37.2714,-82.1681,approximate
 711423,coal mine,TC-2 Coal Mine,USA,37.4131,-82.5180,site
 711436,coal mine,Tackett Creek 2 Coal Mine,USA,36.7822,-83.6081,approximate
@@ -4461,7 +4461,7 @@ id,kind,name,country,lat,lon,position
 43161461,coal mine,Lost Flat Surface Mine,USA,38.1489,-80.4677,site
 43161469,coal mine,Access Energy Coal Mine,USA,37.2149,-82.9421,approximate
 43161470,coal mine,E4-2 Coal Mine,USA,37.2915,-83.1858,site
-43161471,coal mine,Mine 15 Coal Mine,USA,37.5360,-82.5982,site
+43161471,coal mine,Mine 15 Coal Mine,USA,37.5360,-82.5982,approximate
 43161486,coal mine,No. 2 Contour & Auger Coal Mine,USA,37.5720,-81.5697,approximate
 43161496,coal mine,Narley Coal Mine,USA,33.7242,-86.9108,site
 43161497,coal mine,Samples Mine Highwall Coal Mine,USA,37.8150,-81.8508,approximate
@@ -4623,7 +4623,7 @@ id,kind,name,country,lat,lon,position
 56164589,coal mine,Kingston No 1 Coal Mine,USA,37.9317,-81.2847,site
 56164596,coal mine,Lower Mill Coal Mine,USA,37.3181,-82.0700,site
 56164598,coal mine,Lowsplint Surface Mine,USA,36.5903,-83.8958,site
-56164615,coal mine,Mine No. 1 (VA),USA,37.0256,-82.3142,site
+56164615,coal mine,Mine No. 1 (VA),USA,37.0256,-82.3142,approximate
 56164620,coal mine,Mountaineer 1 Mine,USA,39.8825,-79.0042,site
 56164627,coal mine,No. 1 Stripping Mine,USA,40.7583,-76.6328,site
 56164628,coal mine,No. 2 Coal Mine (Metelectric),USA,37.4983,-82.6380,site
