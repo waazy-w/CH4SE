@@ -2,7 +2,7 @@
 
 AI finds huge methane leaks in free satellite images, proves them, and keeps checking until they stop.
 
-- Repo: https://github.com/waazy-w/CH4SE
+- Repo: https://github.com/imwaazy/CH4SE
 - Track: AI for Planet
 - Deadline: January 13, 2027, 11:45pm Central (January 14, 2:45pm Japan time). We submit on January 12.
 - Only the 2-4 minute video is scored, so every phase must produce something we can film.

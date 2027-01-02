@@ -2,7 +2,7 @@
 
 CH4SE (say "methane chase") looks for huge methane leaks in free satellite images and shows the evidence.
 
-**See it live: https://waazy-w.github.io/CH4SE/**
+**See it live: https://imwaazy.github.io/CH4SE/**
 
 | Photo | Methane picture |
 | --- | --- |
@@ -76,7 +76,7 @@ We ran 65 checks at 33 places across 54 dates in 2024. A check is one place on o
 You need Python 3.10 or newer and internet. This checks the leak above again:
 
 ```bash
-git clone https://github.com/waazy-w/CH4SE.git
+git clone https://github.com/imwaazy/CH4SE.git
 cd CH4SE/engine
 python3 -m venv .venv
 source .venv/bin/activate
