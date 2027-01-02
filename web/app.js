@@ -139,7 +139,12 @@ function setupHistory(sites, today) {
 let worldFocus;
 function worldView() {
   const view = defaultWorldView();
-  if (worldFocus) view.center = [worldFocus.lon, worldFocus.lat];
+  if (worldFocus) {
+    // MapLibre magnifies the globe near the poles at a fixed zoom. Limit
+    // the camera latitude to the default framing, keeping the pin at its real coordinates.
+    const limit = Math.abs(view.center[1]);
+    view.center = [worldFocus.lon, Math.max(-limit, Math.min(limit, worldFocus.lat))];
+  }
   return view;
 }
 
