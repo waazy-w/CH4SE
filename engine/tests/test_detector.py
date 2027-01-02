@@ -262,6 +262,7 @@ def test_the_real_network_is_called_as_the_un_does(monkeypatch, score, alarm):
 
     assert (got["repo"], got["name"]) == ("UNEP-IMEO/MARS-S2L", "best_epoch")
     assert got["revision"] == "c26b1d7e31a0c5241fa37c9140802622c215eb32"
+    assert got.get("repo_type") == "dataset"
     assert got["token"] is False  # never send the user's own login
     assert got["settings"] == {**un, "weights": "file"}
     np.testing.assert_array_equal(got["day"].values, day)
