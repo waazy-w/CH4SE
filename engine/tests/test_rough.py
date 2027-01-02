@@ -18,10 +18,11 @@ def mine(lat, lon, name="Big Coal Mine", country="USA"):
 
 
 def gem(*mines):
-    """The map file of GEM, from (name, region, lat, lon)."""
+    """The map file of GEM, from (name, region, lat, lon) and maybe an owner."""
     return read_gem(json.dumps({"features": [
-        {"properties": {"name": name, "subnational": region, "Latitude": lat, "Longitude": lon}}
-        for name, region, lat, lon in mines]}).encode())
+        {"properties": {"name": name, "subnational": region, "Latitude": lat, "Longitude": lon,
+                        "owner": owner[0] if owner else None}}
+        for name, region, lat, lon, *owner in mines]}).encode())
 
 
 def square(south, west, size=2):
@@ -39,10 +40,11 @@ def borders(*regions):
 
 
 def register(*mines):
-    """The mine register of the USA, from (state, name, lat, lon)."""
-    text = "MINE_ID|CURRENT_MINE_NAME|COAL_METAL_IND|STATE|LATITUDE|LONGITUDE\r\n" + "".join(
-        f'"1"|"{name}"|"{kind}"|"{state}"|"{lat}"|"{lon}"\r\n' for state, name, lat, lon, kind in
-        ((*m, "C")[:5] for m in mines))
+    """The mine register of the USA, from (state, name, lat, lon) and maybe a kind and an operator."""
+    text = ("MINE_ID|CURRENT_MINE_NAME|COAL_METAL_IND|CURRENT_OPERATOR_NAME|STATE|LATITUDE|LONGITUDE\r\n"
+            + "".join(f'"1"|"{name}"|"{kind}"|"{operator}"|"{state}"|"{lat}"|"{lon}"\r\n'
+                      for state, name, lat, lon, kind, operator in
+                      ((*m, *("C", "")[len(m) - 4:]) for m in mines)))
     content = io.BytesIO()
     with zipfile.ZipFile(content, "w") as z:
         z.writestr("Mines.txt", text.encode("latin-1"))
@@ -192,3 +194,21 @@ def test_of_mines_with_one_name_the_nearest_counts():
     far = ("OH", "Big", 40.9, -101)
     assert check(HERE, [("Big", "Ohio", *HERE)], [far, ("OH", "Big", 40.05, -101)]) == set()
     assert check(HERE, [("Big", "Ohio", *HERE)], [far, ("OH", "Big", 40.5, -101)]) == {"register"}
+
+
+@pytest.mark.parametrize("owner, operator, found", [
+    ("Ramaco Resources [100.0%]", "Ramaco Resources, LLC", {"register"}),
+    ("Other Co. [50.0%]; The Ramaco Resources Inc [50.0%]", "RAMACO RESOURCES", {"register"}),
+    ("Ramaco Resources [100.0%]", "Ramaco Development LLC", set()),  # not known there by this name
+    (None, "", set()),
+])
+def test_of_mines_with_one_name_those_of_the_same_operator_count(owner, operator, found):
+    """Hundreds of mines are called No. 1. The nearest one is then another mine."""
+    near = [("OH", "Big", *HERE, "C", "Stiltner Mining"),
+            ("OH", "Big", 40 + 20 * KM, -101, "C", operator)]
+    assert check(HERE, [("Big", "Ohio", *HERE, owner)], near) == found
+
+
+def test_of_mines_of_the_same_operator_the_nearest_counts():
+    near = [("OH", "Big", 40 + km * KM, -101, "C", "Ramaco") for km in (300, 5)]
+    assert check(HERE, [("Big", "Ohio", *HERE, "Ramaco [100.0%]")], near) == set()

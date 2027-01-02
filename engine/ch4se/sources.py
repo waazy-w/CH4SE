@@ -31,7 +31,7 @@ from ch4se.places import TIMEOUT, TRIES, USER_AGENT, _number, _position, _write
 PACKAGES = "https://downloads.climatetrace.org/v5.10.0/sector_packages/ch4"
 # The checksum of the list that this version gives. For a new version, or after a change to the
 # code below, run the command: it prints the new one. Look at the new list before you trust it.
-SHA256 = "11159f61a544be0951fa94695f54273f53430a42e27dd336ab3b7acd8eca5a45"
+SHA256 = "1ccf8181a5f6602a449affd00f68069d7729db7abe45db68fffab5aecd7b5372"
 # What we look for wrong points of coal mines with, see rough.py: the SHA-256 of each file, and
 # what reads it. The first one is the only one that can be replaced at its address. If that
 # happens, the saved list stays good, but to make it again you need the old file (--checks) or
