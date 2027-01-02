@@ -692,13 +692,15 @@ def test_a_stopped_run_goes_on_where_it_was(ready, monkeypatch):
 
 def test_saved_cant_tell_answers_are_kept_when_a_run_goes_on(ready):
     world, path, sha256, out = ready
-    kept = {"000": {"maths": pl.CANT_TELL, "network": pl.LEAK},
-            "001": {"maths": pl.NO_LEAK, "network": pl.CANT_TELL},
-            "002": {"maths": pl.CANT_TELL, "network": pl.CANT_TELL}}
+    ids = {"day_image": "a", "reference_image": "b"}
+    kept = {"000": {"maths": pl.CANT_TELL, "network": pl.LEAK, **ids},
+            "001": {"maths": pl.NO_LEAK, "network": pl.CANT_TELL, **ids},
+            "002": {"maths": pl.CANT_TELL, "network": pl.CANT_TELL, **ids}}
     out.write_text(json.dumps({"pick": sha256, "engine": pl.engine_version(), "results": kept}))
     assert pl.run(path, sha256, out) == 0
     assert searched(world) == DAYS[3:]
     assert results(out).items() >= kept.items() and len(results(out)) == 4
+    assert pl.score(path, out)["finished"] and pl.run(path, sha256, out) == 0
 
 
 def test_a_stop_starts_no_new_downloads(ready, monkeypatch):
@@ -965,6 +967,24 @@ def test_answers_without_image_ids_are_scored_but_not_continued(ready):
     with pytest.raises(ValueError, match="another version of the engine"):
         pl.run(path, sha256, out)
     assert out.read_text() == old
+
+
+@pytest.mark.parametrize("limit, others", [
+    (1, {}), (1, {"001": {"error": "down"}}), (None, {})])  # the last one has every answer
+def test_answers_of_this_version_without_image_ids_are_not_continued(ready, limit, others):
+    """Going on would add answers with IDs, and no step reads a file that has both kinds."""
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit)
+    saved = json.loads(out.read_text())
+    for answer in saved["results"].values():
+        del answer["day_image"], answer["reference_image"]
+    saved["results"] |= others
+    out.write_text(json.dumps(saved))
+    old = out.read_bytes()
+    world.calls.clear()
+    with pytest.raises(ValueError, match="results.json has answers without image IDs"):
+        pl.run(path, sha256, out)
+    assert out.read_bytes() == old and not world.calls
 
 
 # --- score --------------------------------------------------------------------------------

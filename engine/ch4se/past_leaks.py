@@ -409,6 +409,9 @@ def ask(cases, pick_sha256, out, limit):
         for key, name in (("pick", "pick"), ("engine", "version of the engine")):
             if old[key] != saved[key]:
                 raise ValueError(f"{out.name} was made with another {name}: use a new file")
+        # This version always saves the IDs. Going on would make a file that read_results refuses.
+        if any("maths" in r and IMAGES[0] not in r for r in old["results"].values()):
+            raise ValueError(f"{out.name} has answers without image IDs: use a new file")
         saved = old
     results = saved["results"]
     targets = {c["case"]: Target(c["lat"], c["lon"], c["day"], c["tile"], c["orbit"])
