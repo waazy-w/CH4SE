@@ -32,6 +32,13 @@ async function test() {
   const years = sites.flatMap(site => site.checks.map(item => item.date.slice(0, 4)));
   check(years.every(year => footer.textContent.includes(year)), 'years of the real data: ' + footer.textContent);
 
+  const credits = w.document.getElementById('credits');
+  w.document.getElementById('show-credits').click();
+  check(credits.open && credits.textContent.includes(footer.textContent), 'Credits missing satellite years');
+  check(credits.querySelectorAll('a').length >= 5, 'Missing imagery or map sources');
+  credits.querySelector('button').click();
+  check(!credits.open, 'Credits did not close');
+
   const day = date => ({date, status: 'unclear'});
   const photo = date => ({date, photo: date + '.jpg'});
   function credit(expected, ...sites) {

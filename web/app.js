@@ -306,10 +306,8 @@ function buildMap(sites, historyView) {
       $('#map').classList.add('ready');
       loadRegionalMap();
     });
-    // Keep the map credit visible even when the vector source is out of view.
-    map.addControl(new maplibregl.AttributionControl({
-      compact: false, customAttribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a>'
-    }));
+    // MapLibre shows the regional source credits whenever its tiles are visible.
+    map.addControl(new maplibregl.AttributionControl({ compact: false }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     for (const site of sites) {
       if (!hasLocation(site)) continue;
@@ -549,6 +547,10 @@ function timelineRows(site) {
   return rows.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+const credits = $('#credits');
+$('#show-credits').onclick = () => credits.showModal();
+window.addEventListener('beforeprint', () => credits.close());
+
 // The image credit must name the year of every image. The page has it without
 // a year, which stays true if no date can be read. Sentinel-2 started in 2015.
 // The data file does not say which clean day a check was compared with.
@@ -560,8 +562,10 @@ function showCredit(sites) {
   ]).map(row => row?.date).filter(isDate);
   const years = [...new Set(dates.map(date => date.slice(0, 4)))].sort()
     .filter(year => year >= 2015 && year <= new Date().getUTCFullYear());
-  $('.imagery-credit').textContent = ('Contains modified Copernicus Sentinel data ' +
+  const notice = ('Contains modified Copernicus Sentinel data ' +
     new Intl.ListFormat('en-GB').format(years)).trim();
+  $('.imagery-credit').textContent = notice;
+  $('#sentinel-credit').textContent = notice;
 }
 
 function showWeather(capture) {
@@ -912,6 +916,7 @@ async function load() {
   function route() {
     $('#home').classList.remove('approaching');
     if ($('#directory').open) $('#directory').close();
+    credits.close();
     frame++;
     const site = currentSite();
     $('#map-tools').hidden = $('#home').hidden = !!site;
