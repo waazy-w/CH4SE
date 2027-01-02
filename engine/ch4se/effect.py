@@ -47,8 +47,8 @@ WARMING = {
 # https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references
 CAR_TONNES_PER_YEAR = 4.6
 
-# No leak (tonnes per hour) and no count of days comes near this. The biggest
-# leaks on record are some hundreds of tonnes per hour. Our own choice.
+# Above this we take a size (tonnes per hour) or a count of days for a mistake
+# in the data. Our own choice.
 LIMIT = 1_000_000
 
 HOURS = {"hour": 1, "day": 24, "days_30": 30 * 24, "year": 365 * 24}
