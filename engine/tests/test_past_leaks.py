@@ -657,6 +657,72 @@ def test_a_label_never_reaches_the_engine(ready, tmp_path):
     assert not any(word in out.read_text() for word in ("lat", "tonnes", "country"))
 
 
+def spoil(path, number, **changes):
+    """Change one case of a pick, "missing" takes a name out. Returns the new SHA-256."""
+    pick = json.loads(path.read_text())
+    case = {**pick["cases"][number], **changes}
+    pick["cases"][number] = {k: v for k, v in case.items() if v != "missing"}
+    path.write_text(json.dumps(pick))
+    return pl.read_pick(path)[1]
+
+
+BAD_PICKS = [
+    ({"case": "000"}, "the pick has a case twice"),
+    *(({"tonnes_per_hour": size}, "case 002 of the pick is a leak without a usable size")
+      for size in ("missing", None, "3.0", "", True, [3.0], 0, -1.5,
+                   float("nan"), float("inf"), float("-inf"))),
+    *(({"leak": leak}, "the leak label of case 002 in the pick is not true or false")
+      for leak in (None, 1, 0, "True", "false", "")),
+]
+
+
+@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.parametrize("changes, message", BAD_PICKS)
+def test_run_refuses_what_score_refuses_before_it_starts(ready, monkeypatch, changes, message,
+                                                         answered):
+    world, path, sha256, out = ready
+    if answered:
+        pl.run(path, sha256, out, limit=1)
+    sha256 = spoil(path, 2, **changes)
+    if answered:  # answers to this very pick, so that only the pick is wrong
+        out.write_text(json.dumps({**json.loads(out.read_text()), "pick": sha256}))
+    world.calls.clear()
+    monkeypatch.setattr(pl.detector, "load_network", lambda: pytest.fail("loaded the network"))
+    files = lambda: {p: p.read_bytes() for p in path.parent.iterdir() if p.is_file()}
+    before = files()
+    with pytest.raises(ValueError, match=message) as refused:
+        pl.run(path, sha256, out)
+    assert world.calls == [] and files() == before
+    if answered:
+        with pytest.raises(ValueError) as scored:
+            pl.score(path, out)
+        assert str(scored.value) == str(refused.value)
+
+
+def test_a_refused_pick_makes_no_folder(ready, tmp_path):
+    world, path, _, _ = ready
+    sha256 = spoil(path, 2, case="000")
+    with pytest.raises(SystemExit, match="error: ValueError: the pick has a case twice"):
+        pl.main(["run", "--pick", str(path), "--sha256", sha256,
+                 "--out", str(tmp_path / "new" / "results.json")])
+    assert world.calls == [] and not (tmp_path / "new").exists()
+
+
+@pytest.mark.parametrize("size", ["missing", None, 0, float("nan")])
+def test_run_needs_no_size_of_a_day_without_a_leak(ready, size):
+    _, path, _, out = ready
+    assert pl.run(path, spoil(path, 1, tonnes_per_hour=size), out) == 0
+    assert pl.score(path, out)["finished"]
+
+
+def test_cases_with_other_ids_may_be_of_the_same_day(ready):
+    """Only the ID says which case it is, and it counts letter for letter."""
+    _, path, _, out = ready
+    first = json.loads(path.read_text())["cases"][0]
+    assert pl.run(path, spoil(path, 2, **{**first, "case": " 000"}), out) == 0
+    assert pl.score(path, out)["finished"]
+
+
 def test_only_the_locked_pick_is_run(ready):
     world, path, sha256, out = ready
     path.write_text(path.read_text().replace("2024-06-10", "2024-06-15"))
