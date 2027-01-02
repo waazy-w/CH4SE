@@ -28,7 +28,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
 3. **Check the shape.** Does a large patch reach the source? The answer is "leaking", "no leak seen" or "unclear".
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
-5. **Ask a neural network.** A network trained by the UN looks at the same two days and raises an alarm or not. For now this is a separate step, so the website shows no AI result yet.
+5. **Ask a neural network.** If its extra packages are installed, a network trained by the UN looks at the same two days and, when it can, raises an alarm or not. An alarm never makes a result "leaking", but it turns "no leak seen" into "unclear".
 
 The website then shows the photo, the methane picture and the result. Days we have not checked show only a photo.
 
@@ -73,10 +73,12 @@ cd CH4SE/engine
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/
+python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/ --data /tmp/ch4se-test
 ```
 
-It should say `leaking` and save the pictures in `data/images/`. It also warns that the size packages could not be loaded and says `no size`. This is expected with the basic install. To see them on the website, go to the main folder and start a small server:
+With the basic install it should say `leaking` and save the pictures in `/tmp/ch4se-test/images/`. It warns that the size and AI packages could not be loaded, and says `no size`. This is expected.
+
+The website shows the stored results in `data/`, not this test scan. To see the website, go to the main folder and start a small server:
 
 ```bash
 cd ..

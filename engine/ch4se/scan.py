@@ -115,10 +115,13 @@ def look_up_wind(place, scene):
 
 
 def ask_ai(place, scenes, wind, failures):
-    """(confidence, alarm, text for the summary). Confidence is None if the AI could not judge."""
+    """(confidence, alarm, text for the summary).
+
+    Alarm is True or False. It and the confidence are None if the AI could not judge.
+    """
     def cannot_judge(why, hint=""):
         print(f"warning: the AI could not judge: {why}{hint}", file=sys.stderr)
-        return None, False, f"the AI could not judge: {why}"
+        return None, None, f"the AI could not judge: {why}"
 
     def failed(why, hint=""):
         failures["confidence"] = f"the AI could not judge: {why}"
@@ -152,7 +155,8 @@ def ask_ai(place, scenes, wind, failures):
     if not 0 <= found.score <= 1:  # also true for NaN, which JSON does not have
         return failed("its score is not a number from 0 to 1")
     score = round(float(found.score), 4)
-    return score, found.alarm, f"AI score {score} of 1, {'alarm' if found.alarm else 'no alarm'}"
+    alarm = bool(found.alarm)
+    return score, alarm, f"AI score {score} of 1, {'alarm' if alarm else 'no alarm'}"
 
 
 def size_fields(scene, signal, plume, wind, failures):
@@ -187,7 +191,10 @@ def size_fields(scene, signal, plume, wind, failures):
 
 
 def scan(place, date, clean, data=DATA, tile=None):
-    """Check one day against a clean day. Returns (stored check, plume or None, AI result)."""
+    """Check one day against a clean day. Returns (stored check, plume or None, AI text, AI alarm).
+
+    The AI alarm is True, False or None, None if the AI could not judge. The text is for people.
+    """
     data = Path(data)
     json_path = data / "leaks.json"
     # Fail before the download.
@@ -264,7 +271,7 @@ def scan(place, date, clean, data=DATA, tile=None):
             with contextlib.suppress(OSError):  # not made, or not a file
                 temporary.unlink()
         raise
-    return check, plume, ai
+    return check, plume, ai, alarm
 
 
 def summary(check, plume, ai):
@@ -299,7 +306,7 @@ def main(argv=None):
                                    [args.date, args.clean])
         place = {"id": args.id, "name": args.name, "lat": lat, "lon": lon,
                  "source_url": args.source_url}
-        check, plume, ai = scan(place, args.date, args.clean, args.data, args.tile)
+        check, plume, ai, _ = scan(place, args.date, args.clean, args.data, args.tile)
     except (NoImageError, RuntimeError, ValueError, OSError) as e:
         sys.exit("error: " + " ".join(str(e).split()))
     print(summary(check, plume, ai))
