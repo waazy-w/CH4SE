@@ -102,6 +102,13 @@ def _position(lat, lon):
     return lat, lon
 
 
+def _number(text):
+    """A number in a weekly file. float() alone also takes 2_1, as 21."""
+    if not re.fullmatch(r"[\d.eE+-]+", text.strip(), re.ASCII):
+        raise ValueError(f"not a plain number: {text}")
+    return float(text)
+
+
 def _week_rows(text):
     """Rows of one weekly CSV file. A file with damage that can hide rows is an error."""
     rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
@@ -148,6 +155,8 @@ def read_plumes(texts):
     for text in texts:
         for row in _week_rows(text):
             try:
+                if None in row.values():  # fewer values than columns, so the last one can be cut
+                    raise ValueError
                 if not re.fullmatch(r"\d{8}", row["date"], re.ASCII):
                     raise ValueError
                 day = dt.datetime.strptime(row["date"], "%Y%m%d").date().isoformat()
@@ -155,8 +164,8 @@ def read_plumes(texts):
                 # The real files always have it, and a wrong one would count as another plume.
                 if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d:[0-5]\d", time, re.ASCII):
                     raise ValueError
-                lat, lon = _position(row["lat"], row["lon"])
-                rate = float(row["source_rate_t/h"])
+                lat, lon = _position(_number(row["lat"]), _number(row["lon"]))
+                rate = _number(row["source_rate_t/h"])
                 if not 0 < rate < math.inf:
                     raise ValueError
             except (TypeError, ValueError):
