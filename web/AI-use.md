@@ -2,7 +2,7 @@
 
 - Phase 0 — Codex wrote the static page, JSON loader and browser checks. It drew schematic SVG placeholders for the sample. They are not satellite evidence.
 - Codex added the date selector and tested the default date and day changes with temporary test data.
-- Codex updated the typography, wordmark and white page layout.
+- Codex updated the typography and wordmark, applied a dark theme across all screens and tested the print layout separately.
 - Codex built the map, site navigation and draggable image comparison.
 - Codex built date playback, the sighting interval and the display of measured ranges and confidence.
 - Codex built the printable evidence report view. The Algeria draft is local and awaits human review before publication.
