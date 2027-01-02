@@ -72,14 +72,17 @@ class Find(NamedTuple):
 
 
 def _number(value, what):
-    """A finite number. float() alone also takes True and "12"."""
-    if isinstance(value, Real) and not isinstance(value, bool):
+    """A finite number. float() alone also takes True and "12".
+
+    numpy says that a time span is a whole number, but 3 hours are not 3.
+    """
+    if isinstance(value, Real) and not isinstance(value, (bool, np.timedelta64)):
         try:
             if math.isfinite(value):
                 return float(value)
         except OverflowError:  # a whole number too big for a float
             pass
-    raise ValueError(f"{what} must be a normal number: {value!r}")
+    raise ValueError(f"{what} must be a normal number: {effect._show(value)}")
 
 
 def _list(value, what):
@@ -98,11 +101,11 @@ def _radius(radius_km):
 
 def _known(kind, name, position):
     if not isinstance(kind, str) or kind not in TYPE_OF:
-        raise ValueError(f"unknown kind of site: {kind!r}")
+        raise ValueError(f"unknown kind of site: {effect._show(kind)}")
     if not isinstance(name, str) or not name.strip():
-        raise ValueError(f"{kind} without a name: {name!r}")
-    if position not in ("site", "town"):
-        raise ValueError(f"position of {name} is {position!r}, not site or town")
+        raise ValueError(f"{kind} without a name: {effect._show(name)}")
+    if not isinstance(position, str) or position not in ("site", "town"):
+        raise ValueError(f"position of {name} is {effect._show(position)}, not site or town")
     return kind, name, position
 
 
@@ -135,7 +138,7 @@ class Known:
                 if checked.setdefault((kind, name, *at), position) != position:
                     raise ValueError("given as a site and as a town")
             except (AttributeError, ValueError) as e:
-                raise ValueError(f"wrong site {site!r}: {e}") from e
+                raise ValueError(f"wrong site {effect._show(site)}: {e}") from e
         missing = set(TYPE_OF.values()) - {TYPE_OF[kind] for kind, *_ in checked}
         if missing:
             raise ValueError(f"the list of known sites has no {' and no '.join(sorted(missing))}")
@@ -175,7 +178,7 @@ def source_type(near):
         try:
             kind, name, distance, position = Near(*site)
         except (TypeError, ValueError):
-            raise ValueError(f"not a kind, name and distance: {site!r}") from None
+            raise ValueError(f"not a kind, name and distance: {effect._show(site)}") from None
         kind, name, position = _known(kind, name, position)
         distance = _number(distance, f"distance of {name}")
         if distance < 0:
@@ -232,13 +235,14 @@ def size_class(low, middle, high):
 
 def _days(days_seen, days_with_view):
     for days in (days_seen, days_with_view):
-        if not isinstance(days, Integral) or isinstance(days, bool):
-            raise ValueError(f"days must be a whole number: {days!r}")
+        if not isinstance(days, Integral) or isinstance(days, (bool, np.timedelta64)):
+            raise ValueError(f"days must be a whole number: {effect._show(days)}")
         _number(days, "days")
+    days_seen, days_with_view = int(days_seen), int(days_with_view)
     if not 1 <= days_seen <= days_with_view:
         raise ValueError(f"a find needs 1 or more days seen, and no more than the clear days: "
-                         f"seen on {days_seen} of {days_with_view}")
-    return int(days_seen), int(days_with_view)
+                         f"seen on {effect._show(days_seen)} of {effect._show(days_with_view)}")
+    return days_seen, days_with_view
 
 
 def pattern(days_seen, days_with_view):
@@ -282,6 +286,6 @@ def fix_first(finds):
                 raise ValueError("id is there twice")
             ranked.append((find, tonnes_per_day(*find[1:])))
         except (TypeError, ValueError) as e:
-            raise ValueError(f"wrong find {find!r}: {e}") from e
+            raise ValueError(f"wrong find {effect._show(find)}: {e}") from e
         ids.add(find.id)
     return sorted(ranked, key=lambda r: (r[1] is None, -(r[1] or 0), r[0].id))

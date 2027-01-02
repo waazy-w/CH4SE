@@ -20,9 +20,13 @@ LEFT_OUT = ("Our lists have few or no wells, pipelines, refineries or terminals,
             "other sites too.")
 TOWN_WORDS = ("Where our lists only know the town, the distance is not known. This is not proof of "
               "who leaks.")
+# A time span of numpy says that it is a whole number.
 NOT_A_NUMBER = [float("nan"), float("inf"), float("-inf"), True, np.True_, "1", None, [1], 1j,
-                10**400]
-wrong_numbers = pytest.mark.parametrize("bad", NOT_A_NUMBER, ids=lambda bad: repr(bad)[:9])
+                np.timedelta64(3, "h"), np.timedelta64(1, "D"), np.timedelta64("NaT", "D"), 10**400]
+NOT_TEXT = [None, True, 7, 10**5000, b"site", ["site"], ("site",), {"site": 1}, np.void(b"ab"),
+            np.array("site"), np.array(["site", "town"])]
+wrong_numbers = pytest.mark.parametrize("bad", NOT_A_NUMBER, ids=lambda bad: repr(bad)[:20])
+not_text = pytest.mark.parametrize("bad", NOT_TEXT, ids=lambda bad: effect._show(bad)[:20])
 
 
 def sites_at(*positions, kind="landfill"):
@@ -134,6 +138,18 @@ def test_nearby_takes_only_a_checked_list():
 def test_known_refuses_a_wrong_site(site):
     with pytest.raises(ValueError, match="wrong site"):
         Known([*sites_at(), site])
+
+
+@not_text
+def test_kind_name_and_position_are_text(bad):
+    for what, error in (("kind", "unknown kind of site"), ("name", "landfill without a name"),
+                        ("position", "position of Site 9 is .*, not ")):
+        site = Source(9, "landfill", "Site 9", "BRA", 0, 0)._replace(**{what: bad})
+        with pytest.raises(ValueError, match=f"wrong site .*{error}"):
+            Known([*sites_at(), site])
+        near = Near("landfill", "Site 9", 1)._replace(**{what: bad})
+        with pytest.raises(ValueError, match=error):
+            source_type(Around([near], 12))
 
 
 @pytest.mark.parametrize("empty", [None, {}, "", iter([])])
@@ -472,6 +488,22 @@ def test_wrong_days_are_an_error(seen, looked, error):
     for size in (2.0, None):
         with pytest.raises(ValueError, match=error):
             tonnes_per_day(size, seen, looked)
+
+
+@pytest.mark.parametrize("job, error", [
+    (lambda n: nearby(n, 0, Known(sites_at()), 12), "lat must be a normal number: SHOWN"),
+    (lambda n: Known([*sites_at(), Source(n, "landfill", "S", "BRA", n, 0)]),
+     "wrong site SHOWN: lat must be a normal number: SHOWN"),
+    (lambda n: source_type(Around([(n,)], 12)), "not a kind, name and distance: SHOWN"),
+    (lambda n: size_class(1, n, 3), "size must be a normal number: SHOWN"),
+    (lambda n: pattern(1, n), "days must be a normal number: SHOWN"),
+    (lambda n: fix_first([Find("a", n, 1, 1)]), "wrong find .*: size must be a normal number: SHOWN"),
+])
+def test_a_number_too_long_to_print_still_gives_a_clear_message(job, error):
+    # Python prints no whole number of over 4300 digits. That error hid ours.
+    for number, shown in (10**5000, r"\(far too long to show\)"), (10**4000, r"\D*10{30,50}\.\.\."):
+        with pytest.raises(ValueError, match=f"^{error.replace('SHOWN', shown)}$"):
+            job(number)
 
 
 # What to fix first
