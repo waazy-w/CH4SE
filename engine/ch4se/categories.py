@@ -22,6 +22,8 @@ NOT_NEARER = "other site with a known place on our lists is nearer"
 # What a point on the lists can be (see sources.Source), and how the words say it. Only the
 # point of a "site" has a distance.
 KNOWN_BY = {"site": None, "town": "town", "approximate": "a rough place"}
+# Letters and a sign that look like a space, though Python calls them printable.
+BLANK = "\u115f\u1160\u2800\u3164\uffa0"
 # "Few or no": places.py skips these kinds, but a few come in as another kind, such as the
 # processing plant "Sturgeon Refinery, Canada".
 # "Of some": a landfill can be inside the radius while its town, the only point we have, is
@@ -104,15 +106,29 @@ def _radius(radius_km):
     return radius_km
 
 
+def _line(text):
+    """The text on one line, without signs that do not show. Empty if nothing is left."""
+    return " ".join("".join(c if c.isprintable() and c not in BLANK else " " for c in text).split())
+
+
 def _known(kind, name, position):
     if not isinstance(kind, str) or kind not in TYPE_OF:
         raise ValueError(f"unknown kind of site: {effect._show(kind)}")
-    if not isinstance(name, str) or not name.strip():
+    shown = _line(name) if isinstance(name, str) else ""
+    if not shown:
         raise ValueError(f"{kind} without a name: {effect._show(name)}")
     if not isinstance(position, str) or position not in KNOWN_BY:
-        raise ValueError(f"position of {name} is {effect._show(position)}, "
+        raise ValueError(f"position of {shown} is {effect._show(position)}, "
                          "not site, town or approximate")
-    return kind, name, position
+    return kind, shown, position
+
+
+def _point(lat, lon):
+    """The position, always in the same numbers: the 180 degree line and the poles have many."""
+    lat, lon = places._position(_number(lat, "lat"), _number(lon, "lon"))
+    if abs(lat) == 90:
+        return lat, 0.0
+    return lat, 180.0 if lon == -180 else lon
 
 
 def _sorted(near):
@@ -150,8 +166,7 @@ class Known:
                 # The sites of places.py have no position: all are real places.
                 kind, name, position = _known(site.kind, site.name,
                                               getattr(site, "position", "site"))
-                at = places._position(_number(site.lat, "lat"), _number(site.lon, "lon"))
-                first = checked.setdefault((kind, name, *at), position)
+                first = checked.setdefault((kind, name, *_point(site.lat, site.lon)), position)
                 if first != position:
                     raise ValueError(f"given with two kinds of position: {first} and {position}")
             except (AttributeError, ValueError) as e:
@@ -169,7 +184,7 @@ def nearby(lat, lon, known, radius_km):
 
     radius_km is how far away the gas can come from.
     """
-    lat, lon = places._position(_number(lat, "lat"), _number(lon, "lon"))
+    lat, lon = _point(lat, lon)
     radius_km = _radius(radius_km)
     if not isinstance(known, Known):
         raise ValueError(f"known must be Known(sites), not {type(known).__name__}")
@@ -306,8 +321,13 @@ def fix_first(finds):
     for find in _list(finds, "finds"):
         try:
             find = Find(*find)
-            if not isinstance(find.id, str) or not find.id.strip():
+            if not isinstance(find.id, str):
+                raise ValueError(f"id must be text: {effect._show(find.id)}")
+            if not _line(find.id):
                 raise ValueError("no id")
+            if find.id != _line(find.id):  # it can look like another id
+                raise ValueError("id has spaces or signs that do not show: "
+                                 f"{effect._show(find.id)}")
             if find.id in ids:
                 raise ValueError("id is there twice")
             ranked.append((find, tonnes_per_day(*find[1:])))

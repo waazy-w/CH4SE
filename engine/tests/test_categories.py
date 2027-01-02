@@ -30,6 +30,10 @@ NOT_A_NUMBER = [float("nan"), float("inf"), float("-inf"), True, np.True_, "1", 
                 np.timedelta64(3, "h"), np.timedelta64(1, "D"), np.timedelta64("NaT", "D"), 10**400]
 NOT_TEXT = [None, True, 7, 10**5000, b"site", ["site"], ("site",), {"site": 1}, np.void(b"ab"),
             np.array("site"), np.array(["site", "town"])]
+# Spaces, line breaks and signs that do not show. Python calls the last four printable. U+202E
+# turns the text after it around.
+NOT_SHOWN = ["\xa0", "\u3000", "\n", "\r\n", "\t", "\0", "\x1b", "\x85", "\xad", "\u200b", "\u2028",
+             "\u202e", "\u2060", "\ufeff", "\ud800", "\u2800", "\u3164", "\u115f\u1160", "\uffa0"]
 wrong_numbers = pytest.mark.parametrize("bad", NOT_A_NUMBER, ids=lambda bad: repr(bad)[:20])
 not_text = pytest.mark.parametrize("bad", NOT_TEXT, ids=lambda bad: effect._show(bad)[:20])
 
@@ -157,6 +161,57 @@ def test_kind_name_and_position_are_text(bad):
             source_type(Around([near], 12))
 
 
+not_shown = pytest.mark.parametrize("sign", NOT_SHOWN, ids=ascii)
+
+
+@not_shown
+def test_names_are_on_one_line_and_show_all_their_signs(sign):
+    name = f"{sign}Dump{sign}{sign} D{sign}"
+    known = Known([*sites_at(), Source(1, "landfill", name, "BRA", 0, 0),
+                   Source(2, "landfill", "Dump D", "BRA", 0, 0)])  # looks the same: counts once
+    near = nearby(0, 0, known, 12)
+    assert near.sites == (Near("landfill", "Dump D", 0),)
+    found = source_type(Around([Near("landfill", name, 0)], 12))
+    assert found == source_type(near)
+    assert found.words.startswith("landfill: Dump D, less than 1 km away. ")
+
+
+@not_shown
+def test_a_name_that_shows_nothing_is_no_name(sign):
+    for name in (sign, f" {sign} {sign}"):
+        with pytest.raises(ValueError, match="wrong site.*landfill without a name"):
+            Known([*sites_at(), Source(1, "landfill", name, "BRA", 0, 0)])
+        with pytest.raises(ValueError, match="landfill without a name"):
+            source_type(Around([Near("landfill", name, 1)], 12))
+
+
+def test_no_name_of_the_saved_list_changes():
+    saved = sources.read_sources()
+    flare = Site(1, "gas flare", "Far flare, Greenland", 60.0, -45.0)
+    assert {s.name for s in saved} | {flare.name} == set(Known([*saved, flare]).names)
+
+
+@pytest.mark.parametrize("one, other", [
+    ((10, 180), (10, -180)), ((0.0, 180), (-0.0, -180)), ((90, 0), (90, 123)),
+    ((90, 180), (90, -180)), ((-90, -45), (-90, 45.5))])
+def test_one_point_written_in_two_ways_is_one_site(one, other):
+    here = [Source(9, "landfill", "Site 9", "XXX", *at) for at in (one, other)]
+    for order in (here, here[::-1]):
+        known = Known([*sites_at(), *order])
+        for at in (one, other):
+            assert nearby(*at, known, 1).sites == (Near("landfill", "Site 9", 0),)
+        with pytest.raises(ValueError, match="given with two kinds of position: site and town"):
+            Known([*sites_at(), order[0], order[1]._replace(position="town")])
+
+
+@pytest.mark.parametrize("one, other", [
+    ((89.999, 0), (89.999, 180)), ((90, 0), (-90, 0)), ((10, 179.999), (10, -179.999)),
+    ((10, 180), (-10, 180)), ((10, 0), (10, -180))])
+def test_two_points_are_two_sites(one, other):
+    here = [Source(9, "landfill", "Site 9", "XXX", *at) for at in (one, other)]
+    assert len(Known([*sites_at(), *here]).names) == 3 + 2
+
+
 @pytest.mark.parametrize("empty", [None, {}, "", iter([])])
 def test_only_a_list_can_be_empty(empty):
     with pytest.raises(ValueError, match="sites must be a list"):
@@ -255,8 +310,8 @@ BOTH_WORDS = TOWN_WORDS.replace("the town", "the town or a rough place")
      ROUGH_WORDS),
     ([ROUGH_2, DUMP], [DUMP, ROUGH_2], "several possible: landfill: Dump D, 5 km away; "
      "coal mine: Mine S, known only by a rough place", ROUGH_WORDS),
-    ([ROUGH_2, TOWN_2], [TOWN_2, ROUGH_2], "several possible: "
-     "landfill: Dump U, known only by town; coal mine: Mine S, known only by a rough place", BOTH_WORDS),
+    ([ROUGH_2, TOWN_2], [TOWN_2, ROUGH_2], "several possible: landfill: Dump U, known "
+     "only by town; coal mine: Mine S, known only by a rough place", BOTH_WORDS),
     ([ROUGH_DUMP, TOWN_2, TOWN], [TOWN, TOWN_2, ROUGH_DUMP],
      "landfill: Dump T and 1 more, known only by town, and 1 known only by a rough place",
      BOTH_WORDS),
@@ -652,9 +707,13 @@ def test_fix_first_refuses_a_wrong_size(bad):
     (Find("b", 1.0, 2, 1), "seen on 2 of 1"),
     (Find("b", None, 2, 1), "seen on 2 of 1"),
     (Find("a", 2.0, 1, 1), "id is there twice"),
-    (Find("", 1.0, 1, 1), "no id"),
-    (Find(7, 1.0, 1, 1), "no id"),
-    (Find(None, 1.0, 1, 1), "no id"),
+    (Find("", 1.0, 1, 1), ": no id$"),
+    (Find("   ", 1.0, 1, 1), ": no id$"),
+    (Find(7, 1.0, 1, 1), ": id must be text: 7$"),
+    (Find(None, 1.0, 1, 1), ": id must be text: None$"),
+    (Find(10**5000, 1.0, 1, 1), r": id must be text: \(far too long to show\)$"),
+    (Find(" b", 1.0, 1, 1), ": id has spaces or signs that do not show: ' b'$"),
+    (Find("b ", 1.0, 1, 1), ": id has spaces or signs that do not show: 'b '$"),
     (("b", 1.0, 1), "wrong find"),
     (None, "wrong find"),
     ({"id": "b", "tonnes_per_hour": 1.0, "days_seen": 1, "days_with_view": 1}, "wrong find"),
@@ -662,6 +721,27 @@ def test_fix_first_refuses_a_wrong_size(bad):
 def test_fix_first_refuses_damage(find, error):
     with pytest.raises(ValueError, match=error):
         fix_first([Find("a", 1.0, 1, 1), find])
+
+
+@not_text
+def test_an_id_is_text(bad):
+    with pytest.raises(ValueError, match="wrong find .*: id must be text: "):
+        fix_first([Find(bad, 1.0, 1, 1)])
+
+
+@not_shown
+def test_an_id_shows_all_its_signs(sign):
+    with pytest.raises(ValueError, match="wrong find .*: no id$"):
+        fix_first([Find(sign, 1.0, 1, 1)])
+    for bad in (f"a{sign}", f"{sign}a", f"a{sign}b"):  # the first two look like "a"
+        with pytest.raises(ValueError, match="id has spaces or signs that do not show: .a?") as e:
+            fix_first([Find("a", 1.0, 1, 1), Find(bad, 1.0, 1, 1)])
+        assert str(e.value).isprintable()
+
+
+def test_an_id_can_have_a_space_in_it():
+    for id in ("a b", "28.74, 77.16", "é-ß_中"):
+        assert fix_first([Find(id, None, 1, 1)]) == [(Find(id, None, 1, 1), None)]
 
 
 def test_a_gram_is_the_smallest_step():
