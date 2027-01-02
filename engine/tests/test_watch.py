@@ -2216,6 +2216,30 @@ def is_same(world):
 
 
 @pytest.mark.parametrize("first", FIRST)
+@pytest.mark.parametrize("plumes, finds", [NOTHING, NO_AI, *EARLIER.values()])
+@pytest.mark.parametrize("checked", [False, True])
+def test_an_ai_that_sees_nothing_is_not_enough_to_replace_it(world, first, plumes, finds, checked):
+    """Our own check can't judge, so the new result would be "could not judge"."""
+    first_run(world, first)
+    by_hand(world, plumes, finds, checked)
+    check, before = leak_check(world), unchanged(world)
+    agrees, alarm = is_same(world), check["status"] != "no_leak_seen"
+    world.cloudy, world.ai_finds = {1}, {1: found(0.05, False)}
+    run(world, code=None if agrees else "no place could be checked")
+    assert results(world) == before and order(world) == ["a"] * alarm
+    assert agrees or "our own check could not tell" in alarms(world)
+
+
+def test_the_same_score_is_enough_to_store_a_day_that_only_leaks_json_has(world):
+    """Nothing is lost then, for example after a run that was killed."""
+    write_places(world, 1)
+    world.cloudy = {1}
+    by_hand(world, set(), found(0.05, False))
+    run(world)
+    assert is_same(world) and counts(world)["could not judge"] == 1
+
+
+@pytest.mark.parametrize("first", FIRST)
 def test_a_new_answer_replaces_the_one_that_only_leaks_json_has(world, first):
     first_run(world, first)
     by_hand(world, *EARLIER["both"], checked=True)

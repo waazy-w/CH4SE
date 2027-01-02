@@ -338,13 +338,15 @@ def lost_answer(row, check, new):
     if not ai_judged and (row.get("ai_alarm") is not None or check.get("confidence") is not None):
         return new["ai"]
     status = None if agree(row, check) else check["status"]
-    if not own_judged and (row and own_check_judged(row) or status == "leaking"):
+    # leaks.json doesn't say if the AI gave an alarm or how much of the earlier day was hidden.
+    if not own_judged and (
+            row and own_check_judged(row) or status == "leaking"
+            or outcome(new) == "unjudged" and (
+                status == "no_leak_seen" and new["own_status"] == "unclear"
+                or status == "unclear" and check["confidence"] not in (None, new["score"]))):
         return "our own check could not tell" + (
             "" if new["own_status"] == "unclear" else ", as much of the earlier day is hidden")
-    # leaks.json doesn't say how much of the earlier day was hidden, so the same answer is enough.
-    if not ai_judged and not own_judged and (
-            check.get("checked_by_person")
-            or status == "no_leak_seen" and new["own_status"] == "unclear"):
+    if not ai_judged and not own_judged and check.get("checked_by_person"):
         return f"our own check could not tell, and {new['ai']}"
     return None
 
