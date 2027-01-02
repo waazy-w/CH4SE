@@ -1,53 +1,80 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body {
-  margin: auto; width: min(90%, 1360px); background: #f5f5f5; color: #171717;
-  font: 18px/1.45 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  margin: auto; width: min(92%, 1760px); background: #f8f8f6; color: #171717;
+  font: 19px/1.42 "Times New Roman", Times, serif;
 }
 a { color: inherit; text-underline-offset: 4px }
-header, figcaption, .details, .heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap }
-.imagery-credit { color: #595959; font-size: 14px; padding-bottom: 24px }
+header, figcaption, .details { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap }
+.imagery-credit { color: #595959; font-size: 14px; padding-bottom: 16px }
 @media print {
   .imagery-credit { padding: 10pt 0 0; font-size: 9pt; color: #222; break-before: avoid }
 }
-header { padding: 22px 0; border-bottom: 1px solid #ddd }
+header { padding: 18px 0; border-bottom: 1px solid #cbcaca; position: relative; z-index: 3 }
+.logo, .report-heading strong { font-family: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif }
 .logo { color: #000; font-size: 31px; font-weight: 700; letter-spacing: -.035em; text-decoration: none }
 .logo sub { font-size: .66em; line-height: 0; vertical-align: -.24em }
-main { padding: clamp(30px, 5vh, 64px) 0 }
-h1 { margin: 0; font-size: clamp(36px, 4vw, 64px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1 }
+main { padding: clamp(24px, 3.6vh, 44px) 0 }
+h1 { margin: 0; font-size: clamp(36px, 4.5vw, 78px); font-weight: 400; letter-spacing: -.04em; line-height: 1.1 }
 p { color: #555; margin: 12px 0 24px }
-#map { height: clamp(410px, 62vh, 790px); background: #080809; border-radius: 12px }
-.heading { margin-bottom: 24px }
-.heading p { margin-bottom: 0 }
-#search { position: absolute; top: 20px; left: 20px; width: min(350px, 100% - 90px); z-index: 3 }
-#query {
-  width: 100%; padding: 12px 16px 12px 44px; font: inherit; font-size: 16px;
-  border: 1px solid #ccc; border-radius: 24px; color: #171717;
-  background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E") 16px center / 18px no-repeat;
+/* Earth at night. The observation and report pages keep their paper background. */
+@media screen {
+  body:has(article[hidden]) {
+    --space: #04070f;
+    background: var(--space); color: #fbf9f4;
+    display: flex; flex-direction: column; min-height: 100svh;
+  }
+  body:has(article[hidden]) header { border-color: #ffffff29; padding: clamp(14px, 2.3vh, 27px) 0 }
+  body:has(article[hidden]) .logo { color: white; font-size: clamp(26px, 2.45vw, 40px) }
+  body:has(article[hidden]) main { display: flex; flex: 1; padding: 0 }
+  body:has(article[hidden]) .imagery-credit { color: #c1c6d1; text-align: right }
 }
-#query:focus { outline: 2px solid #555; outline-offset: 1px }
+#message { color: inherit; margin-block: 36px }
+#home {
+  display: grid; grid-template-columns: 42% minmax(0, 1fr); grid-template-rows: minmax(400px, 1fr) auto;
+  width: 100%;
+}
+.heading { display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  gap: clamp(22px, 3.9vh, 44px); padding-left: 1.65vw }
+.heading h1 { font-size: clamp(60px, 7.3vw, 138px); letter-spacing: -.048em; line-height: .98 }
+.heading p { margin: 0; color: #f1f0ec; font-size: clamp(18px, 1.58vw, 28px) }
+#map { position: absolute; inset: 0; background: var(--space); font-family: inherit }
+/* A pin-free view of the same NASA globe covers startup and WebGL failures. */
+#map:not(.ready) { background: var(--space) url("night/globe.jpg") center / contain no-repeat }
+#map:not(.ready) .maplibregl-canvas { opacity: 0 }
+#map-tools { width: clamp(230px, 21vw, 385px) }
+#search { position: relative }
+#query {
+  width: 100%; padding: 0 14px 0 44px; height: 44px; font: inherit; font-size: 17px; appearance: none;
+  border: 1px solid #ffffff47; border-radius: 3px; color: #fff; color-scheme: dark;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e1e3ed' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E") 16px center / 18px no-repeat;
+}
+#query::placeholder { color: #f4f3ef; opacity: 1 }
+#query:focus { outline: 2px solid #ced9ef; outline-offset: 1px }
 #results {
-  position: absolute; top: calc(100% + 8px); width: 100%; background: white;
-  box-shadow: 0 4px 20px #0002; padding: 8px; border-radius: 12px;
+  position: absolute; top: calc(100% + 8px); right: 0; width: max(100%, min(330px, 92vw)); background: white; color: #171717;
+  box-shadow: 0 4px 20px #0002; padding: 8px; border-radius: 3px;
   max-height: 35vh; overflow: auto; font-size: 16px;
 }
-#results button { display: block; width: 100%; border: none; text-align: left; padding: 9px 12px; border-radius: 6px }
+#results button { display: block; width: 100%; border: none; text-align: left; padding: 9px 12px; border-radius: 3px }
 #results small { display: block; color: #555 }
 #results button:hover, #results button:focus { background: #efefef }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 300ms; animation-timing-function: ease-in-out }
 
 .pin { width: 44px; height: 44px; display: grid; place-items: center }
+/* A marker on the far side of the globe must not intercept clicks. */
+.pin[style*="opacity: 0;"] { visibility: hidden }
 .pin::before {
   content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--marker);
-  border: 2px solid white; box-shadow: 0 0 0 8px color-mix(in srgb, var(--marker) 25%, transparent), 0 0 32px 8px color-mix(in srgb, var(--marker) 55%, transparent);
+  border: 2px solid white; box-shadow: 0 0 0 6px #ef352e44, 0 1px 8px #000a;
 }
-.pin span { position: absolute; bottom: 110%; white-space: nowrap; padding: 6px 12px; background: white; color: black; border-radius: 5px; font: 600 15px/1.4 "Avenir Next", sans-serif }
+.pin span { position: absolute; top: calc(100% + 6px); white-space: nowrap; border-radius: 3px; font: bold 17px/1.25 "Times New Roman", Times, serif }
 .pin:hover span, .pin:focus span { display: block !important }
-article { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 5% }
+article { max-width: 1400px; margin: auto; display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 5% }
 .info { min-width: 0 }
 .details { margin: 18px 0; justify-content: flex-start; color: #585858 }
 #back, #source { font-size: 16px }
-select, button { font: inherit; color: inherit; background: #fff; border: 1px solid #bbb; border-radius: 7px; padding: 9px 12px; cursor: pointer }
+select, button { font: inherit; color: inherit; background: #fff; border: 1px solid #bbb; border-radius: 3px; padding: 9px 12px; cursor: pointer }
 select:disabled { appearance: none; padding: 0; border: 0; background: none; opacity: 1; cursor: default }
 b { color: #865500; font-weight: 600 }
 b::before { content: '●'; font-size: .75em; margin-right: 7px }
@@ -55,7 +82,7 @@ b::before { content: '●'; font-size: .75em; margin-right: 7px }
 [data-state=no_leak_seen] { color: #006956 }
 figure { margin: 0; width: min(100%, 75vh); justify-self: end }
 figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
-#scene { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 1; background: #151e22; color: white }
+#scene { position: relative; overflow: hidden; border-radius: 3px; aspect-ratio: 1; background: #151e22; color: white }
 #layers, #layers img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; object-fit: contain }
 #layers, #loading { display: grid; place-items: center }
 #layers > div, #loading { position: absolute; inset: 0; overflow: hidden }
@@ -65,11 +92,11 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
 @keyframes appear { from { opacity: 0 } to { opacity: 1 } }
 #control {
   position: absolute; top: 14px; left: 14px; display: flex; gap: 2px;
-  padding: 4px; background: #171717eb; border-radius: 26px;
+  padding: 4px; background: #171717eb; border-radius: 3px;
 }
 #control button {
   background: transparent; border: none; color: white; padding: 9px 16px;
-  font-size: 15px; font-weight: 600; border-radius: 22px;
+  font-size: 15px; font-weight: 600; border-radius: 3px;
 }
 #control [aria-pressed=true] { background: white; color: #171717 }
 #control button:disabled { cursor: default; opacity: .58 }
@@ -79,7 +106,7 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
 #scene.zoomed:active { cursor: grabbing }
 #magnify {
   position: absolute; bottom: 14px; right: 14px; display: flex;
-  border-radius: 24px; overflow: hidden; background: #171717e8;
+  border-radius: 3px; overflow: hidden; background: #171717e8;
 }
 #magnify button { background: none; border: none; color: white; padding: 0; width: 42px; height: 42px; font-size: 22px }
 #magnify #scale { font-size: 15px; font-weight: 600 }
@@ -94,13 +121,11 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
   figure { width: 100% }
   .details { margin: 10px 0 }
   figcaption { font-size: 14px }
-  #map { height: 61svh }
-  #search { top: 12px; left: 12px; width: calc(100% - 72px) }
   #query { padding-block: 10px; font-size: 16px }
 }
 .dates, #timeline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 #previous, #next {
-  display: grid; place-items: center; padding: 0; border-radius: 50%; font-size: 22px;
+  display: grid; place-items: center; padding: 0; font-size: 22px;
   width: 44px; height: 44px; border: 1px solid #ccc;
 }
 .dates button:disabled { opacity: .38; cursor: default }
@@ -166,31 +191,34 @@ dd { margin: 0; font-weight: 600 }
 }
 
 .map-frame { position: relative; isolation: isolate }
-#reset { position: absolute; left: 14px; bottom: 34px; font-size: 14px; font-weight: 600; border: none }
-#area:not(:empty) { margin-top: 10px; font-size: 15px; color: #555 }
-
-.pin[data-state=leaking]::after {
-  content: ''; position: absolute; inset: 12px; border-radius: 50%;
-  border: 2px solid #ff9465; pointer-events: none;
-  animation: pulse 3.4s ease-out infinite;
+.print-map-credit { display: none }
+#reset, #area:not(:empty), #offline {
+  position: absolute; background: #080f1ee8; color: white; border: 1px solid #ffffff4d;
+  border-radius: 3px; padding: 9px 12px; font-size: 16px; margin: 0;
 }
-@keyframes pulse {
-  from { transform: scale(.9); opacity: .9 }
-  80%, to { transform: scale(2.6); opacity: 0 }
-}
-@media (prefers-reduced-motion: reduce) { .pin[data-state=leaking]::after { animation: none; border: 0 } }
-#map .maplibregl-ctrl-attrib { background: #080809de; color: #dedede }
+#reset { bottom: 36px; left: 12px }
+#reset:hover { background: #293349 }
+#area { top: 12px; left: 12px; max-width: 68%; pointer-events: none }
+#offline { bottom: 24px; left: 50%; transform: translateX(-50%); width: min(85%, 340px); text-align: center }
+#map .maplibregl-ctrl-attrib { background: #04070fc9; color: #dedede; font-size: 13px; border-radius: 0 }
+#map .maplibregl-ctrl-group { background: #f8f8f6; border-radius: 3px; overflow: hidden }
+#map .maplibregl-ctrl-group button { width: 38px; height: 38px; border-radius: 0 }
 #map .maplibregl-ctrl-attrib a { color: inherit }
-
-#browse {
-  display: inline-flex; align-items: center; gap: 10px; background: #171717;
-  color: white; border: 0; border-radius: 24px; padding: 12px 20px; font-size: 16px;
+#map .maplibregl-ctrl-attrib-inner { display: block }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .map-frame:has(#reset[hidden]):not(:hover, :focus-within) .maplibregl-ctrl-top-right { opacity: 0 }
 }
-#browse:hover { background: #353535 }
+#browse {
+  display: inline-flex; align-items: center; gap: 18px; background: #fbf9f4;
+  color: #121317; border: 0; padding: 0 22px; height: clamp(46px, 3.4vw, 60px);
+  font-size: clamp(18px, 1.4vw, 24px); white-space: nowrap;
+}
+#browse:hover { background: #dedfdf }
+#browse span { font-family: system-ui; font-size: .92em }
 html:has(#directory[open]) { overflow: hidden }
 #directory {
   width: min(500px, 92vw); max-height: 80dvh; padding: clamp(18px, 4vw, 30px);
-  border: none; border-radius: 18px; color: #171717; background: #fafafa;
+  border: none; border-radius: 3px; color: #171717; background: #fafafa;
 }
 #directory[open] { display: flex; flex-direction: column; gap: 14px }
 #directory::backdrop { background: rgb(0 0 0 / 38%) }
@@ -198,24 +226,24 @@ html:has(#directory[open]) { overflow: hidden }
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
 .directory-heading h2 { margin: 0; font-size: clamp(22px, 5vw, 28px); letter-spacing: -.035em }
-#dismiss { padding: 0; width: 40px; height: 40px; background: #eee; border: none; border-radius: 50%; font-size: 24px }
-#filter { width: 100%; padding: 12px 14px; border: 1px solid #bbb; border-radius: 9px; font: inherit; font-size: 16px }
+#dismiss { padding: 0; width: 40px; height: 40px; background: #eee; border: none; border-radius: 3px; font-size: 24px }
+#filter { width: 100%; padding: 12px 14px; border: 1px solid #bbb; border-radius: 3px; font: inherit; font-size: 16px }
 .directory-summary { color: #606060; font-size: 14px }
 #sightings { max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain }
 #sightings a { border-top: 1px solid #ddd; padding: 16px 6px; text-decoration: none; font-weight: 600 }
 #sightings a::after { content: '→'; color: #666 }
 #sightings a:hover, #sightings a:focus-visible { background: #eee; outline-offset: -2px }
 
-.approaching :is(#search, #reset, .maplibregl-ctrl-top-right, .pin span) {
+.approaching :is(#area, #reset, .maplibregl-ctrl-top-right, .pin span) {
   opacity: 0; transition: opacity 90ms ease;
 }
 .approaching .map-frame { pointer-events: none }
 
-[data-state=leaking] { --marker: #ff8454 }
+[data-state=leaking] { --marker: #ef352e }
 [data-state=no_leak_seen] { --marker: #53d4ac }
 [data-state=unclear] { --marker: #f5c44b }
 .pin:not([data-state]) { --marker: #eee }
-/* Only methane detections pulse. Match pin shapes to the map legend. */
+/* Keep status symbols consistent on the globe and in the legend. */
 .pin:is([data-state=no_leak_seen], [data-state=unclear])::before {
   box-shadow: 0 1px 4px #0009;
   width: 14px;
@@ -228,10 +256,30 @@ html:has(#directory[open]) { overflow: hidden }
   border-radius: 2px;
   transform: rotate(45deg);
 }
-.pin span { color: #191919; padding: 9px 13px }
-.pin small, #sightings small { display: block; color: #555; font-size: 13px; font-weight: 500; margin-top: 2px }
-.legend { margin-top: 14px; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: #555 }
-.legend span { display: inline-flex; align-items: center; gap: 7px; color: #222 }
+.pin span {
+  padding: 10px 14px; background: rgb(9 15 28 / 86%); color: #fff;
+  border: 1px solid #ffffff4a; box-shadow: 0 3px 12px #0002; backdrop-filter: blur(10px);
+}
+.pin span::before {
+  content: ""; position: absolute; width: 1px; height: 17px;
+  bottom: 100%; background: #fffc; left: 50%;
+}
+@media (min-width: 801px) {
+  .pin span { top: 65%; right: calc(100% + 22px) }
+  .pin span::before {
+    bottom: auto; left: 100%; top: 16px; height: 1px; width: 40px;
+    transform-origin: left; transform: rotate(-30deg);
+  }
+}
+.pin small, #sightings small { display: block; color: #555; font-size: 14px; font-weight: 400; margin-top: 3px }
+.pin span small { color: #d3dae5 }
+.legend {
+  grid-column: 1 / -1; padding: 12px 0 4px; font-size: clamp(16px, 1.25vw, 21px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
+}
+.night-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
+.night-credit:hover { text-decoration: underline }
+.legend span { display: inline-flex; align-items: center; gap: 7px; color: inherit }
 .legend span::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--marker) }
 @media (prefers-reduced-motion: no-preference) {
   #directory[open] { animation: menu-in 180ms ease-out }
@@ -239,12 +287,12 @@ html:has(#directory[open]) { overflow: hidden }
   button, select, a { transition: background-color 150ms, color 150ms, border-color 150ms }
 }
 @keyframes menu-in { from { opacity: 0; transform: translateY(9px) } }
-#dismiss:hover, #reset:hover, #print:hover, select:enabled:hover { background-color: #e6e6e6 }
+#dismiss:hover, #print:hover, select:enabled:hover { background-color: #e6e6e6 }
 .dates button:enabled:hover { background: #171717; color: white }
 #timeline button:is(:hover,:focus-visible)::after {
   content: attr(aria-label); position: absolute; left: var(--tip, 50%); bottom: 100%;
   transform: translateX(-50%); padding: 7px 10px; z-index: 2;
-  color: white; background: #171717; font-size: 13px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  color: white; background: #171717; font-size: 13px; border-radius: 3px; white-space: nowrap; pointer-events: none;
 }
 #last { font-size: 15px; margin: 6px 0; color: #555 }
 #place { text-wrap: balance; overflow-wrap: anywhere }
@@ -256,11 +304,47 @@ html:has(#directory[open]) { overflow: hidden }
 .report-heading { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px }
 .report-heading strong { font-size: 25px; letter-spacing: -.05em }
 @media (max-width: 800px) {
-  .legend { font-size: 13px; gap: 8px 12px }
+  #home { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(310px, 1fr) auto }
+  .heading { align-items: center; padding: 20px 0 14px; gap: 15px; text-align: center }
+  .heading h1 { font-size: clamp(36px, 11.4vw, 68px) }
+  .heading p { font-size: 17px }
+  #browse { height: 44px; font-size: 17px; padding: 0 17px }
+  .legend { font-size: 15px; gap: 10px 14px }
+  body:has(article[hidden]) .imagery-credit { text-align: left }
   #last { margin: 0 }
   #print { float: none; margin-bottom: 14px }
+  .night-credit { margin: 0; width: 100%; font-size: 14px }
+}
+@media (max-width: 660px) {
+  header { gap: 10px }
+  #map-tools { width: min(50vw, 225px) }
+  #query { padding-left: 34px; background-position: 10px center; padding-right: 4px }
+  #map .maplibregl-ctrl-top-right { top: 0; right: 0 }
+  #map .maplibregl-ctrl-attrib { font-size: 11px }
+  main { padding-block: 20px }
 }
 @media print {
+  body:has(#home:not([hidden])) header { padding: 0 0 5pt }
+  #home { display: block }
+  .map-frame { overflow: hidden; text-align: center }
+  .map-frame:has(#map.ready) { padding-top: 380px }
+  #map:not(.ready) { display: none }
+  #map.ready {
+    inset: 190px auto auto 50%; transform: translate(-50%, -50%) scale(var(--print-scale, 1));
+  }
+  #map.ready:has(+ #reset[hidden]) { clip-path: circle(closest-side) }
+  /* Keep the credit in page flow, outside the scaled screen-sized map. */
+  #map .maplibregl-control-container { display: none }
+  .print-map-credit { display: block; font-size: 9pt; margin-top: 4pt }
+  #area:not(:empty), #offline {
+    position: static; transform: none; width: auto; max-width: none;
+    color: #171717; background: none; border: none; padding: 3pt 0 0; font-size: 11pt;
+  }
+  .heading { align-items: center; padding: 8pt 0; gap: 4pt }
+  .heading h1 { font-size: 26pt }
+  .heading p, .night-credit { color: #171717 }
+  .pin::before, .legend span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  #map-tools, #browse, #reset { display: none }
   #paper h2, #paper h3 { break-after: avoid }
   #paper figure, #paper p { break-inside: avoid }
   #paper figcaption { font-size: 10pt }
@@ -269,7 +353,9 @@ html:has(#directory[open]) { overflow: hidden }
 }
 #date-label { color: #555; font-size: 15px }
 #scene[aria-busy=true] #loading { opacity: 1 }
-#home .legend { flex-wrap: wrap }
+@media (max-width: 370px) {
+  .legend { font-size: 14px; gap: 8px 9px }
+}
 @media (max-width: 500px) {
   #date-label:has(+ select:enabled) { display: none }
   #day:enabled { padding-inline: 4px; font-size: 16px }
