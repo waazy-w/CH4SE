@@ -166,7 +166,8 @@ stored value are the same. Use `--data` for another folder and `--tile` to pick 
 satellite tile. If `leaks.json` has two checks for that place and day, nothing
 changes until you keep only one.
 
-When the result is `leaking`, it also looks up the wind and saves the leak size:
+Every scan looks up the wind, as the AI detector needs it. When the result is
+`leaking`, it also saves the leak size:
 
 - `tonnes_low`, `tonnes_per_hour` and `tonnes_high`: the range and its middle
 - `size_note`: the warning to show next to the size. If there is no size, it
@@ -190,11 +191,12 @@ Every scan also asks the AI detector, which needs its own packages:
 - `confidence` is `null` when the detector could not judge, for example without
   its packages, without wind data or with cloud in the way. The scan still
   finishes and prints a warning that says why. There are two exceptions. If the
-  wind lookup itself fails and the result is `leaking`, the scan stops with an
-  error and saves nothing, because the leak size needs the wind too. And if the
-  day already has a score or a size, and the new one is missing only because
-  something failed (packages, weights, a download), the scan stops with an error
-  and keeps the old result.
+  wind lookup itself fails and the result is `leaking`, from Sentinel-2A, 2B or
+  2C with known angles, the scan stops with an error and saves nothing, because
+  the leak size needs the wind too. And if the day already has a score or a size,
+  and the new one is missing only because something failed (packages, weights, a
+  download), the scan stops with an error and keeps the old result. An empty
+  `--data` folder has no old result.
 
 A person must check every alarm (see "AI detector").
 
@@ -240,15 +242,17 @@ The network can be wrong. A person must check every alarm.
 
 ## Test on past leaks
 
+[The results of our two tests](TEST-RESULTS.md) are on one page.
+
 `ch4se/past_leaks.py` tests the engine on past days: how often does it find a
 leak that was there, and how often does it raise a false alarm?
 
 The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
 `test.csv` in the same
 [dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
-Their licence does not allow them in this repository, so keep the lists and
-everything made from them in a folder outside it. The tool refuses to save
-inside any git folder. Inside this folder, with the AI packages installed:
+Their licence does not allow them in this repository, so keep the lists, and the
+pick and answer files made from them, in a folder outside it. The tool refuses to
+save inside any git folder. Inside this folder, with the AI packages installed:
 
     python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
     python -m ch4se.past_leaks run --pick FOLDER/pick.json --sha256 HASH --out FOLDER/answers.json
@@ -302,9 +306,11 @@ Limits:
 
 - A leak counts as found (a "hit") if there is any alarm in the area. We do not
   compare the alarm with the outline that the UN drew.
-- `ch4se.scan` today uses only our own maths, and a person chooses the clean day.
-  So "UN network", "both" and "either" show what the network could add, not what
-  a scan gives now.
+- In `ch4se.scan`, only our own maths can make a result `leaking`. The network's
+  alarm never does. So "UN network", "both" and "either" are not what a scan
+  reports as `leaking`.
+- "Our maths" can differ from a scan too. For a scan, a person chooses the clean
+  day. This test picks that day itself.
 - Three pairs of places are only 1.6 to 2 km apart, so the places are not fully
   independent.
 - The UN marked 64 of the 65 picked days as clear, so the test says little about

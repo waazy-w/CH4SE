@@ -1,13 +1,15 @@
-"""Find the spots that leak methane again and again.
+"""Choose the places worth checking for new leaks.
 
 Another satellite, TROPOMI, sees big methane plumes but only knows to several km
-where they start.
+where they start. An open map of oil and gas sites says which exact spots are near.
 """
 import csv
 import datetime as dt
 import io
 import math
 import re
+import sys
+import unicodedata
 from typing import NamedTuple
 
 import numpy as np
@@ -15,6 +17,21 @@ import numpy as np
 SPOT_KM = 12  # about two TROPOMI pixels (5.5 x 7 km), as positions are good to several km
 MIN_DAYS = 6  # fewer days can be chance: two years of plumes, seen on most clear days if constant
 RECENT_DAYS = 183  # half a year: long enough to outlast a cloudy season
+SEARCH_KM = 12  # same reason as SPOT_KM
+HALF_SIDE_KM = 1  # a check scans the 2 km square around a place
+PER_SPOT = 3  # so that one big field cannot fill the list
+MAX_PLACES = 60  # the longest the list can get
+
+SITES = "https://zenodo.org/records/24505991/files/OGIM_v3.1.gpkg"  # 3.8 GB, read in parts
+# Layer of the site map: what we call it, best first. Wells and well sites are left out:
+# millions of them, too slow to read from far away. Refineries and terminals are left out
+# because most near a spot stand in a city, where landfills make the methane.
+KINDS = {
+    "Natural_Gas_Compressor_Stations": "compressor station",
+    "Gathering_and_Processing": "processing plant",
+    "Natural_Gas_Flaring_Detections": "gas flare",
+}
+NOT_RUNNING = {"ABANDONED", "INACTIVE", "PERMITTING", "UNDER CONSTRUCTION"}
 # Spots with an oil or gas site near, but where the methane comes from something else. These
 # are the spots where the CAMS Methane Hotspot Explorer puts at least 85% of its plumes
 # within 12 km down to coal or landfill (read on 2027-01-01).
@@ -34,6 +51,9 @@ OTHER_SOURCES = (
     (24.792, 67.008, "landfill, Karachi, Pakistan"),
     (24.987, 67.074, "landfill, Karachi, Pakistan"),
 )
+COLUMNS = ("id", "name", "lat", "lon", "kind", "distance_km", "plume_days", "last_plume",
+           "median_rate_t_h", "ogim_id")
+USER_AGENT = "ch4se"
 EARTH_KM = 6371.0
 
 
@@ -51,6 +71,20 @@ class Spot(NamedTuple):
     days: int  # different days with a plume
     last: str  # day of the last plume
     rate: float  # median, tonnes per hour
+
+
+class Site(NamedTuple):
+    ogim_id: int
+    kind: str
+    name: str
+    lat: float
+    lon: float
+
+
+class Place(NamedTuple):
+    site: Site
+    spot: Spot
+    distance_km: float
 
 
 def _position(lat, lon):
@@ -169,6 +203,142 @@ def recent(spots, newest):
     """Spots with a plume in the last RECENT_DAYS before newest, the last day of the input."""
     first = (dt.date.fromisoformat(newest) - dt.timedelta(days=RECENT_DAYS)).isoformat()
     return [s for s in spots if s.last >= first]
+
+
+def _offsets(lat, lon, at):
+    """Steps in km to the east, north and up from one point to others, good near that point."""
+    a, o = math.radians(lat), math.radians(lon)
+    east = np.array([-math.sin(o), math.cos(o), 0])
+    north = np.array([-math.sin(a) * math.cos(o), -math.sin(a) * math.sin(o), math.cos(a)])
+    up = np.array([math.cos(a) * math.cos(o), math.cos(a) * math.sin(o), math.sin(a)])
+    return tuple(np.round((at * axis).sum(axis=-1) * EARTH_KM, 3) for axis in (east, north, up))
+
+
+def _same_square(lat, lon, at):
+    east, north, up = _offsets(lat, lon, at)
+    # up > 0 leaves out the far side of the Earth.
+    return (abs(east) <= HALF_SIDE_KM) & (abs(north) <= HALF_SIDE_KM) & (up > 0)
+
+
+def sites_near(spot, sites):
+    """(site, distance) for sites within SEARCH_KM, best first.
+
+    Best is the kind that comes first in KINDS, then most sites in the same 2 km square,
+    then nearest.
+    """
+    sites = sorted(set(sites))
+    if not sites:
+        return []
+    at = _vectors([s.lat for s in sites], [s.lon for s in sites])
+    km = _km(at, _vectors(spot.lat, spot.lon))
+    order, kinds = [], list(KINDS.values())
+    for i in np.flatnonzero(km <= SEARCH_KM):
+        crowd = int(_same_square(sites[i].lat, sites[i].lon, at).sum())
+        order.append((kinds.index(sites[i].kind), -crowd, float(km[i]), sites[i]))
+    return [(site, distance) for _, _, distance, site in sorted(order)]
+
+
+def choose_places(spots, sites_of, per_spot=PER_SPOT, limit=MAX_PLACES):
+    """Places to check, best first. Returns (places, number that did not fit the limit).
+
+    sites_of maps a spot to its sites. Every spot gets its best place before any spot
+    gets a second one. A site in the 2 km square of a listed place is left out, because
+    checking that place looks at it too.
+    """
+    ranked = sorted(set(spots), key=lambda s: (-s.days, -s.rate, s))
+    waiting = {spot: sites_near(spot, sites_of.get(spot, ())) for spot in ranked}
+    places = []
+    for _ in range(per_spot):
+        for spot in ranked:
+            while waiting[spot]:
+                site, distance = waiting[spot].pop(0)
+                at = _vectors(site.lat, site.lon)
+                if not any(_same_square(p.site.lat, p.site.lon, at) for p in places):
+                    places.append(Place(site, spot, distance))
+                    break
+    return places[:limit], len(places[limit:])
+
+
+def _slug(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+
+
+def _title(text):
+    words = " ".join(text.split()).title()
+    words = re.sub(r" (Of|And|The)\b", lambda m: m.group().lower(), words)
+    return re.sub(r"\(\w{2,3}\)", lambda m: m.group().upper(), words)  # (UGS), gas storage
+
+
+def make_site(ogim_id, kind, name, country, status, lat, lon):
+    """A Site from one row of the site map, or None if it is not running or has no position or id."""
+    if status in NOT_RUNNING:
+        return None
+    try:
+        ogim_id, (lat, lon) = int(ogim_id), _position(lat, lon)
+    except (TypeError, ValueError):
+        return None
+    missing = (None, "", "N/A")
+    # A spreadsheet would run a name that starts with one of these signs as a formula.
+    name = "" if name in missing else _title(name).lstrip("=+-@ ")
+    country = "unknown country" if country in missing else _title(country)
+    return Site(ogim_id, kind, f"{name or f'Unnamed {kind}'}, {country}",
+                round(lat, 5), round(lon, 5))
+
+
+def read_sites(source=SITES):
+    """All sites of the wanted kinds from the site map, a URL or a file. Needs pyogrio."""
+    try:
+        import pyogrio
+    except ImportError:
+        raise RuntimeError("the site map needs: pip install -r requirements-places.txt") from None
+    pyogrio.set_gdal_config_options({
+        "GDAL_HTTP_USERAGENT": USER_AGENT,
+        "GDAL_HTTP_MAX_RETRY": 6,
+        "GDAL_HTTP_RETRY_DELAY": 10,
+        # Not 404: GDAL also asks for side files that do not exist.
+        "GDAL_HTTP_RETRY_CODES": "403,429,500,502,503,504",
+        "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+        # Big parts, kept in memory: Zenodo allows few requests a minute.
+        "CPL_VSIL_CURL_CHUNK_SIZE": 2**20,
+        "CPL_VSIL_CURL_CACHE_SIZE": 400 * 2**20,
+    })
+    if str(source).startswith("https://"):
+        source = f"/vsicurl/{source}"
+    wanted = ["OGIM_ID", "FAC_NAME", "COUNTRY", "OGIM_STATUS", "LATITUDE", "LONGITUDE"]
+    sites = []
+    for layer, kind in KINDS.items():
+        print(f"reading {layer}", file=sys.stderr)
+        try:
+            meta, _, _, values = pyogrio.raw.read(source, layer=layer, columns=wanted,
+                                                  read_geometry=False)
+        except RuntimeError as e:  # all pyogrio errors are this kind
+            raise RuntimeError(f"could not read all of {layer}, try again later: {e}") from e
+        rows = dict(zip(meta["fields"], values))
+        missing = [w for w in wanted if w not in rows]
+        if missing:
+            raise RuntimeError(f"{layer} in the site map has no column {', '.join(missing)}")
+        before = len(sites)
+        for ogim_id, name, country, status, lat, lon in zip(*(rows[w] for w in wanted)):
+            site = make_site(ogim_id, kind, name, country, status, lat, lon)
+            if site:
+                sites.append(site)
+        if len(sites) == before:
+            raise RuntimeError(f"{layer} in the site map has no usable sites")
+    return sites
+
+
+def places_csv(places):
+    """The list as CSV text."""
+    text = io.StringIO()
+    rows = csv.writer(text, lineterminator="\n")
+    rows.writerow(COLUMNS)
+    for site, spot, distance in places:
+        country = site.name.rpartition(", ")[2]
+        rows.writerow([f"{_slug(country)}-{site.ogim_id}", site.name, f"{site.lat:.5f}",
+                       f"{site.lon:.5f}", site.kind, f"{distance:.1f}", spot.days, spot.last,
+                       f"{spot.rate:.1f}", site.ogim_id])
+    return text.getvalue()
 
 
 def other_source(spot):
