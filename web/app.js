@@ -47,6 +47,9 @@ function setupHistory(sites, today) {
   picker.max = today;
   slider.min = dayNumber(first);
   slider.max = dayNumber(today);
+  // A range input always has a value. Use the last check as the initial
+  // keyboard starting point, then keep the user's position across resets.
+  slider.value = dayNumber(last);
   const length = Math.max(1, slider.max - slider.min);
   const position = date => (dayNumber(date) - slider.min) / length * 100 + '%';
   scale.replaceChildren();
@@ -96,7 +99,7 @@ function setupHistory(sites, today) {
       }
     }
     picker.value = end;
-    slider.value = dayNumber(end || last);
+    if (end) slider.value = dayNumber(end);
     scale.style.setProperty('--start', end && start > first ? position(start) : '0%');
     scale.style.setProperty('--end', end ? position(end) : '100%');
     all.setAttribute('aria-pressed', String(!end));
@@ -124,8 +127,8 @@ function setupHistory(sites, today) {
   $('#today').onclick = () => select(today);
   $('#jump-leak').hidden = !detections.length;
   slider.oninput = () => select(dayString(slider.valueAsNumber));
-  // From All dates, pressing the resting thumb should also activate its window.
-  slider.onclick = () => { if (!active) slider.oninput(); };
+  // A tap on the same position may produce neither an input nor a click.
+  slider.onpointerup = slider.onclick = () => { if (!active) slider.oninput(); };
   picker.onchange = () => {
     if (picker.validity.valid) select(picker.value);
   };
