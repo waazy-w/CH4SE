@@ -160,10 +160,11 @@ Compare a day with a day that had no leak. Inside this folder:
 
 It saves a photo and a methane picture in `data/images/` and adds the result to
 `data/leaks.json`. A day with no usable signal is saved as `unclear`. Checking a
-day again replaces it, and `checked_by_person` stays true only if the pictures
-and every stored value are the same. Use `--data` for another folder and
-`--tile` to pick a satellite tile. If `leaks.json` has two checks for that
-place and day, nothing changes until you keep only one.
+day again replaces it, unless a score or size would be lost because something
+failed (see below). `checked_by_person` stays true only if the pictures and every
+stored value are the same. Use `--data` for another folder and `--tile` to pick a
+satellite tile. If `leaks.json` has two checks for that place and day, nothing
+changes until you keep only one.
 
 When the result is `leaking`, it also looks up the wind and saves the leak size:
 
@@ -173,7 +174,29 @@ When the result is `leaking`, it also looks up the wind and saves the leak size:
 
 For any other result all four are `null`. The size needs the packages in
 `requirements-size.txt` (see "Leak size"). Without them the scan still works, but
-saves no size.
+saves no size. If a size is missing only because of that, a stored check that has
+one is kept (see below).
+
+Every scan also asks the AI detector, which needs its own packages:
+
+    pip install -r requirements-ai.txt
+
+- `confidence` is the detector's score from 0 to 1: how strongly it thinks the
+  image contains a methane plume. It is not the chance that there is a leak.
+- The detector looks at the same two images as our own methane signal.
+- The status comes from our own methane signal, with one exception: if that says
+  `no_leak_seen` but the detector gives an alarm, the scan saves `unclear`. An
+  alarm never makes a result `leaking`, and no alarm never lowers `leaking`.
+- `confidence` is `null` when the detector could not judge, for example without
+  its packages, without wind data or with cloud in the way. The scan still
+  finishes and prints a warning that says why. There are two exceptions. If the
+  wind lookup itself fails and the result is `leaking`, the scan stops with an
+  error and saves nothing, because the leak size needs the wind too. And if the
+  day already has a score or a size, and the new one is missing only because
+  something failed (packages, weights, a download), the scan stops with an error
+  and keeps the old result.
+
+A person must check every alarm (see "AI detector").
 
 Run one scan at a time; scans that finish at the same moment can damage
 `leaks.json`. If a scan stops with an error while saving, run it again, because
@@ -186,8 +209,9 @@ the pictures and `leaks.json` may not match until you do.
 
 ## AI detector
 
-`ch4se/detector.py` looks for a plume with a neural network that the UN trained.
-It needs Python 3.12 or newer and about 2 GB of extra packages:
+`ch4se/detector.py` looks for a plume with a neural network. The UN made and
+trained it, not us. `python -m ch4se.scan` runs it on every check. It needs
+Python 3.12 or newer and about 2 GB of extra packages:
 
     pip install -r requirements-ai.txt
 
