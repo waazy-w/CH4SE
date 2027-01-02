@@ -7,6 +7,7 @@ import sys
 from itertools import zip_longest
 from pathlib import Path
 
+from ch4se.methane import NO_LEAK_SEEN_MIN_STRENGTH
 from ch4se.past_leaks import TwiceError, no_twice
 from ch4se.scan import DATA, check_arguments
 
@@ -122,8 +123,14 @@ RULES = {
     "clean": lambda r: day(r["clean"]) < r["day"],
     "hidden": lambda r: is_number(r["hidden"], 0, 1),
     "clean_hidden": lambda r: is_number(r["clean_hidden"], 0, 1),
-    "status": lambda r: r["status"] in STATUSES,
-    "own_status": lambda r: r["own_status"] in STATUSES,
+    # As in scan: our own check decides, but an AI alarm turns "no leak seen" into "unclear".
+    "status": lambda r: r["status"] == ("unclear" if r["ai_alarm"] is True
+                                        and r["own_status"] == "no_leak_seen"
+                                        else r["own_status"]),
+    # As in judge: a signal this strong is never "no leak seen".
+    "own_status": lambda r: (r["own_status"] in STATUSES
+                             and (r["own_status"] != "no_leak_seen"
+                                  or r["plume_strength"] > NO_LEAK_SEEN_MIN_STRENGTH)),
     "plume_strength": lambda r: is_number(r["plume_strength"]),
     "score": lambda r: (r["score"] is None if r["ai_alarm"] is None
                         else is_number(r["score"], 0, 1)),
