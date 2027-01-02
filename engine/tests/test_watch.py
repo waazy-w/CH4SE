@@ -4,7 +4,10 @@ import datetime as dt
 import io
 import json
 import os
+import signal
+import sys
 from pathlib import Path
+from subprocess import DEVNULL, PIPE, STDOUT, Popen
 from types import SimpleNamespace
 
 import pytest
@@ -285,6 +288,15 @@ def test_the_same_unknown_word_in_both_statuses_is_refused(tmp_path):
 def test_the_ai_text_must_match_the_score_and_the_alarm(tmp_path, score, ai_alarm, ai, good):
     check_reading(tmp_path, good, own_status="unclear", status="unclear",
                   score=score, ai_alarm=ai_alarm, ai=ai)
+
+
+@pytest.mark.parametrize("ai_alarm", [True, False])
+@pytest.mark.parametrize("score, good", [
+    (0.0, True), (1.0, True), (-0.001, False), (-5.0, False), (1.001, False), (1.9, False),
+    (5.0, False)])
+def test_a_score_outside_0_to_1_is_refused_with_a_matching_text(tmp_path, score, ai_alarm, good):
+    check_reading(tmp_path, good, score=score, ai_alarm=ai_alarm,
+                  ai=scan.ai_text(score, ai_alarm))
 
 
 @pytest.mark.parametrize("changes, good", [
@@ -1103,3 +1115,172 @@ def test_a_closed_stdout_is_no_error(world, monkeypatch):
     monkeypatch.setattr("sys.stdout", None)
     run(world)
     assert set(stored(world)) == {"a"} and order(world) == ["a"]
+
+
+def test_a_place_is_not_shown_as_finished_if_its_save_fails(world, monkeypatch, capsys):
+    write_places(world, 2)
+
+    def write(path, text):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(watch, "write", write)
+    run(world, code="error: disk full")
+    assert capsys.readouterr().out == "[1/2] a: "
+
+
+@pytest.mark.parametrize("line, ctrl_c, tried", [
+    (1, False, []),            # the start of a
+    (2, False, [1]),           # its result
+    (3, False, [1]),           # the start of b
+    (4, False, [1, 2]),        # its failure
+    (5, False, [1, 2]),        # the start of c
+    (6, False, [1, 2, 3]),     # its result
+    (7, False, [1, 2, 3]),     # the start of d
+    (8, False, [1, 2, 3, 4]),  # its result
+    (9, False, [1, 2, 3, 4]),  # the list
+    (6, True, [1, 2, 3]),      # the empty line after Ctrl-C
+    (7, True, [1, 2, 3]),      # the list
+    (8, True, [1, 2, 3]),      # the message that it stopped
+])
+def test_the_reader_goes_away_before_any_line(world, monkeypatch, line, ctrl_c, tried):
+    """From this line on, no line can be printed. b fails, and Ctrl-C comes while c is checked."""
+    write_places(world, 4)
+    world.plumes, world.days[2] = {1}, NoDayError("cloud")
+    if ctrl_c:
+        world.days[3] = KeyboardInterrupt()
+    reader, writer = os.pipe()
+    printed = []
+
+    def print_or_lose(*args, **kwargs):
+        printed.append(args)
+        if len(printed) == line:
+            os.close(reader)
+        print(*args, **kwargs)
+
+    with monkeypatch.context() as patch, open(writer, "w") as out:
+        patch.setattr(watch, "print", print_or_lose, raising=False)
+        patch.setattr(sys, "stdout", out)
+        run(world, code=130 if ctrl_c else "error: the output can't be printed any more")
+    kept = [lat for lat in tried if lat != 2 and not (lat == 3 and ctrl_c)]
+    assert [lat for lat, _ in world.picked] == tried
+    assert set(stored(world)) == {"_abcd"[lat] for lat in kept}
+    assert order(world) == ["a"][:len(kept)]
+    assert counts(world)["checked"] == len(kept)
+    assert counts(world)["failed, not checked"] == (2 in tried)
+
+    world.days.clear(), world.scanned.clear()
+    run(world)
+    assert world.scanned == [lat for lat in (1, 2, 3, 4) if lat not in kept]
+
+
+def test_any_other_print_error_ends_the_same_way(world, monkeypatch):
+    write_places(world, 1)
+    with open(os.open(world.csv, os.O_RDONLY), "w") as out:  # as on a full disk, a write fails
+        monkeypatch.setattr(sys, "stdout", out)
+        run(world, code="error: the output can't be printed any more")
+    assert world.picked == [] and stored(world) == {}
+
+
+def test_an_error_that_cannot_be_printed_keeps_its_exit_code(world):
+    """Python prints this error itself, after main()."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "w") as out:
+        child = Popen([sys.executable, "-B", "-m", "ch4se.watch", world.csv, "--data", world.data],
+                      stdout=out, stderr=out,
+                      env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert child.wait(60) == 1
+
+
+# The command in its own process, without the AI packages. While it checks b it says "ready" and
+# waits until its stdin is closed.
+CHILD = f"""
+import os, sys
+import test_scan
+from ch4se import scan, watch
+from ch4se.days import Days
+
+def pick_days(lat, lon, before=None):
+    if lat == 2:
+        try:
+            print("ready", file=sys.stderr, flush=True)
+            os.read(0, 1)
+        except KeyboardInterrupt:
+            os.read(0, 1)
+            raise
+    return Days("{DAY}", "{CLEAN}", "31SGR", 8, 0.0, 0.0)
+
+def load_network():
+    raise test_scan.NO_PACKAGES
+
+watch.pick_days, scan.load_network = pick_days, load_network
+scan.load_scene = lambda lat, lon, day, tile=None: test_scan.fake_scene(
+    day, plume=lat == 2 and day == "{DAY}")
+scan.wind_at = lambda *args: test_scan.Wind(u=3.0, v=4.0, speed=5.0, bearing=36.9)
+watch.main()
+"""
+
+
+def join_group(leader):
+    """For a new process: join this process group, 0 for its own one, where Ctrl-C works."""
+    def join():
+        os.setpgid(0, leader)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)  # it is ignored if the tests run with &
+    return join
+
+
+@pytest.fixture
+def start(world):
+    """Start CHILD on a list of three places. Returns it once it checks the second one."""
+    started = []
+
+    def start(stdout, stderr=PIPE, group=0):
+        write_places(world, 3)
+        child = Popen([sys.executable, "-B", "-c", CHILD, world.csv, "--data", world.data],
+                      stdin=PIPE, stdout=stdout, stderr=stderr, text=True,
+                      preexec_fn=join_group(group),
+                      env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+        started.append(child)
+        line = ""
+        while "ready" not in line:
+            line = (child.stderr or child.stdout).readline()
+            assert line, "it ended too early"
+        return child
+
+    yield start
+    for child in started:
+        with child:  # closes its pipes and waits
+            child.kill()
+
+
+def test_ctrl_c_that_also_ends_tee_keeps_what_is_finished(world, tmp_path, start):
+    tee = Popen(["tee", tmp_path / "log"], stdin=PIPE, stdout=DEVNULL, preexec_fn=join_group(0))
+    child = start(stdout=tee.stdin, group=tee.pid)
+    tee.stdin.close()
+    os.killpg(tee.pid, signal.SIGINT)
+    assert tee.wait(60) == -signal.SIGINT
+    _, error = child.communicate(timeout=60)
+    assert (child.returncode, error) == (130, "")
+    assert set(stored(world)) == {"a"} and counts(world)["not reached"] == 2
+
+    run(world)
+    assert world.scanned == [2, 3] and counts(world)["checked"] == 3
+
+
+@pytest.mark.parametrize("stderr", [PIPE, STDOUT])
+def test_a_reader_that_goes_away_during_a_check_loses_nothing(world, start, stderr):
+    """With STDOUT, as in `2>&1 | head`, the warning about the AI packages can't be printed."""
+    child = start(stdout=PIPE, stderr=stderr)
+    child.stdout.close()
+    if stderr == PIPE:
+        _, error = child.communicate(timeout=60)
+        assert error.splitlines()[-1].startswith("error: the output can't be printed any more")
+        assert "Traceback" not in error and "Exception" not in error
+    else:
+        child.stdin.close()
+    assert child.wait(60) == 1
+    assert set(stored(world)) == {"a", "b"} and order(world) == ["b"]
+    assert counts(world)["failed, not checked"] == 0 and counts(world)["not reached"] == 1
+
+    run(world)
+    assert world.scanned == [3] and counts(world)["checked"] == 3

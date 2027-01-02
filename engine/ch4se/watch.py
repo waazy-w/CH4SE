@@ -285,6 +285,34 @@ def write(path, text):
     temporary.replace(path)
 
 
+class Output:
+    """stdout or stderr, whose reader may go away: `| head -1`, or Ctrl-C with `| tee`.
+
+    A line that can't be printed raises nothing, or it would skip a save, look like a failed
+    place or change the exit code. `lost` keeps the error, so that the run can stop.
+    """
+    def __init__(self, stream):
+        self.stream, self.lost = stream, None
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+    def write(self, text):
+        self.attempt(self.stream.write, text)
+
+    def flush(self):
+        self.attempt(self.stream.flush)
+
+    def attempt(self, action, *arguments):
+        try:
+            action(*arguments)
+        except OSError as e:
+            self.lost = e
+            # The rest goes nowhere, also what Python still holds and prints at its end.
+            with open(os.devnull, "w") as nowhere:
+                os.dup2(nowhere.fileno(), self.stream.fileno())
+
+
 def watch(places, failures, data, before=None):
     """Check the places one after another. Returns (report, number checked, stopped by Ctrl-C)."""
     results, failures, run = read_results(data), list(failures), []
@@ -303,6 +331,8 @@ def watch(places, failures, data, before=None):
         for number, place in enumerate(places, 1):
             start = time.monotonic()
             print(f"[{number}/{len(places)}] {place['id']}: ", end="", flush=True)
+            if getattr(sys.stdout, "lost", None):  # this line or the one of the last place
+                break
             try:
                 days = pick_days(place["lat"], place["lon"], before)
                 key = place["id"], days.day
@@ -312,14 +342,15 @@ def watch(places, failures, data, before=None):
             except Exception as e:  # whatever it is, the other places still get their turn
                 why = " ".join(str(e).split()) or "no reason given"
                 failures.append((place["id"], f"{type(e).__name__}: {why}"))
-                print(f"failed, {failures[-1][1]}", flush=True)
+                line = f"failed, {failures[-1][1]}"
             else:
                 run.append(key)
                 word = {"alarm": "ALARM, a person must look", "nothing": "nothing seen",
                         "unjudged": "could not judge"}[outcome(results[key])]
                 took = "already stored" if stored else f"{time.monotonic() - start:.0f} s"
-                print(f"{days.day} against {results[key]['clean']}: {word} ({took})", flush=True)
-            save()
+                line = f"{days.day} against {results[key]['clean']}: {word} ({took})"
+            save()  # before the line: what reads as finished is kept
+            print(line, flush=True)
     except KeyboardInterrupt:
         stopped = True
         print(flush=True)  # ends the line of this place
@@ -343,6 +374,8 @@ def count(text):
 
 
 def main(argv=None):
+    # Not undone at the end: Python still prints the error of sys.exit and flushes both.
+    sys.stdout, sys.stderr = (s and Output(s) for s in (sys.stdout, sys.stderr))
     try:
         command(argv)
     except KeyboardInterrupt:  # every file is whole: write() replaces it in one step
@@ -367,9 +400,12 @@ def command(argv):
         text, checked, stopped = watch(places, failures, args.data, args.before)
     except (ValueError, OSError) as e:
         sys.exit("error: " + " ".join(str(e).split()))
-    print("\n" + text + f"\nThis list is also in {args.data / ALARMS}")
+    print("\n" + text + f"\nThis list is also in {args.data / ALARMS}", flush=True)
     if stopped:
         raise KeyboardInterrupt  # main says so, below the list
+    if lost := getattr(sys.stdout, "lost", None):
+        sys.exit(f"error: the output can't be printed any more: {lost}. Finished places are "
+                 f"kept, the list is in {args.data / ALARMS}")
     if not checked:
         sys.exit("error: no place could be checked")
 

@@ -316,8 +316,10 @@ means that we looked, and it does not prove that there is no leak. A place also
 counts as "could not judge" if nothing was seen but more than 35% of the earlier
 day is hidden.
 
-If a place fails, the run goes on. Ctrl-C keeps what is finished. Run the same
-command again to go on: places whose day is already in `watch.json` are skipped
+If a place fails, the run goes on. Ctrl-C keeps what is finished. If the output
+can't be printed any more, for example because you quit `less`, the run finishes
+and saves the place it is at and then stops with an error. Run the same command
+again to go on: places whose day is already in `watch.json` are skipped
 and failed ones are tried again. Alarms from earlier runs in the same folder stay
 on the list. A stored day is not checked again, even if the AI could not judge it.
 To do that, for example after you install the AI packages, use a new folder.
