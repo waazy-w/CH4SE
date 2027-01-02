@@ -1,0 +1,3 @@
+# Optional: only to read the map of oil and gas sites (ch4se/places.py).
+-r requirements.txt
+pyogrio==0.13.0
