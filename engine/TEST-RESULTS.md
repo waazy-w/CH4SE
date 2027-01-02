@@ -22,6 +22,26 @@ alone.
 Brackets are 95% ranges (Wilson). A false alarm is an alarm on a day listed
 without a leak. "Can't tell" counts as no alarm.
 
+## The newer engine
+
+Since 2 January 2027 the engine also joins patches of at least 20 pixels that lie
+within 60 m of the patch at the source. Before running it, we fixed this rule and
+the pass mark: at most one more false alarm than before.
+
+We ran it once on the same 125 days as tests 1 and 2 together (63 leak days, 62
+no-leak days), only with our own maths, without the UN's network.
+
+| Our maths | Leaks found | False alarms |
+|---|---|---|
+| Before the change | 8 of 63 (7–23%) | 1 of 62 (0–9%) |
+| After the change | 11 of 63 (10–29%) | 1 of 62 (0–9%) |
+
+Adding the two tests here only serves to compare before with after on the same
+days. Three more leaks are too few to claim that the engine got better in
+general, and these days were used before, so this is not a fresh test. None of
+the days is at the Algeria site where the problem was seen. We used extra scripts
+that are not in this repo, so this can't be repeated from the repo alone.
+
 ## What we tried and did not build
 
 Test 2 also tried two changes, with the rule for accepting them fixed
@@ -45,7 +65,8 @@ places the network learned from.
 - About half of the test days had a leak. In real use far fewer do, so a much
   larger share of the alarms will be false.
 - The numbers of days are small. Do not add the two tests together.
-- Both tests ran on an older version of the engine than today's.
+- The first table is from before the change in "The newer engine". The results
+  after that change are in that section.
 - A person must check every alarm.
 
 ## Credit
