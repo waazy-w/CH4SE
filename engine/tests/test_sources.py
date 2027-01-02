@@ -20,8 +20,8 @@ from ch4se.sources import KINDS, Source, read_package, read_sector, read_sources
 HEAD = "source_id,source_name,iso3_country,subsector,start_time,lat,lon\n"
 COAL = "15681,Xiaochang Coal Mine,CHN,coal-mining,2026-06-01,36.214281,113.016781\n"
 WASTE = "46015322,Bhalaswa,IND,solid-waste-disposal,2026-06-01,28.74041964,77.15741158\n"
-WASTE_HEAD = HEAD.replace("\n", ",other1,other1_def\n")
-WASTE = WASTE.replace("\n", ",OSM; Waste Atlas,Metadata source\n")
+WASTE_HEAD = HEAD.replace("\n", ",other1,other1_def,other3,other3_def\n")
+WASTE = WASTE.replace("\n", ",OSM; Waste Atlas,Metadata source,,Native waste id\n")
 MINE = Source(15681, "coal mine", "Xiaochang Coal Mine", "CHN", 36.2143, 113.0168, "site")
 DUMP = Source(46015322, "landfill", "Bhalaswa", "IND", 28.7404, 77.1574, "site")
 LIST = ("id,kind,name,country,lat,lon,position\n"
@@ -39,7 +39,8 @@ def normal_field_limit():
 
 
 def check_files(folder, lat=36.2142812, region="Shanxi", near=(36.2, 113.1)):
-    """Small files like the three in CHECKS, with one mine in a square province."""
+    """Small files like the five in CHECKS, with one mine in a square province, and one landfill
+    with the id 7 in a county of that size."""
     folder.mkdir()
     gem = {"name": "Xiaochang Coal Mine", "subnational": region, "Latitude": lat, "Longitude": 113.016781,
            "owner": "Gaoping Coal [100.0%]"}
@@ -50,14 +51,30 @@ def check_files(folder, lat=36.2142812, region="Shanxi", near=(36.2, 113.1)):
     (folder / "borders.geojson").write_text(json.dumps({"features": [
         {"properties": {**names, "adm0_a3": country, "name": "Shanxi", "postal": "SX"},
          "geometry": {"type": "Polygon", "coordinates": [square]}} for country in
-        ("CHN", "IND", "USA")]}))
+        ("CHN", "IND", "USA", "ITA")]}))
     with zipfile.ZipFile(folder / "Mines.zip", "w") as z:
         z.writestr("Mines.txt",
                    "CURRENT_MINE_NAME|COAL_METAL_IND|CURRENT_OPERATOR_NAME|STATE|LATITUDE|LONGITUDE\n"
                    f"XIAOCHANG|C|GAOPING COAL|SX|{near[0]}|-{near[1]}\n")
+    about = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    with zipfile.ZipFile(folder / "lmop.xlsx", "w") as z:
+        words = ("GHGRP ID", "Landfill ID", "State", "County", "SX", "Shan")
+        z.writestr("xl/sharedStrings.xml",
+                   f"<sst {about}>{''.join(f'<si><t>{word}</t></si>' for word in words)}</sst>")
+        head = "".join(f'<c r="{column}1" t="s"><v>{i}</v></c>' for i, column in enumerate("ABDH"))
+        z.writestr("xl/worksheets/sheet2.xml",
+                   f'<worksheet {about}><sheetData><row>{head}</row><row><c r="B2"><v>7</v></c>'
+                   '<c r="D2" t="s"><v>4</v></c><c r="H2" t="s"><v>5</v></c></row></sheetData></worksheet>')
+    with zipfile.ZipFile(folder / "counties.zip", "w") as z:
+        z.writestr("counties.kml", '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark>'
+                   '<SimpleData name="NAME">Shan</SimpleData><SimpleData name="NAMELSAD">Shan County'
+                   '</SimpleData><SimpleData name="STUSPS">SX</SimpleData><Polygon><outerBoundaryIs>'
+                   f"<coordinates>{' '.join(f'{x},{y},0.0' for x, y in square)}</coordinates>"
+                   "</outerBoundaryIs></Polygon></Placemark></kml>")
     return {str(folder / name): (hashlib.sha256((folder / name).read_bytes()).hexdigest(), read)
             for name, read in (("gem.geojson", rough.read_gem), ("borders.geojson", rough.read_borders),
-                               ("Mines.zip", rough.read_register))}
+                               ("Mines.zip", rough.read_register), ("lmop.xlsx", rough.read_lmop),
+                               ("counties.zip", rough.read_counties))}
 
 
 @pytest.fixture(autouse=True)
@@ -222,12 +239,31 @@ def test_the_lists_of_a_landfill_tell_if_its_point_is_the_town(lists, position):
 @pytest.mark.parametrize("old, new, error", [
     ("OSM; Waste Atlas", "", "line 2: it does not say which list"),
     ("Metadata source", "Coal Type", "line 2: it does not say which list"),
-    (",OSM; Waste Atlas,Metadata source", "", "line 2: 7 values, not 9"),
+    (",OSM; Waste Atlas,Metadata source", "", "line 2: 9 values, not 11"),
 ])
 def test_a_landfill_without_its_lists_is_an_error(old, new, error):
     assert old in WASTE
     with pytest.raises(ValueError, match=error):
         waste(WASTE_HEAD + WASTE.replace(old, new))
+
+
+@pytest.mark.parametrize("lists, native, official_id", [
+    ("LMOP (USA)", "7", "EPA 7"),
+    ("GHGRP (USA); LMOP (USA)", "1011026", "EPA 1011026"),
+    ("GHGRP (USA)", "1011026", "EPA 1011026"),
+    ("OSM; E-PRTR (EU)", "IT.EEA/12.FACILITY", "E-PRTR IT.EEA/12.FACILITY"),
+    ("GHGRP (Canada)", "G11624", ""),  # only these lists have ids that we can look up
+    ("INEGI (Mexico)", "3412", ""),
+    ("OSM", "", ""),
+])
+def test_a_landfill_keeps_its_id_on_an_official_list(lists, native, official_id):
+    text = WASTE.replace("OSM; Waste Atlas", lists).replace("source,,", f"source,{native},")
+    assert waste(WASTE_HEAD + text) == [DUMP._replace(official_id=official_id)]
+
+
+def test_a_landfill_whose_id_means_something_else_is_an_error():
+    with pytest.raises(ValueError, match="line 2: it does not say which id it has on that list"):
+        waste(WASTE_HEAD + WASTE.replace("Native waste id", "Coal Type"))
 
 
 def test_a_landfill_whose_lists_change_is_an_error():
@@ -553,7 +589,7 @@ def test_the_check_files_are_fixed(monkeypatch):
     monkeypatch.undo()
     urls = list(sources.CHECKS)
     assert [read for _, read in sources.CHECKS.values()] == [
-        rough.read_gem, rough.read_borders, rough.read_register]
+        rough.read_gem, rough.read_borders, rough.read_register, rough.read_lmop, rough.read_counties]
     assert all(re.fullmatch("[0-9a-f]{64}", checksum) for checksum, _ in sources.CHECKS.values())
     assert "/v5.1.2/" in urls[1] and urls[2].startswith("https://web.archive.org/web/20261224024857id_/")
 
@@ -704,6 +740,35 @@ def test_command_gives_each_check_to_the_rule_that_needs_it(tmp_path, expect):
     expect(text)
     sources.main(["--packages", str(packages(tmp_path, HEAD + COAL.replace("CHN", "USA"))),
                   "--out", str(tmp_path / "sources.csv")])
+    assert (tmp_path / "sources.csv").read_text() == text
+
+
+@pytest.mark.parametrize("lists, native, lat, position", [
+    ("LMOP (USA)", "7", 39.9, "site"), ("LMOP (USA)", "7", 40.1, "site"),
+    ("LMOP (USA)", "7", 40.3, "approximate"), ("LMOP (USA)", "8", 40.3, "site"),
+    ("E-PRTR (EU)", "IT.EEA/1", 40.1, "site"), ("E-PRTR (EU)", "IT.EEA/1", 40.3, "approximate"),
+    ("OSM", "", 40.3, "site"),
+])
+def test_command_marks_the_landfills_far_from_their_official_area(tmp_path, capsys, expect, lists, native,
+                                                                  lat, position):
+    """The area ends at 40 degrees north, and 0.2 degrees are 22 km."""
+    text = LIST.replace("28.7404,77.1574,site", f"{lat}000,112.0000,{position}")
+    expect(text)
+    row = WASTE.replace("OSM; Waste Atlas", lists).replace("source,,", f"source,{native},").replace(
+        "28.74041964,77.15741158", f"{lat},112")
+    sources.main(["--packages", str(packages(tmp_path, waste_text=WASTE_HEAD + row)),
+                  "--out", str(tmp_path / "sources.csv")])
+    assert (tmp_path / "sources.csv").read_text() == text
+    checked, found = int(lists != "OSM" and native != "8"), int(position == "approximate")
+    assert f"{found} landfills are approximate, {checked} could be checked\n" in capsys.readouterr().out
+
+
+def test_command_marks_juan_grande(tmp_path, expect):
+    """Its point is on another island than the landfill, and no list that we check with shows it."""
+    text = LIST.replace("46015322", "46007016").replace("77.1574,site", "77.1574,approximate")
+    expect(text)
+    sources.main(["--packages", str(packages(tmp_path, waste_text=WASTE_HEAD + WASTE.replace(
+        "46015322", "46007016"))), "--out", str(tmp_path / "sources.csv")])
     assert (tmp_path / "sources.csv").read_text() == text
 
 
@@ -890,8 +955,7 @@ def test_committed_list_marks_the_towns_of_brazil(committed):
 
 
 def test_committed_list_marks_the_coal_mines_with_a_doubtful_point(committed):
-    marked = {s.id for s in committed if s.position == "approximate"}
-    assert {s.kind for s in committed if s.id in marked} == {"coal mine"}
+    marked = {s.id for s in committed if s.position == "approximate" and s.kind == "coal mine"}
     # These ten are 45 to 891 km from their place in the mine register of the USA.
     assert {710710, 708928, 708927, 710900, 709309, 711536, 708827, 709518, 3164565, 710828} <= marked
     assert 709349 not in marked  # Guojiashan, which is in Yunnan: only its English name says Guizhou
@@ -900,6 +964,18 @@ def test_committed_list_marks_the_coal_mines_with_a_doubtful_point(committed):
     text = readme(sources.OUT.parent / "README.md")
     assert f"{len(marked)} of the {len(mines):,} coal mines are `approximate`" in text
     assert f"{len(marked & american)} of them are in the USA" in text
+
+
+def test_committed_list_marks_the_landfills_with_a_doubtful_point(committed):
+    landfills = [s for s in committed if s.kind == "landfill"]
+    marked = {s.id for s in landfills if s.position == "approximate"}
+    # 13 landfills in the USA that are 109 to 2,372 km from the middle of their county, Andria
+    # (Italy, on the list for Croatia) and Juan Grande (Gran Canaria, its point is on Lanzarote).
+    assert {46007636, 46007864, 46008261, 46007990, 46008132, 46007725, 46008192, 46008341, 46008147,
+            46008012, 46008128, 46008197, 46007835, 46007649, 46007016} <= marked
+    assert 46007953 not in marked  # Dartmouth, 14 km: there the county of the EPA is wrong
+    assert f"{len(marked)} of the {len(landfills):,} landfills are `approximate`" in readme(
+        sources.OUT.parent / "README.md")
 
 
 def test_committed_list_has_no_two_sites_at_one_point_with_different_names(committed):
@@ -950,5 +1026,10 @@ def test_readme_gives_the_credits_that_the_licences_ask_for(path):
                  "(https://globalenergymonitor.org/projects/global-coal-mine-tracker), August 2026 release",
                  "[Natural Earth](https://www.naturalearthdata.com/)",
                  "[Mine register of the USA]"
-                 "(https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp)"):
+                 "(https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp)",
+                 "[Landfill list of the LMOP](https://www.epa.gov/lmop/lmop-landfill-and-project-database)",
+                 "US Environmental Protection Agency (EPA)",
+                 "[Borders of the counties]"
+                 "(https://www.census.gov/geographies/mapping-files/time-series/geo/kml-cartographic-"
+                 "boundary-files.html)", "US Census Bureau"):
         assert part in text

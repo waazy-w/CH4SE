@@ -22,6 +22,12 @@ const dayNumber = date => Date.parse(date) / dayMs;
 const dayString = number => new Date(number * dayMs).toISOString().slice(0, 10);
 const shortDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
 
+// When a shortcut reaches its endpoint, keep the keyboard on the date control.
+function setDateDisabled(button, disabled, dateControl) {
+  if (disabled && document.activeElement === button) dateControl.focus();
+  button.disabled = disabled;
+}
+
 function setupHistory(sites, today) {
   const checks = sites.flatMap(site => site.checks).sort((a, b) => a.date.localeCompare(b.date));
   const first = checks[0].date;
@@ -41,6 +47,9 @@ function setupHistory(sites, today) {
   picker.max = today;
   slider.min = dayNumber(first);
   slider.max = dayNumber(today);
+  // A range input always has a value. Use the last check as the initial
+  // keyboard starting point, then keep the user's position across resets.
+  slider.value = dayNumber(last);
   const length = Math.max(1, slider.max - slider.min);
   const position = date => (dayNumber(date) - slider.min) / length * 100 + '%';
   scale.replaceChildren();
@@ -90,19 +99,19 @@ function setupHistory(sites, today) {
       }
     }
     picker.value = end;
-    slider.value = dayNumber(end || last);
+    if (end) slider.value = dayNumber(end);
     scale.style.setProperty('--start', end && start > first ? position(start) : '0%');
     scale.style.setProperty('--end', end ? position(end) : '100%');
     all.setAttribute('aria-pressed', String(!end));
     const before = end ? detections.findLast(date => date < end) : detections.at(-1);
     const after = end ? detections.find(date => date > end) : detections[0];
-    previous.disabled = !before;
-    next.disabled = !after;
     previous.onclick = () => select(before);
     next.onclick = () => select(after);
     const count = visible.size;
     const period = end ? shortDate.format(Date.parse(start)) + ' – ' + shortDate.format(Date.parse(end)) : 'All dates';
     slider.setAttribute('aria-valuetext', period);
+    setDateDisabled(previous, !before, slider);
+    setDateDisabled(next, !after, slider);
     let summary = 'No checks in this window';
     if (hits) summary = 'Leak detected at ' + hits + (hits === 1 ? ' site' : ' sites');
     else if (count) summary = conclusive ? 'No detections' : 'No conclusive checks';
@@ -118,8 +127,8 @@ function setupHistory(sites, today) {
   $('#today').onclick = () => select(today);
   $('#jump-leak').hidden = !detections.length;
   slider.oninput = () => select(dayString(slider.valueAsNumber));
-  // From All dates, pressing the resting thumb should also activate its window.
-  slider.onclick = () => { if (!active) slider.oninput(); };
+  // A tap on the same position may produce neither an input nor a click.
+  slider.onpointerup = slider.onclick = () => { if (!active) slider.oninput(); };
   picker.onchange = () => {
     if (picker.validity.valid) select(picker.value);
   };
@@ -243,6 +252,7 @@ function globeMap(_, style) {
   });
   if (style.sources.daylight) style.layers.splice(position + 1, 0, {
     id: 'sunlight', type: 'raster', source: 'daylight', maxzoom: 6,
+    layout: { visibility: 'none' },
     paint: {
       'raster-opacity': fade,
       'raster-saturation': -0.1
@@ -659,9 +669,9 @@ function setupDates(site, selected, keepImage = false) {
   });
 
   function render(index, keepImage = false) {
-    previous.disabled = index === 0;
-    next.disabled = index === checks.length - 1;
     picker.selectedIndex = index;
+    setDateDisabled(previous, index === 0, picker);
+    setDateDisabled(next, index === checks.length - 1, picker);
     const check = checks[index];
     Array.from(timeline.children).forEach((button, i) =>
       button.setAttribute('aria-pressed', String(i === index)));
@@ -670,8 +680,8 @@ function setupDates(site, selected, keepImage = false) {
     const photoOnly = check.status === 'archive';
     $('#when').textContent = photoOnly ? 'Archive photo' :
       check.date === utcDay() ? 'Today (UTC)' : 'Past check';
-    lastSighting.disabled = check === detection;
-    lastCheck.disabled = check === latest;
+    setDateDisabled(lastSighting, check === detection, picker);
+    setDateDisabled(lastCheck, check === latest, picker);
     $('#estimates').hidden = $('#meaning').hidden = photoOnly;
     const review = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
     const cloudy = check.capture?.mostly_cloudy === true;
@@ -690,6 +700,17 @@ function setupDates(site, selected, keepImage = false) {
 
 const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
+function matchingSites(sites, visible, terms) {
+  const named = sites.filter(site => {
+    const name = normalize(site.name);
+    return terms.every(term => name.includes(term));
+  });
+  const matches = named.filter(site => visible.has(site));
+  return { matches, outsideDates: named.length > 0 && !matches.length };
+}
+
+const outsideDatesMessage = 'No checks for matching sites in this date range. Try All dates.';
+
 function setupDirectory(sites, visible) {
   const dialog = $('#directory');
   const filter = $('#filter');
@@ -699,7 +720,7 @@ function setupDirectory(sites, visible) {
 
   function refresh() {
     const terms = normalize(filter.value).split(/[\s,]+/).filter(Boolean);
-    const matches = sorted.filter(site => visible.has(site) && terms.every(term => normalize(site.name).includes(term)));
+    const { matches, outsideDates } = matchingSites(sorted, visible, terms);
     list.replaceChildren();
     for (const site of matches) {
       const link = document.createElement('a');
@@ -713,7 +734,7 @@ function setupDirectory(sites, visible) {
       list.append(link);
     }
     $('#count').textContent = matches.length + (matches.length === 1 ? ' location' : ' locations');
-    if (!matches.length) list.textContent = 'No sites match your search.';
+    if (!matches.length) list.textContent = outsideDates ? outsideDatesMessage : 'No sites match your search.';
     list.scrollTop = 0;
   }
 
@@ -790,7 +811,7 @@ function setupSearch(sites, visible) {
       matches.push({ place, score: exact ? 0 : prefix ? 1 : 2 });
     }
     matches.sort((a, b) => a.score - b.score);
-    const tracked = sites.filter(site => visible.has(site) && terms.every(term => normalize(site.name).includes(term)));
+    const { matches: tracked, outsideDates } = matchingSites(sites, visible, terms);
     function addSites() {
       for (const site of tracked) {
         addResult(site.name, 'View site · ' + checkStamp(visible.get(site)), () => { location.hash = encodeURIComponent(site.id); });
@@ -802,7 +823,7 @@ function setupSearch(sites, visible) {
       addResult(place.name, place.type, () => zoomTo(place.name, place.bounds));
     }
     if (regionFirst) addSites();
-    if (!results.childElementCount) results.textContent = message;
+    if (!results.childElementCount) results.textContent = outsideDates ? outsideDatesMessage : message;
     results.hidden = false;
   }
   query.oninput = query.onfocus = query.onclick = update;
