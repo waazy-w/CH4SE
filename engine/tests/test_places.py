@@ -68,6 +68,29 @@ def test_damaged_rows_are_skipped_and_counted(row):
     assert damaged == 1
 
 
+@pytest.mark.parametrize("time", [
+    "", ",", ", ", ",25:99:00", ",24:00:00", ",99:99:99", ",12:60:00", ",12:45:60", ",8:21:00",
+    ",08:21", ",082100", ",08:21:00.5", ",08:21:00Z", ",noon", ",٠٨:٢١:٠٠",
+])  # "" is a short row, without a value for the time
+def test_a_row_with_a_wrong_time_changes_nothing(time):
+    head = "date,lat,lon,source_rate_t/h,time_UTC\n"
+    good = [f"202412{d},31.58,6.05,21,12:45:54\n" for d in range(21, 27)]
+    bad = [f"202412{d},31.58,6.05,1{time}\n" for d in range(21, 27)]
+
+    found, damaged = read_plumes([head + "".join(good[:5]) + bad[5]])
+    assert (len(found), damaged, find_spots(found)) == (5, 1, [])  # no sixth day
+
+    found, damaged = read_plumes([head + "".join(good + bad)])
+    assert (len(found), damaged) == (6, 6)
+    assert [(s.days, s.rate) for s in find_spots(found)] == [(6, 21.0)]
+
+
+@pytest.mark.parametrize("time", ["00:00:00", "08:21:00", "19:59:59", "23:59:59", " 08:21:00 "])
+def test_a_real_time_is_kept(time):
+    found, damaged = read_plumes([HEAD + ROW.replace("12:45:54", time)])
+    assert ([p.time for p in found], damaged) == ([time.strip()], 0)
+
+
 @pytest.mark.parametrize("text", ["", "<html>not found</html>", "date,lat,lon\n"])
 def test_a_file_that_is_not_a_plume_list_is_an_error(text):
     with pytest.raises(ValueError, match="not a weekly plume file"):
