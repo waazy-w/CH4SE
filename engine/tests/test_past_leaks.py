@@ -2,6 +2,7 @@
 
 import csv
 import datetime as dt
+import hashlib
 import json
 import os
 import random
@@ -139,6 +140,26 @@ def test_the_size_is_in_tonnes(tmp_path):
     assert cases[0]["tonnes_per_hour"] == 2.5
 
 
+NO_SIZES = ["", "0", "-2500", "nan", "inf", "-inf", "1e-323"]  # the last is 0 in tonnes
+
+
+@pytest.mark.parametrize("kg", NO_SIZES)
+@pytest.mark.parametrize("name", ["train", "val", "test"])
+def test_a_leak_without_a_usable_size_is_refused(tmp_path, name, kg):
+    lists = save_lists(tmp_path / "lists", **{
+        "test": [row("a", "2024-03-01", leak=True)],
+        name: [row("b", "2024-03-01", lat=30), row("b", "2024-03-02", leak=True, lat=30, kg=kg)]})
+    with pytest.raises(SystemExit, match=f"{name}.csv has a leak without a usable size"):
+        pl.main(["pick", "--lists", str(lists), "--out", str(tmp_path / "pick.json")])
+    assert not (tmp_path / "pick.json").exists()
+
+
+def test_a_day_without_a_leak_needs_no_size(tmp_path):
+    cases = picked(tmp_path, test=[row("a", "2024-03-01", leak=True),
+                                   row("a", "2024-03-02", kg="")])
+    assert {c["leak"]: c["tonnes_per_hour"] for c in cases} == {True: 3.0, False: 0.0}
+
+
 def test_hard_days_stay_and_a_leak_day_is_never_a_no_leak_day(tmp_path):
     cases = picked(tmp_path, test=[
         row("a", "2024-03-01", leak=True, observability="cloudy"),
@@ -147,6 +168,15 @@ def test_hard_days_stay_and_a_leak_day_is_never_a_no_leak_day(tmp_path):
         row("b", "2024-03-02", lat=30, observability="snow")])
     assert sorted((c["place"], c["leak"], c["day"]) for c in cases) == [
         ("a", True, "2024-03-01"), ("b", False, "2024-03-02"), ("b", True, "2024-03-01")]
+
+
+def test_the_drawn_day_is_picked_not_the_one_with_the_biggest_leak(tmp_path):
+    days = sorted((f"2024-03-{d:02}" for d in range(1, 11)),
+                  key=lambda day: pl.draw(pl.SEED, "a", True, day))
+    # The later a day is drawn, the bigger its leak.
+    cases = picked(tmp_path, test=[row("a", day, leak=True, kg=1000.0 * n)
+                                   for n, day in enumerate(days, 1)])
+    assert [(c["day"], c["tonnes_per_hour"]) for c in cases] == [(days[0], 1.0)]
 
 
 def test_practice_comes_from_train_and_stays_far_from_the_real_pick(tmp_path):
@@ -492,6 +522,17 @@ def test_both_checks_get_the_older_version_if_it_shows_more_of_the_place(archive
     assert ("old", "old") in used(pl.fetch(TARGET))
 
 
+@pytest.mark.parametrize("day", ["2024-06-30", "2024-06-20"])
+def test_the_real_loaders_never_use_a_picture_from_another_orbit(world, archive, day):
+    for own in ("2024-06-30", "2024-06-20"):
+        archive(own, own)
+    # A newer version, so that it is the one to load if the orbit is not looked at.
+    archive(day, "other-orbit", "05.10", 4000)
+    world.items[-1]["properties"]["s2:product_uri"] = item(day, orbit=9)["properties"][
+        "s2:product_uri"]
+    assert used(pl.fetch(TARGET)) == (("2024-06-30",) * 2, ("2024-06-20",) * 2)
+
+
 def test_the_wind_is_that_of_the_day_itself(world):
     world.items = [item("2024-06-30"), before(5)]
     pictures = pl.fetch(TARGET)
@@ -649,6 +690,19 @@ def test_a_stopped_run_goes_on_where_it_was(ready, monkeypatch):
     assert pl.run(path, sha256, out) == 0 and world.calls == []
 
 
+def test_saved_cant_tell_answers_are_kept_when_a_run_goes_on(ready):
+    world, path, sha256, out = ready
+    ids = {"day_image": "a", "reference_image": "b"}
+    kept = {"000": {"maths": pl.CANT_TELL, "network": pl.LEAK, **ids},
+            "001": {"maths": pl.NO_LEAK, "network": pl.CANT_TELL, **ids},
+            "002": {"maths": pl.CANT_TELL, "network": pl.CANT_TELL, **ids}}
+    out.write_text(json.dumps({"pick": sha256, "engine": pl.engine_version(), "results": kept}))
+    assert pl.run(path, sha256, out) == 0
+    assert searched(world) == DAYS[3:]
+    assert results(out).items() >= kept.items() and len(results(out)) == 4
+    assert pl.score(path, out)["finished"] and pl.run(path, sha256, out) == 0
+
+
 def test_a_stop_starts_no_new_downloads(ready, monkeypatch):
     world, path, sha256, out = ready
     asked, stopped, fetch = [], threading.Event(), pl.fetch_patiently
@@ -694,6 +748,7 @@ def test_answers_are_never_saved_in_a_git_folder(ready, git_folder):
     assert not world.calls and len(list(git_folder.rglob("*.json*"))) == 0
 
 
+BAD_IDS = ("null", "5", "true", '["a"]', '{"id": "a"}', '""', '" "')
 DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
            *(f'{{"pick": P, "engine": E, "results": {r}}}' for r in (
                "null", "[]", '{"000": null}', '{"000": []}', '{"000": {"maths": "leak"}}',
@@ -706,7 +761,24 @@ DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
                '{"000": {"maths": "not a verdict", "network": "invalid"}}',
                '{"000": {"maths": "leak", "network": "invalid"}}',
                '{"000": {"maths": "Leak", "network": "leak"}}',
+               '{"000": {"maths": "no picture", "network": "leak"}}',
+               '{"000": {"maths": "can\'t tell", "network": "no picture"}}',
                '{"000": {"maths": "error", "network": "error"}}'))]
+# Image IDs of a wrong type, half a pair, and IDs that do not fit the answer.
+DAMAGED += [f'{{"pick": P, "engine": E, "results": {{"000": {{{r}}}}}}}' for r in (
+    *(f'"maths": "leak", "network": "leak", {ids}' for ids in (
+        *(f'"day_image": {bad}, "reference_image": "b"' for bad in BAD_IDS),
+        *(f'"day_image": "a", "reference_image": {bad}' for bad in BAD_IDS),
+        '"day_image": null, "reference_image": null',
+        '"day_image": "a"', '"reference_image": "b"')),
+    *(f'"maths": "no picture", "network": "no picture", {ids}' for ids in (
+        '"day_image": 5, "reference_image": null', '"day_image": "a", "reference_image": "b"',
+        '"day_image": null')),
+    '"error": "down", "day_image": "a", "reference_image": "b"')]
+# One answer names its images and another does not.
+DAMAGED += ['{"pick": P, "engine": E, "results": {"000": {"maths": "leak", "network": "leak"}, '
+            '"001": {"maths": "leak", "network": "leak", "day_image": "a", '
+            '"reference_image": "b"}}}']
 
 
 @pytest.mark.parametrize("text", DAMAGED)
@@ -714,8 +786,10 @@ def test_damaged_answers_are_an_error_and_are_kept(ready, text):
     world, path, sha256, out = ready
     text = text.replace("P", f'"{sha256}"').replace("E", f'"{pl.engine_version()}"')
     out.write_text(text)
-    with pytest.raises(SystemExit, match="results.json is damaged or is not a file of answers"):
-        pl.main(["run", "--sha256", sha256, "--out", str(out), "--pick", str(path)])
+    for command in (["run", "--sha256", sha256, "--out", str(out)],
+                    ["score", "--results", str(out)]):
+        with pytest.raises(SystemExit, match="results.json is damaged or is not a file of answers"):
+            pl.main([*command, "--pick", str(path)])
     assert out.read_text() == text and not world.calls
 
 
@@ -734,8 +808,10 @@ def test_two_answers_to_one_case_are_an_error(ready, text, name):
     world, path, sha256, out = ready
     text = text.replace("P", f'"{sha256}"').replace("E", f'"{pl.engine_version()}"')
     out.write_text(text)
-    with pytest.raises(SystemExit, match=f'results.json has "{name}" twice'):
-        pl.main(["run", "--sha256", sha256, "--out", str(out), "--pick", str(path)])
+    for command in (["run", "--sha256", sha256, "--out", str(out)],
+                    ["score", "--results", str(out)]):
+        with pytest.raises(SystemExit, match=f'results.json has "{name}" twice'):
+            pl.main([*command, "--pick", str(path)])
     assert out.read_text() == text and not world.calls
 
 
@@ -817,11 +893,15 @@ def test_lasting_trouble_is_an_error_and_not_an_answer(ready, trouble):
     world.fail[DAYS[1]] = trouble
     assert pl.run(path, sha256, out) == 1
     assert set(results(out)["001"]) == {"error"}
+    total = pl.score(path, out)
+    days = total["methods"]["maths"]["no_leak_days"]
+    assert (days["days"], days["judged"] + days["cant_tell"], days["error"]) == (2, 1, 1)
+    assert total["finished"] is False and "NOT FINISHED: 1 days" in pl.table(total)
 
     world.fail.clear()
     world.calls.clear()
     assert pl.run(path, sha256, out) == 0
-    assert searched(world) == [DAYS[1]]
+    assert searched(world) == [DAYS[1]] and pl.score(path, out)["finished"] is True
 
 
 def test_trouble_with_an_answer_is_an_error_too(ready):
@@ -841,6 +921,463 @@ def test_a_missing_picture_is_not_an_error(ready):
     assert pl.run(path, sha256, out) == 0  # a saved "no picture" is an answer too
 
 
+def saved_images(path):
+    return {case: (r["day_image"], r["reference_image"]) for case, r in results(path).items()}
+
+
+def test_every_answer_names_the_images_that_were_loaded(world, archive, tmp_path):
+    for day in ("2024-06-20", "2024-06-30"):  # the newest version lacks the place itself
+        archive(day, f"{day}-old", "05.09")
+        archive(day, f"{day}-used", "05.10")
+        archive(day, f"{day}-cut", "05.11", patches=[(250, 250, 0)])
+    path, sha256 = make_pick(tmp_path, ["2024-06-30"])
+    assert pl.run(path, sha256, tmp_path / "results.json") == 0
+    assert saved_images(tmp_path / "results.json") == {"000": ("2024-06-30-used",
+                                                               "2024-06-20-used")}
+
+
+def test_an_image_that_was_not_loaded_is_saved_as_null(ready, monkeypatch):
+    world, path, sha256, out = ready
+    world.items = [item(day) for day in DAYS[:3]]  # nothing before the first, and no last day
+    load = pl.load_pair
+
+    def load_all_but_one(target, day, item_ids):
+        if (target.day, day) == (DAYS[2], DAYS[1]):
+            raise NoImageError("gone")
+        return load(target, day, item_ids)
+    monkeypatch.setattr(pl, "load_pair", load_all_but_one)
+    assert pl.run(path, sha256, out) == 0
+    first, second, third = (item(day)["id"] for day in DAYS[:3])
+    assert saved_images(out) == {"000": (first, None), "001": (second, first),
+                                 "002": (third, None), "003": (None, None)}
+    world.calls.clear()
+    assert pl.run(path, sha256, out) == 0 and world.calls == []
+
+
+def test_answers_without_image_ids_are_scored_but_not_continued(ready):
+    world, path, sha256, out = ready
+    world.items = world.items[:-1]
+    pl.run(path, sha256, out)
+    total, saved = pl.score(path, out), json.loads(out.read_text())
+    for answer in saved["results"].values():
+        del answer["day_image"], answer["reference_image"]
+    old = json.dumps({**saved, "engine": "older"})
+    out.write_text(old)
+    assert pl.score(path, out) == {**total, "engine_sha256": "older"}
+    with pytest.raises(ValueError, match="another version of the engine"):
+        pl.run(path, sha256, out)
+    assert out.read_text() == old
+
+
+@pytest.mark.parametrize("limit, others", [
+    (1, {}), (1, {"001": {"error": "down"}}), (None, {})])  # the last one has every answer
+def test_answers_of_this_version_without_image_ids_are_not_continued(ready, limit, others):
+    """Going on would add answers with IDs, and no step reads a file that has both kinds."""
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit)
+    saved = json.loads(out.read_text())
+    for answer in saved["results"].values():
+        del answer["day_image"], answer["reference_image"]
+    saved["results"] |= others
+    out.write_text(json.dumps(saved))
+    old = out.read_bytes()
+    world.calls.clear()
+    with pytest.raises(ValueError, match="results.json has answers without image IDs"):
+        pl.run(path, sha256, out)
+    assert out.read_bytes() == old and not world.calls
+
+
+@pytest.mark.parametrize("row", [
+    {"error": "down"},
+    {"maths": "leak", "network": "leak", "day_image": "a", "reference_image": "b"}])
+def test_answers_to_a_case_that_is_not_in_the_pick_are_not_continued(ready, row):
+    """The score refuses them too. Cases of the pick beyond this run's limit are fine."""
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit=2)
+    good = out.read_bytes()
+    saved = json.loads(good)
+    saved["results"]["999"] = row
+    out.write_text(json.dumps(saved))
+    old = out.read_bytes()
+    world.calls.clear()
+    with pytest.raises(ValueError, match="results.json has cases that are not in the pick"):
+        pl.run(path, sha256, out, limit=1)
+    assert out.read_bytes() == old and not world.calls
+    out.write_bytes(good)
+    assert pl.run(path, sha256, out, limit=1) == 1 and pl.score(path, out)["to_run_again"] == 1
+
+
+# --- score --------------------------------------------------------------------------------
+
+Y, N, C, P = pl.LEAK, pl.NO_LEAK, pl.CANT_TELL, pl.NO_PICTURE
+# (is a leak, t/h, maths, network); one error and one day that was never run.
+DONE = [
+    (True, 0.5, Y, Y), (True, 1.999, N, Y), (True, 2.0, Y, C), (True, 4.9, N, N),
+    (True, 5.0, N, C), (True, 90.0, C, Y), (True, 3.0, P, P), (True, 3.0, None, None),
+    (False, 0.0, Y, N), (False, 0.0, N, N), (False, 0.0, C, N), (False, 0.0, C, C),
+    (False, 0.0, Y, Y), (False, 0.0, "missing", None),
+]
+
+
+@pytest.fixture
+def scored(tmp_path):
+    cases, answers = [], {}
+    for n, (leak, tonnes, maths, network) in enumerate(DONE):
+        cases.append({"case": str(n), "place": "secret-place", "lat": 12.345678, "lon": 1.0,
+                      "day": "2024-06-10", "leak": leak, "tonnes_per_hour": tonnes})
+        if maths is None:
+            answers[str(n)] = {"error": "down"}
+        elif maths != "missing":
+            answers[str(n)] = {"maths": maths, "network": network, "why": ""}
+    path = tmp_path / "pick.json"
+    path.write_text(json.dumps({"practice": False, "seed": 1, "cases": cases}))
+    out = tmp_path / "results.json"
+    out.write_text(json.dumps({"pick": pl.read_pick(path)[1], "engine": "e", "results": answers}))
+    return path, out
+
+
+@pytest.mark.parametrize("method, leaks, no_leaks", [
+    # alarms, judged, can't tell, no picture, error, not run: counted by hand from DONE
+    ("maths", (2, 5, 1, 1, 1, 0), (2, 3, 2, 0, 0, 1)),
+    ("network", (3, 4, 2, 1, 1, 0), (1, 4, 1, 0, 0, 1)),
+    ("both", (1, 4, 2, 1, 1, 0), (1, 4, 1, 0, 0, 1)),
+    ("either", (4, 5, 1, 1, 1, 0), (2, 3, 2, 0, 0, 1)),
+])
+def test_the_score_of_a_small_example(scored, method, leaks, no_leaks):
+    total = pl.score(*scored)["methods"][method]
+    names = ("alarms", "judged", "cant_tell", "no_picture", "error", "not_run")
+    for group, expected, days in (("leak_days", leaks, 8), ("no_leak_days", no_leaks, 6)):
+        assert tuple(total[group][n] for n in names) == expected
+        assert total[group]["days"] == days == sum(expected[1:])
+        assert total[group]["percent_of_judged"] == pytest.approx(100 * expected[0] / expected[1])
+        assert total[group]["with_picture"] == expected[1] + expected[2]
+        assert total[group]["percent"] == pytest.approx(100 * expected[0] / sum(expected[1:3]))
+
+
+def test_days_that_cannot_be_judged_lower_the_main_figure():
+    total = pl.count([Y] * 6 + [N] + [C] * 26 + [P] * 3 + [pl.ERROR] * 2 + [pl.NOT_RUN])
+    assert [total[n] for n in ("alarms", "with_picture", "judged", "days")] == [6, 33, 7, 39]
+    assert total["percent"] == pytest.approx(18.18, abs=0.01)
+    assert (total["percent_low"], total["percent_high"]) == pytest.approx((8.61, 34.39), abs=0.01)
+    assert total["percent_of_judged"] == pytest.approx(85.71, abs=0.01)
+    assert (total["percent_of_judged_low"], total["percent_of_judged_high"]) == pytest.approx(
+        (48.69, 97.43), abs=0.01)
+    assert (total["no_picture"], total["error"], total["not_run"]) == (3, 2, 1)
+
+
+def test_leaks_by_size(scored):
+    sizes = pl.score(*scored)["methods"]["network"]["leak_days_by_size"]
+    assert {k: (v["alarms"], v["judged"], v["days"]) for k, v in sizes.items()} == {
+        "under 2 t/h": (2, 2, 2), "2 to 5 t/h": (0, 1, 4), "5 t/h or more": (1, 1, 2)}
+
+
+@pytest.mark.parametrize("hits, n, low, high", [
+    (3, 5, 23.07, 88.24), (1, 4, 4.56, 69.94), (0, 10, 0, 27.75), (10, 10, 72.25, 100)])
+def test_wilson(hits, n, low, high):
+    assert pl.wilson(hits, n) == pytest.approx((low, high), abs=0.01)
+
+
+def test_the_table_and_the_json_show_every_day_but_no_place(scored, tmp_path, capsys):
+    path, out = scored
+    pl.main(["score", "--pick", str(path), "--results", str(out),
+             "--json", str(tmp_path / "total.json")])
+    text, saved = capsys.readouterr().out, (tmp_path / "total.json").read_text()
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    middle = next(n for n, line in enumerate(lines) if line.startswith("SECOND FIGURE"))
+    main, second = lines[:middle], lines[middle:]
+    leaks, false = (next(n for n, line in enumerate(main) if line.startswith(title))
+                    for title in ("LEAKS FOUND", "FALSE ALARMS"))
+    assert main[leaks + 1:leaks + 5] == [
+        "our maths 2/6 = 33% 10% to 70% 1 1 1 0 8", "UN network 3/6 = 50% 19% to 81% 2 1 1 0 8",
+        "both say leak 1/6 = 17% 3% to 56% 2 1 1 0 8",
+        "either says leak 4/6 = 67% 30% to 90% 1 1 1 0 8"]
+    assert main[false + 1:false + 5] == [
+        "our maths 2/5 = 40% 12% to 77% 2 0 0 1 6", "UN network 1/5 = 20% 4% to 62% 1 0 0 1 6",
+        "both say leak 1/5 = 20% 4% to 62% 1 0 0 1 6",
+        "either says leak 2/5 = 40% 12% to 77% 2 0 0 1 6"]
+    assert second[3:5] == ["our maths 2/5 = 40% 12% to 77% 2/3 = 67% 21% to 94%",
+                           "UN network 3/4 = 75% 30% to 95% 1/4 = 25% 5% to 70%"]
+    assert second[1] == pl.WHY_JUDGED and pl.WHY_JUDGED in json.loads(saved)["second_figure"]
+    assert "NOT FINISHED: 2 days" in text and "DRY RUN" not in text
+    assert json.loads(saved) == pl.score(path, out)
+    for secret in ("secret", "12.34", "2024", "Nowhere"):
+        assert secret not in saved and secret not in text
+
+
+def test_the_score_never_shows_an_image_id(ready, tmp_path, capsys):
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out)
+    capsys.readouterr()
+    pl.main(["score", "--pick", str(path), "--results", str(out),
+             "--json", str(tmp_path / "total.json")])
+    text = capsys.readouterr().out + (tmp_path / "total.json").read_text()
+    ids = {i for pair in saved_images(out).values() for i in pair}
+    assert len(ids) == 5 and not any(i in text for i in ids) and "_image" not in text
+
+
+def test_the_score_never_replaces_the_answers_or_the_pick(scored, tmp_path, capsys):
+    path, out = scored
+    before = path.read_bytes(), out.read_bytes()
+    (tmp_path / "symlink.json").symlink_to(out)
+    os.link(out, tmp_path / "hardlink.json")
+    for bad in (out, tmp_path / "symlink.json", tmp_path / "hardlink.json", *other_case(out),
+                path, *other_case(path)):
+        with pytest.raises(SystemExit, match="is the pick or the answers"):
+            pl.main(["score", "--pick", str(path), "--results", str(out), "--json", str(bad)])
+        assert (path.read_bytes(), out.read_bytes()) == before
+    assert capsys.readouterr().out == ""
+
+
+def save_score(scored, out):
+    path, answers = scored
+    pl.main(["score", "--pick", str(path), "--results", str(answers), "--json", str(out)])
+
+
+def changed(total, **changes):
+    """A score in which one value of our maths on leak days is something else."""
+    methods = total["methods"]
+    maths = {**methods["maths"], "leak_days": {**methods["maths"]["leak_days"], **changes}}
+    return {**total, "methods": {**methods, "maths": maths}}
+
+
+def foreign_files(total):
+    """{name: content} of files that are not a score of this tool."""
+    text = json.dumps(total)
+    others = [{}, [], None, 1, "x", [total], {"score": total}, {**total, "notes": "mine"},
+              {**total, "methods": {}}, {**total, "methods": None}, {**total, "finished": 1},
+              {name: value for name, value in total.items() if name != "engine_sha256"},
+              changed(total, alarms="2"), changed(total, alarms=True), changed(total, notes=1)]
+    return {"test.csv": b"isplume,satellite\nTrue,S2A\n", "notes.txt": b"mine", "empty": b"",
+            "picture.png": b"\x89PNG\r\n\x1a\n\xff\x00", "deep.json": b"[" * 100_000,
+            "score.json": b'{"methods": {}}', "cut.json": text[:-1].encode(),
+            "utf-16.json": text.encode("utf-16"),
+            "twice.json": (text[:-1] + ', "finished": true}').encode(),
+            "pick.json": b'{"practice": false, "seed": 1, "cases": []}',
+            "answers.json": b'{"pick": "x", "engine": "e", "results": {}}',
+            **{f"{n}.json": json.dumps(other).encode() for n, other in enumerate(others)}}
+
+
+def test_the_score_replaces_no_file_but_an_earlier_score(scored, tmp_path, capsys):
+    folder = tmp_path / "mine"
+    (folder / "a folder").mkdir(parents=True)
+    files = foreign_files(pl.score(*scored))
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    (folder / "link").symlink_to(folder / "test.csv")
+    os.mkfifo(folder / "pipe")  # reading it would never end
+    names = sorted(file.name for file in folder.iterdir())
+    for name in names:
+        with pytest.raises(SystemExit, match="exists and is not an earlier score") as error:
+            save_score(scored, folder / name)
+        assert "\n" not in str(error.value)
+    assert sorted(file.name for file in folder.iterdir()) == names
+    assert {name: (folder / name).read_bytes() for name in files} == files
+    assert (folder / "link").is_symlink() and capsys.readouterr().out == ""
+
+
+def test_the_score_never_replaces_a_file_it_cannot_read(scored, tmp_path, monkeypatch):
+    out = tmp_path / "total.json"
+    save_score(scored, out)
+    before, read = out.read_bytes(), Path.read_text
+
+    def refuse(path, **options):  # chmod would not stop the administrator of a computer
+        if path.name == out.name:
+            raise PermissionError("no")
+        return read(path, **options)
+    monkeypatch.setattr(Path, "read_text", refuse)
+    with pytest.raises(SystemExit, match="total.json exists and is not an earlier score"):
+        save_score(scored, out)
+    assert out.read_bytes() == before
+
+
+def test_an_earlier_score_is_replaced(scored, tmp_path):
+    """Under any name, through a link, and if it is of another pick with no day judged."""
+    path, answers = scored
+    total, out = pl.score(path, answers), tmp_path / "any name.txt"
+    (tmp_path / "link").symlink_to(out)
+    earlier = {**total, "practice": True, "finished": True, "pick_sha256": "other"}
+    for old in (earlier, changed(earlier, alarms=0, percent=None, percent_low=None)):
+        out.write_text(json.dumps(old))
+        save_score(scored, tmp_path / "link")
+        assert json.loads(out.read_text()) == total and (tmp_path / "link").is_symlink()
+
+    saved = json.loads(answers.read_text())
+    answers.write_text(json.dumps({**saved, "results": {}}))  # every percentage is null
+    save_score(scored, out)
+    assert json.loads(out.read_text())["methods"]["maths"]["leak_days"]["percent"] is None
+    answers.write_text(json.dumps(saved))
+    save_score(scored, out)
+    assert json.loads(out.read_text()) == total
+
+
+def test_the_score_is_never_saved_in_a_git_folder(scored, git_folder):
+    path, out = scored
+    for bad in paths_into(git_folder):
+        with pytest.raises(SystemExit, match="outside the repository"):
+            pl.main(["score", "--pick", str(path), "--results", str(out), "--json", str(bad)])
+    assert len(list(git_folder.rglob("*.json"))) == 0
+
+
+def test_practice_is_never_shown_as_a_result(scored):
+    total = {**pl.score(*scored), "practice": True}
+    assert pl.table(total).startswith("DRY RUN on training places")
+
+
+def test_the_score_refuses_results_that_do_not_fit(scored):
+    path, out = scored
+    saved = json.loads(out.read_text())
+    for change, word in (({"pick": "x"}, "another pick"),
+                         ({"results": {"99": {"error": "x"}}}, "not in the pick"),
+                         ({"results": {"1": {"maths": "maybe", "network": Y}}}, "is damaged")):
+        out.write_text(json.dumps({**saved, **change}))
+        with pytest.raises(ValueError, match=word):
+            pl.score(path, out)
+
+
+def change_case(scored, number, **changes):
+    """Change one case of the pick and lock it again. "missing" takes a value away."""
+    path, out = scored
+    pick, saved = json.loads(path.read_text()), json.loads(out.read_text())
+    case = {**pick["cases"][number], **changes}
+    pick["cases"][number] = {k: v for k, v in case.items() if v != "missing"}
+    path.write_text(json.dumps(pick))
+    out.write_text(json.dumps({**saved, "pick": pl.read_pick(path)[1]}))
+    return ["score", "--pick", str(path), "--results", str(out)]
+
+
+@pytest.mark.parametrize("size", ["missing", None, "3.0", "", True, [3.0], 0, -1.5,
+                                  float("nan"), float("inf"), float("-inf")])
+def test_the_score_refuses_a_leak_without_a_usable_size(scored, capsys, size):
+    command = change_case(scored, 2, tonnes_per_hour=size)
+    with pytest.raises(SystemExit, match="case 2 of the pick is a leak without a usable size"):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("size", ["missing", None])
+def test_the_score_needs_no_size_of_a_day_without_a_leak(scored, size):
+    methods = pl.score(*scored)["methods"]
+    change_case(scored, 8, tonnes_per_hour=size)
+    assert pl.score(*scored)["methods"] == methods
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"case": "3"}, "the pick has a case twice"),
+    *(({"leak": leak}, "the leak label of case 2 in the pick is not true or false")
+      for leak in (None, 1, 0, "True", "false", "")),
+])
+def test_the_score_refuses_a_damaged_pick(scored, changes, message):
+    command = change_case(scored, 2, **changes)
+    saved = json.loads(scored[1].read_text())
+    del saved["results"]["2"]  # so that only the pick is wrong
+    scored[1].write_text(json.dumps(saved))
+    with pytest.raises(SystemExit, match=message):
+        pl.main(command)
+
+
+def score_text(scored, text):
+    """The command to score a pick with this text, before any day was run."""
+    path, out = scored
+    path.write_text(text)
+    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    out.write_text(json.dumps({"pick": sha256, "engine": "e", "results": {}}))
+    return ["score", "--pick", str(path), "--results", str(out)]
+
+
+@pytest.mark.parametrize("old, new, name", [
+    ('"leak": true', '"leak": true, "leak": false', "leak"),
+    ('"cases": [', '"cases": [], "cases": [', "cases"),
+    ('"practice": false', '"practice": true, "practice": false', "practice"),
+])
+def test_the_score_refuses_a_pick_with_a_name_twice(scored, capsys, old, new, name):
+    command = score_text(scored, scored[0].read_text().replace(old, new, 1))
+    with pytest.raises(SystemExit, match=f'pick.json has "{name}" twice'):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("text, message", [
+    *((text, "pick.json is not a pick") for text in (
+        "[]", "null", '"cases"', "{}", '{"practice": false}',
+        *(f'{{"practice": false, "cases": {cases}}}' for cases in (
+            '""', "{}", "null", '"text"', '{"case": "0"}', "[[]]", "[null]")))),
+    ('{"practice": false, "cases": []}', "the pick has no cases"),
+])
+def test_the_score_refuses_a_pick_without_a_list_of_cases(scored, capsys, text, message):
+    command = score_text(scored, text)
+    with pytest.raises(SystemExit, match=message):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("practice", ["", "false", None, [], 0, 1, "missing"])
+def test_the_score_refuses_a_pick_with_an_unclear_practice(scored, capsys, practice):
+    pick = {**json.loads(scored[0].read_text()), "practice": practice}
+    command = score_text(scored, json.dumps({k: v for k, v in pick.items() if v != "missing"}))
+    with pytest.raises(SystemExit, match="practice in pick.json is not true or false"):
+        pl.main(command)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("practice", [None, 1])
+@pytest.mark.parametrize("days", [many_rows(), []])
+def test_every_pick_that_is_written_can_be_read(tmp_path, days, practice):
+    """Also one without cases: no place may be far enough away."""
+    lists = save_lists(tmp_path / "lists", **{"train" if practice else "test": days})
+    cases, sha256 = pl.pick(lists, tmp_path / "pick.json", practice=practice)
+    assert bool(cases) == bool(days)
+    picked, found = pl.read_pick(tmp_path / "pick.json")
+    assert picked == {"practice": bool(practice), "seed": pl.SEED, "cases": cases}
+    assert found == sha256
+    if not cases:
+        assert pl.run(tmp_path / "pick.json", sha256, tmp_path / "results.json") == 0
+
+
+def test_the_score_refuses_an_empty_file_name(scored, tmp_path, monkeypatch, capsys):
+    (tmp_path / "here").mkdir()
+    monkeypatch.chdir(tmp_path / "here")
+    with pytest.raises(SystemExit, match="choose a new name"):
+        save_score(scored, "")
+    assert capsys.readouterr().out == "" and not list(Path().iterdir())
+
+
+def test_the_score_says_when_another_version_gave_the_answers(scored, tmp_path, capsys):
+    """And it saves the version that gave them, not the one that counts them."""
+    path, answers = scored
+    saved, notes = json.loads(answers.read_text()), []
+    for engine in ("e", pl.engine_version()):
+        answers.write_text(json.dumps({**saved, "engine": engine}))
+        save_score(scored, tmp_path / "total.json")
+        assert json.loads((tmp_path / "total.json").read_text())["engine_sha256"] == engine
+        notes.append([line for line in capsys.readouterr().out.splitlines() if "version" in line])
+    assert notes == [["NOTE: another version of the engine gave these answers. The table says how "
+                      "that version did, not the code here now."], []]
+
+
+def test_an_earlier_score_is_replaced_in_one_step(scored, tmp_path):
+    out, link = tmp_path / "total.json", tmp_path / "link.json"
+    old = json.dumps({**pl.score(*scored), "pick_sha256": "other"})
+    out.write_text(old)
+    os.link(out, link)
+    save_score(scored, out)
+    assert json.loads(out.read_text()) == pl.score(*scored)
+    assert link.read_text() == old  # replaced, not written over
+
+
+def test_every_size_table_names_its_method(scored):
+    titles = [line.split("  ")[0] for line in pl.table(pl.score(*scored)).splitlines()
+              if line.startswith("LEAKS FOUND, ")]
+    assert titles == ["LEAKS FOUND, our maths", "LEAKS FOUND, UN network",
+                      "LEAKS FOUND, both say leak", "LEAKS FOUND, either says leak"]
+
+
+def test_nothing_judged_is_said_in_words():
+    total = pl.count([C, P])
+    assert total["percent_of_judged"] is None and total["judged"] == 0
+    assert total["percent"] == 0 and total["with_picture"] == 1
+    assert pl.count([P])["percent"] is None
+
+
 def test_the_commands(ready, tmp_path, capsys):
     world, path, sha256, out = ready
     lists = save_lists(tmp_path / "lists", test=many_rows())
@@ -853,3 +1390,27 @@ def test_the_commands(ready, tmp_path, capsys):
     assert "1 days have no answer yet" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="not the locked pick"):
         pl.main(["run", "--pick", str(path), "--sha256", "0", "--out", str(out)])
+
+
+@pytest.mark.parametrize("step", ["run", "score"])
+@pytest.mark.parametrize("case", ["missing", None, 0, 2, 1.5, True, [], ["2"], {}, {"id": "2"},
+                                  "", "  ", "\t\n"])
+def test_a_case_id_that_is_not_text_is_refused(scored, capsys, step, case):
+    path, out = scored
+    pick = json.loads(path.read_text())
+    pick["cases"][2]["case"] = case
+    if case == "missing":
+        del pick["cases"][2]["case"]
+    command = score_text(scored, json.dumps(pick))
+    new = path.with_name("new.json")
+    if step == "run":
+        sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+        command = ["run", "--pick", str(path), "--sha256", sha256, "--out", str(new)]
+    else:
+        command += ["--json", str(new)]
+    before = {p: p.read_bytes() for p in path.parent.iterdir() if p.is_file()}
+    with pytest.raises(SystemExit, match="pick.json has a case without a usable ID") as stopped:
+        pl.main(command)
+    assert str(stopped.value).startswith("error: ValueError: ")
+    assert capsys.readouterr().out == ""
+    assert {p: p.read_bytes() for p in path.parent.iterdir() if p.is_file()} == before

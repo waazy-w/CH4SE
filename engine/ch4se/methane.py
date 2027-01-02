@@ -3,8 +3,9 @@
 A weak leak can be missed. So can a real one that is hidden by ground that
 changed between the two days or by a small cloud or data gap, or one that starts
 more than about 100 m from the listed position. Changed ground can also look
-like a leak. The limits were set for 20 m pixels. A person must look at the
-pictures before anyone says there is a leak or that one is fixed.
+like a leak, and beside a small patch at the source it can be counted with it.
+The limits were set for 20 m pixels. A person must look at the pictures before
+anyone says there is a leak or that one is fixed.
 """
 
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from scipy import ndimage as ndi
 MIN_REFLECTANCE = 0.02         # darker than this in either band: bad pixel
 MAX_MASKED_NEAR_SOURCE = 0.30  # above this share unseen near or at the source: "unclear"
 MAX_MASKED_MAP = 0.50          # above this share masked in the whole map: "unclear"
-MAX_PLUME_MAP = 0.10           # a patch above this share of the map is no plume: "unclear"
+MAX_PLUME_MAP = 0.10           # more than this share of the map is no plume: "unclear"
 LEAK_MIN_PIXELS = 200          # a plume this large: "leaking"
 
 # "no_leak_seen" needs all of these. They catch days on which little could be
@@ -31,6 +32,9 @@ NO_LEAK_SEEN_MIN_SHOWING = 0.70   # share of the ground near the source that set
 
 THRESHOLD_NOISE = 2.0          # plume pixels are this many noise units below the median
 SOURCE_REACH_M = 100           # a plume must come this close to the source
+MAX_GAP_M = 60                 # patches this close to the one at the source count too, if
+                               # both have NO_LEAK_SEEN_MAX_PIXELS. Set by hand on one day
+                               # of one site.
 NEAR_SOURCE_M = 500            # radius for masked_near_source and hidden_drop
 
 
@@ -101,7 +105,12 @@ def _unseen(valid, row, col, radius):
 
 
 def find_plume(signal, pixel_m=20, source=None) -> Plume:
-    """The largest patch of low signal that reaches the source.
+    """The largest patch of low signal that reaches the source, and those close to it.
+
+    If that patch has at least 20 pixels, every other patch of at least 20
+    pixels within 60 m of it is counted too, but not patches that are only close
+    to an added one. So changed ground beside a small patch at the source can be
+    counted as well.
 
     source is (row, col), by default the centre of the map. pixel_m is the
     width of a pixel in metres. The 3x3 filter and judge's pixel counts do not
@@ -141,6 +150,10 @@ def find_plume(signal, pixel_m=20, source=None) -> Plume:
     pixels, length, strength, bearing = 0, 0.0, 0.0, None
     if reaching.size:
         mask = labels == reaching[np.argmax(sizes[reaching])]
+        if mask.sum() >= NO_LEAK_SEEN_MAX_PIXELS:
+            close = ndi.distance_transform_edt(~mask) <= MAX_GAP_M / pixel_m
+            near = np.unique(labels[close & (labels > 0)])
+            mask = np.isin(labels, near[sizes[near] >= NO_LEAK_SEEN_MAX_PIXELS])
         pixels = int(mask.sum())
         length = float(dist[mask].max() * pixel_m)
         strength = float((signal[mask].mean() - med) / noise)

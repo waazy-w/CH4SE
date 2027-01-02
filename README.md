@@ -28,11 +28,11 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
 3. **Check the shape.** Does a large patch reach the source? The answer is "leaking", "no leak seen" or "unclear".
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
-5. **Ask a neural network.** A network trained by the UN looks at the same two days and raises an alarm or not. For now this is a separate step, so the website shows no AI result yet.
+5. **Ask a neural network.** If its extra packages are installed, a network trained by the UN looks at the same two days and, when it can, raises an alarm or not. An alarm never makes a result "leaking", but it turns "no leak seen" into "unclear".
 
 The website then shows the photo, the methane picture and the result. Days we have not checked show only a photo.
 
-**Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools ([see below](#how-we-used-ai)), we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
+**Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools, we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
 **Where it stands.** The website has one leak so far, the one above. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
@@ -73,10 +73,12 @@ cd CH4SE/engine
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/
+python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/ --data /tmp/ch4se-test
 ```
 
-It should say `leaking` and save the pictures in `data/images/`. It also warns that the size packages could not be loaded and says `no size`. This is expected with the basic install. To see them on the website, go to the main folder and start a small server:
+With the basic install it should say `leaking` and save the pictures in `/tmp/ch4se-test/images/`. It warns that the size and AI packages could not be loaded, and says `no size`. This is expected.
+
+The website shows the stored results in `data/`, not this test scan. To see the website, go to the main folder and start a small server:
 
 ```bash
 cd ..
@@ -97,7 +99,3 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 - **Method:** Varon et al., [High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations](https://amt.copernicus.org/articles/14/2771/2021/), 2021. Wind errors: [Varon et al., 2018](https://amt.copernicus.org/articles/11/5673/2018/).
 
 Our own code is under the [MIT licence](LICENSE). That does not cover the images, data, map or network above.
-
-## How we used AI
-
-AI tools did much of the work. Claude (Claude Code) wrote most of the engine code and its tests, helped plan, checked the work and helped write this page. Codex wrote most of the website code, and [this list](web/AI-use.md) says which parts. The team made the decisions.
