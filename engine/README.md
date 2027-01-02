@@ -195,7 +195,8 @@ Every scan also asks the AI detector, which needs its own packages:
   2C with known angles, the scan stops with an error and saves nothing, because
   the leak size needs the wind too. And if the day already has a score or a size,
   and the new one is missing only because something failed (packages, weights, a
-  download), the scan stops with an error and keeps the old result.
+  download), the scan stops with an error and keeps the old result. An empty
+  `--data` folder has no old result.
 
 A person must check every alarm (see "AI detector").
 

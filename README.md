@@ -73,10 +73,12 @@ cd CH4SE/engine
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/
+python -m ch4se.scan --id hassi-messaoud-2019 --name "Hassi Messaoud, Algeria" --lat 31.6585 --lon 5.9053 --date 2019-11-20 --clean 2019-10-06 --source-url https://amt.copernicus.org/articles/14/2771/2021/ --data /tmp/ch4se-test
 ```
 
-With the basic install it should say `leaking` and save the pictures in `data/images/`. It warns that the size and AI packages could not be loaded, and says `no size`. This is expected. But if `data/leaks.json` already has an AI score for this day, the basic install stops with an error and keeps the old result. To see the website, go to the main folder and start a small server:
+With the basic install it should say `leaking` and save the pictures in `/tmp/ch4se-test/images/`. It warns that the size and AI packages could not be loaded, and says `no size`. This is expected.
+
+The website shows the stored results in `data/`, not this test scan. To see it, go to the main folder and start a small server:
 
 ```bash
 cd ..
