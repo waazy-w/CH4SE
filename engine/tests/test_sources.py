@@ -939,6 +939,11 @@ def test_readme_gives_the_credits_that_the_licences_ask_for(path):
                  "Contains information licensed under the Open Government Licence – Canada",
                  "Fuente: INEGI, Censo Nacional de Gobiernos Municipales y Delegacionales 2017",
                  "[Global Plastic Watch](https://www.globalplasticwatch.org/)",
+                 "Its own [files](https://github.com/earthrise-media/plastics) are [CC BY-NC 4.0]"
+                 "(https://creativecommons.org/licenses/by-nc/4.0/), non-commercial. "
+                 "Climate TRACE gives the data on as CC BY 4.0.",
+                 "Source: European Environment Agency (EEA), European Pollutant Release and Transfer "
+                 "Register (E-PRTR)",
                  "Global Energy Monitor, [Global Coal Mine Tracker]"
                  "(https://globalenergymonitor.org/projects/global-coal-mine-tracker), August 2026 release",
                  "[Natural Earth](https://www.naturalearthdata.com/)",

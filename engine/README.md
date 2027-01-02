@@ -481,16 +481,21 @@ names and rounded the positions:
   Runyan, Wu, Scheinwald et al. (2026), RMI and WattTime.
 - Climate TRACE took every landfill from other lists: SINIR (Brazil, 3,886
   landfills), OpenStreetMap (3,373), INEGI (Mexico, 2,137), LMOP and GHGRP of the US
-  EPA (1,831 and 1,229), GPW, which is Global Plastic Watch (1,642), E-PRTR (Europe,
-  1,027), Waste Atlas (272), GHGRP of Canada (117) and CATF (2). Some are on two or three
+  EPA (1,831 and 1,229), GPW, which is Global Plastic Watch (1,642), E-PRTR of the
+  European Environment Agency (1,027), Waste Atlas (272), GHGRP of Canada (117) and CATF (2). Some are on two or three
   of them. One more landfill has only its outline from OpenStreetMap.
 - Mexico: Fuente: INEGI, Censo Nacional de Gobiernos Municipales y Delegacionales 2017
   ([terms](https://www.inegi.org.mx/inegi/terminos.html)). Climate TRACE and we changed
   the data, and INEGI has not approved this list.
 - Canada: Contains information licensed under the Open Government Licence – Canada
   ([licence](https://open.canada.ca/en/open-government-licence-canada)).
+- Europe: Source: European Environment Agency (EEA), European Pollutant Release and
+  Transfer Register (E-PRTR). Climate TRACE and we changed the data.
 - [Global Plastic Watch](https://www.globalplasticwatch.org/) (2021) found 1,642 of the
-  landfills in satellite images.
+  landfills in satellite images. Its own
+  [files](https://github.com/earthrise-media/plastics) are
+  [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), non-commercial.
+  Climate TRACE gives the data on as CC BY 4.0.
 - `sources.csv` contains information from
   [OpenStreetMap](https://www.openstreetmap.org/copyright)
   (© OpenStreetMap contributors, 3,374 landfills), which is made available here under
