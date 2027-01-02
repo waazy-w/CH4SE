@@ -1,8 +1,9 @@
 # How well does our leak finder do?
 
 The UN's network found a bit more than half of the listed leaks, and most of the
-big ones (5 tonnes of methane an hour or more). Our own maths finds few: under
-5 tonnes an hour it found 0 of 16 leaks in test 1 and 1 of 22 in test 2.
+big ones (5 tonnes of methane an hour or more). Before
+[the engine change](#the-newer-engine), our own maths found few: under 5 tonnes
+an hour it found 0 of 16 leaks in test 1 and 1 of 22 in test 2.
 
 We asked both about past days, and compared the answers with the UN's lists.
 Each question was about one place on one past day. Each day is listed with a leak
@@ -24,9 +25,9 @@ without a leak. "Can't tell" counts as no alarm.
 
 ## The newer engine
 
-Since 2 January 2027 the engine also joins patches of at least 20 pixels that lie
-within 60 m of the patch at the source. Before running it, we fixed this rule and
-the pass mark: at most one more false alarm than before.
+When the patch at the source has at least 20 pixels, the engine now also joins
+other patches of at least 20 pixels within 60 m of it. Before running it, we
+fixed this rule and the pass mark: at most one more false alarm than before.
 
 We ran it once on the same 125 days as tests 1 and 2 together (63 leak days, 62
 no-leak days), only with our own maths, without the UN's network.
@@ -64,7 +65,8 @@ places the network learned from.
 - "No leak" in the UN's list does not prove that there was none.
 - About half of the test days had a leak. In real use far fewer do, so a much
   larger share of the alarms will be false.
-- The numbers of days are small. Do not add the two tests together.
+- The numbers of days are small. Add the two tests together only to compare
+  before with after.
 - The first table is from before the change in "The newer engine". The results
   after that change are in that section.
 - A person must check every alarm.
