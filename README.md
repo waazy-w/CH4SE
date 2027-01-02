@@ -36,9 +36,11 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 **Where it stands.** The website has three places. At the one above, our code says `leaking` on 4 of 18 days. The two newer places are near Zallaq in Bahrain and south of Midkiff in Texas, with one day each in 2024. Our code says `leaking` on one and `unclear` on the other. Checks don't start by themselves. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
-**Where the newer places come from.** We did not discover them. The UN observatory's [published list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) shows a leak at each of them on that day. Our tool scanned 20 places from that list. We kept the two where the streak in the methane picture is easiest to see. AI agents looked at the pictures. No person has confirmed them yet. Because we picked these places, they say nothing about how often our tool is right. The [test results](#how-well-it-works) do.
+**Where the newer places come from.** We did not discover them. The UN observatory's [published list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) shows a leak at each of them on that day. Our tool scanned 20 places from that list. We kept the two where the streak in the methane picture is easiest to see. AI agents looked at the pictures. No person has confirmed them yet. Because we picked these places, they say nothing about how often our tool is right. The [test results](#how-well-it-works) do. They are not fully separate from these places: Midkiff is also one of the 33 places in the test, on two other days.
 
-Not everything bright in these two methane pictures is methane: in Bahrain the bright dots are probably something else, and in Texas the straight line beside the streak is a road and the half circles are farmland.
+Not everything bright in these two methane pictures is methane: in Bahrain the bright dots are probably something else, and in Texas the straight line beside the streak is a road and the half circles are farmland. Part of the Texas streak itself, 189 of its 685 pixels, runs along a dirt track. The pictures do not settle whether that part is methane.
+
+The `leaking` in Texas depends on the clean day. We tried four days in 2024 when the UN's list shows no leak. Two gave `leaking`: 9 August, the one we use, and 19 August. Two gave `no_leak_seen`: 30 June and 15 July. So this result is weaker than one that holds with every clean day.
 
 ## How well it works
 
@@ -65,7 +67,7 @@ We ran 65 checks at 33 places across 54 dates in 2024. A check is one place on o
 - **"No leak seen" does not mean there is no leak.**
 - **The size is always a range,** and the real number can still be outside it. The leak above has no size on 20 November: the wind was too light.
 - **Our own check is tuned on very little.** We set its limits by hand, mostly on the Algerian place above.
-- **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test and says nothing about accuracy.
+- **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test and says nothing about accuracy. Its high score at Zallaq may be flattering too: three places it was trained on are within 5 km, the nearest about 3.3 km away.
 
 ## Run it
 

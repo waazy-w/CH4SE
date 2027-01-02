@@ -389,8 +389,8 @@ Limits:
 - In `ch4se.scan`, only our own maths can make a result `leaking`. The network's
   alarm never does. So "UN network", "both" and "either" are not what a scan
   reports as `leaking`.
-- "Our maths" can differ from a scan too. For a scan, a person chooses the clean
-  day. This test picks that day itself.
+- "Our maths" can differ from a scan too. For a scan, whoever starts it chooses
+  the clean day, by hand or with a program. This test picks that day itself.
 - Three pairs of places are only 1.6 to 2 km apart, so the places are not fully
   independent.
 - The UN marked 64 of the 65 picked days as clear, so the test says little about
