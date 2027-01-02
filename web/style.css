@@ -54,8 +54,11 @@ p { color: var(--muted); margin: 12px 0 24px }
   body:has(article[hidden]) {
     display: flex; flex-direction: column; min-height: 100svh;
   }
-  body:has(article[hidden]) header { padding: clamp(14px, 2.3vh, 27px) 0 }
-  body:has(article[hidden]) .logo { font-size: clamp(26px, 2.45vw, 40px) }
+  /* Keep the wordmark stationary when search gives way to the back link. */
+  html { scrollbar-gutter: stable }
+  body header { padding: clamp(14px, 2.3vh, 27px) 0 }
+  .logo { font-size: clamp(26px, 2.45vw, 40px); view-transition-name: wordmark }
+  #back { display: flex; align-items: center; min-height: 44px }
   body:has(article[hidden]) main { display: flex; flex: 1; padding: 0 }
   body:has(article[hidden]) .imagery-credit { text-align: right }
 }
@@ -89,7 +92,9 @@ p { color: var(--muted); margin: 12px 0 24px }
 #results button { background: transparent; display: block; width: 100%; border: none; text-align: left; padding: 9px 12px; border-radius: 3px }
 #results small { display: block; color: var(--muted) }
 #results button:hover, #results button:focus { background: var(--hover) }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 300ms; animation-timing-function: ease-in-out }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: ease-out }
+::view-transition-old(wordmark) { display: none }
+::view-transition-new(wordmark) { animation: none; mix-blend-mode: normal }
 
 .pin { width: 44px; height: 44px; display: grid; place-items: center }
 /* A marker on the far side of the globe must not intercept clicks. */
@@ -122,7 +127,7 @@ figcaption { margin-top: 10px; font-weight: 600; font-size: 16px }
 #layers, #loading { display: grid; place-items: center }
 #layers > div, #loading { position: absolute; inset: 0; overflow: hidden }
 #layers img { transform: var(--view); user-select: none }
-#loading { background: #1d2225; font-size: 16px; animation: appear .3s ease-in both }
+#loading { background: #1d2225; font-size: 16px; animation: appear 150ms ease-out both }
 #scene[aria-busy=true] { background: #1d2225 }
 @keyframes appear { from { opacity: 0 } to { opacity: 1 } }
 #control {
@@ -356,10 +361,34 @@ html:has(#directory[open]) { overflow: hidden }
 .globe-credit a:hover { text-decoration: underline }
 .legend span { display: inline-flex; align-items: center; gap: 7px; color: inherit }
 .legend span::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--marker) }
-@media (prefers-reduced-motion: no-preference) {
-  #directory[open] { animation: menu-in 180ms ease-out }
-  #directory[open]::backdrop { animation: appear 180ms ease-out }
-  button, select, a { transition: background-color 150ms, color 150ms, border-color 150ms }
+@media screen and (prefers-reduced-motion: no-preference) {
+  button, select, a:where(:not(.pin)), input, summary, #status, .pin::before, .maplibregl-ctrl-top-right {
+    transition: background-color 140ms, color 140ms, border-color 140ms, box-shadow 140ms, opacity 140ms;
+  }
+  #directory, #directory::backdrop, #results {
+    transition: opacity 150ms ease-out, translate 150ms ease-out,
+      display 150ms allow-discrete, overlay 150ms allow-discrete;
+  }
+  #directory:not([open]), #results[hidden] { opacity: 0; translate: 0 5px; pointer-events: none }
+  #directory:not([open])::backdrop { opacity: 0; pointer-events: none }
+  @starting-style {
+    #directory[open], #results:not([hidden]) { opacity: 0; translate: 0 5px }
+    #directory[open]::backdrop { opacity: 0 }
+  }
+  @supports not (transition-behavior: allow-discrete) {
+    #directory[open] { animation: menu-in 150ms ease-out }
+    #results:not([hidden]) { animation: appear 150ms ease-out }
+  }
+  #reset, #area:not(:empty), #offline, #meaning[open] p,
+  .pin span, #timeline button:is(:hover, :focus-visible)::after { animation: appear 140ms ease-out }
+  #timeline button::before { transition: outline-color 140ms, background-color 140ms }
+  #layers img { transition: transform 160ms ease-out }
+  #scene:active #layers img { transition: none }
+  #date-slider::-webkit-slider-thumb { transition: opacity 130ms }
+  #date-slider::-moz-range-thumb { transition: opacity 130ms }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading { animation: none }
 }
 @keyframes menu-in { from { opacity: 0; transform: translateY(9px) } }
 #home #browse:hover, #dismiss:hover, #print:hover, select:enabled:hover, .dates button:enabled:hover {
@@ -444,8 +473,11 @@ html:has(#directory[open]) { overflow: hidden }
   #date-label:has(+ select:enabled) { display: none }
   #day:enabled { padding-inline: 4px; font-size: 16px }
 }
-@media (prefers-reduced-motion: no-preference) { article:not([hidden]) { animation: sighting-in 260ms ease-out } }
-@keyframes sighting-in { from { opacity: .55 } }
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports not (view-transition-name: wordmark) {
+    #home, article { animation: appear 180ms ease-out }
+  }
+}
 #timeline [data-state=archive]::before { box-sizing: border-box; border: 1.5px solid currentColor; background: transparent }
 #archive-summary, #credit { font-size: 14px; margin: 6px 0; color: var(--muted) }
 #archive-summary::before { content: '○'; margin-right: 6px }
