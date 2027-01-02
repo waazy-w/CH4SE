@@ -327,8 +327,9 @@ The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
 [dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
 Their licence, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/),
 does not fit the MIT licence of our code, so the full lists stay out of this
-repository. Only the two newer places on the website, with one leak day each, come
-from them. The [main README](../README.md#credits-and-licences) credits them.
+repository. Only the two newer places on the website, with one leak day each and a
+few no-leak days, come from them. The
+[main README](../README.md#credits-and-licences) credits them.
 
 Keep the lists, and the pick and answer files made from them, in a folder outside
 this repository. The tool refuses to save inside any git folder. Inside this
