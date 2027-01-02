@@ -252,7 +252,11 @@ dd { margin: 0; font-weight: 600 }
 }
 #browse:disabled { opacity: .55; cursor: default }
 #browse span { font-family: system-ui; font-size: .92em }
-.history { width: min(100%, 452px); font-size: clamp(16px, 1.1vw, 19px); text-align: left }
+.history { width: min(100%, 640px); font-size: clamp(16px, 1.22vw, 21px); text-align: left }
+@media screen {
+  .history { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 2px }
+  .heading h1 { line-height: 1.03 }
+}
 .history-heading, .date-actions { display: flex; justify-content: space-between; align-items: center }
 .history button { border: 0; background: none; color: #d4dbe6; padding: 0; min-height: 36px }
 .history button:disabled { opacity: .4; cursor: default }
@@ -362,7 +366,10 @@ html:has(#directory[open]) { overflow: hidden }
 }
 @media screen and (min-width: 801px) {
   .heading h1, .history { margin-top: auto }
-  .legend { padding-left: 1.65vw }
+  .history { width: min(100%, clamp(360px, 36vw, 640px)); row-gap: clamp(6px, 1.15vh, 14px) }
+  .history .date-field { margin-left: clamp(0px, 5vw - 48px, 40px) }
+  #jump-leak button { width: clamp(44px, 4.2vw, 76px) }
+  .legend { padding: 12px 0 clamp(10px, 1.6vh, 20px) 1.65vw; column-gap: clamp(24px, 3.2vw, 64px) }
 }
 .globe-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
 .globe-credit a { text-decoration: none }
@@ -407,6 +414,13 @@ html:has(#directory[open]) { overflow: hidden }
   #last { margin: 0 }
   #print { float: none; margin-bottom: 14px }
   .globe-credit { margin: 0; width: 100%; font-size: 14px }
+}
+@media screen and (min-width: 371px) and (max-width: 800px) {
+  .legend { column-gap: min(5vw, 28px) }
+}
+@media screen and (max-width: 800px) and (min-height: 830px) {
+  .heading { gap: min(2.15svh, 22px) }
+  .history { row-gap: min(.8svh, 9px) }
 }
 @media (max-width: 660px) {
   header { gap: 10px }
