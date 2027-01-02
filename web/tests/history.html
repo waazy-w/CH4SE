@@ -16,10 +16,15 @@ function test() {
   get('home').hidden = false;
   const hit = {date: '2024-02-29', status: 'leaking'};
   const revisit = {date: '2024-03-02', status: 'unclear'};
-  const site = {name: 'Revisited', checks: [revisit, hit], archive: [{date: '2024-04-01'}]};
-  const second = {name: 'Second', checks: [{date: '2024-03-29', status: 'leaking'}]};
+  const site = {name: 'Revisited', lat: 31, lon: 5, checks: [revisit, hit], archive: [{date: '2024-04-01'}]};
+  const second = {name: 'Second', lat: 32, lon: -102, checks: [{date: '2024-03-29', status: 'leaking'}]};
   const third = {name: 'Third', checks: [{date: '2024-03-29', status: null}]};
   const view = w.setupHistory([site, second, third], '2024-06-01');
+  const initialCenter = w.worldView().center;
+  function checkCenter() {
+    const center = w.worldView().center;
+    check(center[0] === initialCenter[0] && center[1] === initialCenter[1], 'Timeline moved the globe');
+  }
   const pin = document.createElement('a');
   pin.append(document.createElement('small'));
   view.attach(site, pin);
@@ -28,6 +33,7 @@ function test() {
   check(pin.hidden && !view.visible.size && get('browse').disabled, 'Empty window still shows older sites');
   check(get('period-summary').textContent.includes('No checks'), 'Empty window needs a data gap label');
   get('earlier-leak').click();
+  checkCenter();
   check(get('end-date').value === '2024-03-29', 'Previous detection');
   check(view.selected(site) === hit && pin.dataset.state === 'leaking', 'Day 30 or earlier leak hidden by revisit');
   check(view.selected(third).status === null && view.visible.size === 3, 'Unknown check missing');
@@ -41,6 +47,7 @@ function test() {
   get('end-date').dispatchEvent(new w.Event('change'));
   check(!view.visible.size && pin.hidden, 'Photo without a check counted');
   get('first-date').click();
+  checkCenter();
   check(view.visible.size === 1 && view.selected(site) === hit, 'Included a later check');
   check(get('first-date').textContent === '2024' && !get('first-date').hasAttribute('aria-label'),
     'First check needs the visible year as its name');
@@ -51,6 +58,7 @@ function test() {
   check(w.document.activeElement === slider, 'Keyboard focus lost at the last detection');
   check(view.selected(second) === second.checks[0], 'Next detection');
   get('all-dates').click();
+  checkCenter();
   check(!view.selected(site) && view.visible.get(site) === revisit && !pin.hidden, 'Reset');
   check(!get('end-date').value && slider.getAttribute('aria-valuetext') === 'All dates',
     'Reset should clear the selected date');
