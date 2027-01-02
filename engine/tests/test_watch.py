@@ -911,7 +911,8 @@ def test_two_results_for_one_day_are_a_broken_file(world):
     world.plumes = {1}
     run(world)
     path, good = world.data / watch.RESULTS, stored(world)["a"]
-    path.write_text(json.dumps([good, {**good, "status": "no_leak_seen"}]))
+    other = {**good, "own_status": "unclear", "status": "unclear"}  # a good row on its own
+    path.write_text(json.dumps([good, other]))
     before = path.read_bytes()
     run(world, code="is broken, so it was left alone")
     assert path.read_bytes() == before
