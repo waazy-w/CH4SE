@@ -224,9 +224,9 @@ leak that was there, and how often does it raise a false alarm?
 The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
 `test.csv` in the same
 [dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
-Their licence does not allow them in this repository, so keep the lists and
-everything made from them in a folder outside it. The tool refuses to save
-inside any git folder. Inside this folder, with the AI packages installed:
+Their licence does not allow them in this repository, so keep the lists, and the
+pick and answer files made from them, in a folder outside it. The tool refuses to
+save inside any git folder. Inside this folder, with the AI packages installed:
 
     python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
     python -m ch4se.past_leaks run --pick FOLDER/pick.json --sha256 HASH --out FOLDER/answers.json

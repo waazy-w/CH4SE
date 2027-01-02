@@ -4,8 +4,13 @@ The UN's network found a bit more than half of the listed leaks, and most of the
 big ones (5 tonnes of methane an hour or more). Our own maths finds few: under
 5 tonnes an hour it found 0 of 16 leaks in test 1 and 1 of 22 in test 2.
 
-We asked both about past days at one place each, and compared the answers with
-the UN's lists. Each day is listed with a leak or without one.
+We asked both about past days, and compared the answers with the UN's lists.
+Each question was about one place on one past day. Each day is listed with a leak
+or without one.
+
+Test 1 was run with the `past_leaks.py` tool in this repo. Test 2 used extra
+scripts that are not in this repo, so test 2 can't be repeated from the repo
+alone.
 
 | Test | Who answered | Leaks found | 5 t/h or more | False alarms | Can't tell (leak / no-leak days) |
 |---|---|---|---|---|---|
@@ -28,7 +33,8 @@ neither.
 
 Giving the network several earlier days did not reach test 2. In a practice test
 on 40 other days, its best version found 11 of 20 leaks instead of 12, with the
-same false alarms (1 of 20).
+same false alarms (1 of 20). All 40 of those days are at places within 5 km of
+places the network learned from.
 
 ## What these numbers do not show
 
