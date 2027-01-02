@@ -250,7 +250,6 @@ dd { margin: 0; font-weight: 600 }
   color: var(--text); border: 1px solid var(--edge); padding: 0 22px; height: clamp(46px, 3.4vw, 60px);
   font-size: clamp(18px, 1.4vw, 24px); white-space: nowrap;
 }
-#browse:enabled:hover { background: #dedfdf }
 #browse:disabled { opacity: .55; cursor: default }
 #browse span { font-family: system-ui; font-size: .92em }
 .history { width: min(100%, 452px); font-size: clamp(16px, 1.1vw, 19px); text-align: left }
@@ -372,7 +371,7 @@ html:has(#directory[open]) { overflow: hidden }
   button, select, a { transition: background-color 150ms, color 150ms, border-color 150ms }
 }
 @keyframes menu-in { from { opacity: 0; transform: translateY(9px) } }
-#home #browse:hover, #dismiss:hover, #print:hover, select:enabled:hover, .dates button:enabled:hover {
+#browse:enabled:hover, #dismiss:hover, #print:hover, select:enabled:hover, .dates button:enabled:hover {
   background: var(--hover); border-color: var(--focus);
 }
 #timeline button:is(:hover,:focus-visible)::after {
@@ -473,4 +472,11 @@ html:has(#directory[open]) { overflow: hidden }
   #magnify button { width: 44px; height: 44px }
   #archive-summary, #last { line-height: 1.35 }
   .details { gap: 4px 12px }
+}
+
+@media print {
+  /* The caption identifies the printed view. Keep controls off the photo. */
+  #control, #magnify { display: none }
+  article figure { break-inside: avoid; width: min(100%, 44vh); align-self: center }
+  #timeline button::before { print-color-adjust: exact }
 }
