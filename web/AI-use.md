@@ -18,3 +18,4 @@
 - Codex adapted the Earth at night prototype for desktop and phone, including the globe layout and a static view made from the same night imagery while the map loads.
 - Codex tested damaged site records and stalled map requests, fixed marker visibility, touch controls and printing, and adjusted Pacific search views using Natural Earth data. The initial views for Kiribati and the US Minor Outlying Islands focus on Tarawa and Midway Atoll respectively.
 - Codex added a warning when regional maps fail to load and checked that the homepage prints on one page with readable map notes and credits on Letter and A4 paper.
+- Codex added and tested a 30-day map slider and shortcuts between the last detection and the latest check at a site.
