@@ -16,3 +16,4 @@
 - Codex replaced the divider with Normal and Infrared controls and added directional slides between satellite dates.
 - Codex integrated NASA’s 2016 Black Marble night lights into the zoomable MapLibre globe and updated typography, controls and markers.
 - Codex adapted the Earth at night prototype for desktop and phone, including the globe layout and a static view made from the same night imagery while the map loads.
+- Codex tested damaged site records and stalled map requests, fixed marker visibility, touch controls and printing, and adjusted Pacific search views using Natural Earth data. The initial views for Kiribati and the US Minor Outlying Islands focus on Tarawa and Midway Atoll respectively.

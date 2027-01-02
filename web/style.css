@@ -41,7 +41,7 @@ p { color: #555; margin: 12px 0 24px }
 #map { position: absolute; inset: 0; background: var(--space); font-family: inherit }
 /* A pin-free view of the same NASA globe covers startup and WebGL failures. */
 #map:not(.ready) { background: var(--space) url("night/globe.jpg") center / contain no-repeat }
-#map:not(.ready) .maplibregl-canvas-container { opacity: 0 }
+#map:not(.ready) .maplibregl-canvas { opacity: 0 }
 #map-tools { width: clamp(230px, 21vw, 385px) }
 #search { position: relative }
 #query {
@@ -204,9 +204,8 @@ dd { margin: 0; font-weight: 600 }
 #map .maplibregl-ctrl-group button { width: 38px; height: 38px; border-radius: 0 }
 #map .maplibregl-ctrl-attrib a { color: inherit }
 #map .maplibregl-ctrl-attrib-inner { display: block }
-.map-frame:has(#reset[hidden]):not(:hover, :focus-within) .maplibregl-ctrl-top-right { opacity: 0 }
-@media (hover: none) {
-  .map-frame:has(#reset[hidden]):not(:focus-within) .maplibregl-ctrl-top-right { visibility: hidden }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .map-frame:has(#reset[hidden]):not(:hover, :focus-within) .maplibregl-ctrl-top-right { opacity: 0 }
 }
 #browse {
   display: inline-flex; align-items: center; gap: 18px; background: #fbf9f4;
@@ -324,6 +323,13 @@ html:has(#directory[open]) { overflow: hidden }
   main { padding-block: 20px }
 }
 @media print {
+  #home { grid-template-columns: 1fr; grid-template-rows: auto 440px auto }
+  #map { inset: 50% auto auto 50%; transform: translate(-50%, -50%) scale(var(--print-scale, 1)) }
+  .heading { align-items: center; padding: 5mm 0; gap: 3mm }
+  .heading h1 { font-size: 30pt }
+  .heading p, .night-credit { color: #171717 }
+  .pin::before, .legend span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  #map-tools, #browse, #reset, #map .maplibregl-ctrl-top-right { display: none }
   #paper h2, #paper h3 { break-after: avoid }
   #paper figure, #paper p { break-inside: avoid }
   #paper figcaption { font-size: 10pt }

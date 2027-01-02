@@ -109,6 +109,11 @@ function nightMap(_, style) {
   return style;
 }
 
+function hasLocation({ lat, lon }) {
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 &&
+    Number.isFinite(lon) && Math.abs(lon) <= 180;
+}
+
 function buildMap(sites) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
@@ -116,15 +121,24 @@ function buildMap(sites) {
     map = new maplibregl.Map({
       container: 'map',
       ...worldView(),
+      // Project pins on the globe even if the regional style never arrives.
+      style: nightMap(null, {
+        version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }]
+      }),
       minZoom: -1, renderWorldCopies: false, attributionControl: false
     });
-    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: nightMap });
+    // The load event waits for every visible tile. The first frame does not.
+    map.once('render', () => {
+      $('#map').classList.add('ready');
+      map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: nightMap });
+    });
     // Keep the map credit visible even when the vector source is out of view.
     map.addControl(new maplibregl.AttributionControl({
       compact: false, customAttribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a>'
     }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     for (const site of sites) {
+      if (!hasLocation(site)) continue;
       const pin = document.createElement('a');
       pin.href = '#' + encodeURIComponent(site.id);
       pin.className = 'pin';
@@ -144,6 +158,20 @@ function buildMap(sites) {
     map.on('resize', () => {
       if (!$('#home').hidden && $('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
     });
+    // Scale the existing frame and its pins together. A canvas resize can
+    // otherwise leave the printout one frame behind the marker positions.
+    window.addEventListener('beforeprint', () => {
+      if ($('#home').hidden) return;
+      const globe = $('#map');
+      const { clientWidth, clientHeight } = globe;
+      globe.style.width = clientWidth + 'px';
+      globe.style.height = clientHeight + 'px';
+      globe.style.setProperty('--print-scale', Math.min(600 / clientWidth, 440 / clientHeight));
+    });
+    window.addEventListener('afterprint', () => {
+      const globe = $('#map');
+      for (const property of ['width', 'height', '--print-scale']) globe.style.removeProperty(property);
+    });
     map.on('movestart', event => {
       if (event.originalEvent) {
         $('#reset').hidden = false;
@@ -159,10 +187,7 @@ function buildMap(sites) {
     map.on('error', event => {
       if (!event.tile && !map.getStyle()?.layers?.length) $('#offline').hidden = false;
     });
-    map.on('load', () => {
-      $('#map').classList.add('ready');
-      $('#offline').hidden = true;
-    });
+    map.on('load', () => { $('#offline').hidden = true; });
   } catch {
     $('#offline').hidden = false;
   }
@@ -642,7 +667,12 @@ function setupSearch(sites) {
 async function load() {
   const response = await fetch('../data/leaks.json');
   if (!response.ok) throw new Error(response.status);
-  const sites = (await response.json()).filter(site => site.checks?.length);
+  const sites = (await response.json()).filter(site => {
+    if (typeof site?.id !== 'string' || !site.id || typeof site.name !== 'string' ||
+        !Array.isArray(site.checks)) return false;
+    site.checks = site.checks.filter(check => isDate(check?.date));
+    return site.checks.length > 0;
+  });
   if (!sites.length) {
     $('#message').textContent = 'No satellite checks yet.';
     return;
@@ -708,7 +738,7 @@ async function load() {
     $('#results').hidden = true;
     $('#query').value = '';
     map?.stop();
-    if (motion && site && map?.getStyle()?.layers?.length && !$('#home').hidden) {
+    if (motion && site && hasLocation(site) && map?.getStyle()?.layers?.length && !$('#home').hidden) {
       previousView ??= { center: map.getCenter(), zoom: map.getZoom() };
       // Start fetching the selected pair while the camera is moving.
       const ordered = [...site.checks].sort((a, b) => b.date.localeCompare(a.date));
