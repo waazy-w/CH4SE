@@ -166,7 +166,8 @@ stored value are the same. Use `--data` for another folder and `--tile` to pick 
 satellite tile. If `leaks.json` has two checks for that place and day, nothing
 changes until you keep only one.
 
-When the result is `leaking`, it also looks up the wind and saves the leak size:
+Every scan looks up the wind, as the AI detector needs it. When the result is
+`leaking`, it also saves the leak size:
 
 - `tonnes_low`, `tonnes_per_hour` and `tonnes_high`: the range and its middle
 - `size_note`: the warning to show next to the size. If there is no size, it
@@ -190,11 +191,11 @@ Every scan also asks the AI detector, which needs its own packages:
 - `confidence` is `null` when the detector could not judge, for example without
   its packages, without wind data or with cloud in the way. The scan still
   finishes and prints a warning that says why. There are two exceptions. If the
-  wind lookup itself fails and the result is `leaking`, the scan stops with an
-  error and saves nothing, because the leak size needs the wind too. And if the
-  day already has a score or a size, and the new one is missing only because
-  something failed (packages, weights, a download), the scan stops with an error
-  and keeps the old result.
+  wind lookup itself fails and the result is `leaking`, from Sentinel-2A, 2B or
+  2C with known angles, the scan stops with an error and saves nothing, because
+  the leak size needs the wind too. And if the day already has a score or a size,
+  and the new one is missing only because something failed (packages, weights, a
+  download), the scan stops with an error and keeps the old result.
 
 A person must check every alarm (see "AI detector").
 
@@ -302,9 +303,9 @@ Limits:
 
 - A leak counts as found (a "hit") if there is any alarm in the area. We do not
   compare the alarm with the outline that the UN drew.
-- `ch4se.scan` today uses only our own maths, and a person chooses the clean day.
-  So "UN network", "both" and "either" show what the network could add, not what
-  a scan gives now.
+- In `ch4se.scan`, the network's alarm never makes a result `leaking`, and a
+  person chooses the clean day. So "UN network", "both" and "either" are not what
+  a scan reports as `leaking`.
 - Three pairs of places are only 1.6 to 2 km apart, so the places are not fully
   independent.
 - The UN marked 64 of the 65 picked days as clear, so the test says little about
