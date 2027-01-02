@@ -173,7 +173,7 @@ When the result is `leaking`, it also looks up the wind and saves the leak size:
 
 For any other result all four are `null`. The size needs the packages in
 `requirements-size.txt` (see "Leak size"). Without them the scan still works, but
-saves no size.
+saves no size, and it never replaces a check that has one.
 
 Every scan also asks the AI detector, which needs its own packages:
 
@@ -187,9 +187,12 @@ Every scan also asks the AI detector, which needs its own packages:
   alarm never makes a result `leaking`, and no alarm never lowers `leaking`.
 - `confidence` is `null` when the detector could not judge, for example without
   its packages, without wind data or with cloud in the way. The scan still
-  finishes and prints a warning that says why. There is one exception: if the
+  finishes and prints a warning that says why. There are two exceptions. If the
   wind lookup itself fails and the result is `leaking`, the scan stops with an
-  error and saves nothing, because the leak size needs the wind too.
+  error and saves nothing, because the leak size needs the wind too. And if the
+  day already has a score or a size, and the new one is missing only because
+  something failed (packages, weights, a download), the scan stops with an error
+  and keeps the old result.
 
 A person must check every alarm (see "AI detector").
 

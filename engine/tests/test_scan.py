@@ -1061,6 +1061,111 @@ def test_when_the_ai_cannot_judge_the_scan_still_finishes(
     assert ("pip install -r requirements-ai.txt" in out.err) is (why == PACKAGES)
 
 
+FACTS = "no wind", "cloud"  # about the day or the picture, so another try gives the same
+FAILED = {name: case for name, case in CANNOT_JUDGE.items() if name not in FACTS} | {
+    "crash": ("found", OSError(LOCAL), "the network or its packages failed (OSError)")}
+FAILED["crash"][1].from_network = True
+
+
+def check_the_old_result_is_kept(data, capsys, why):
+    """Scan the day again and expect an error, with every file as it was."""
+    before = snapshot(data)
+    assert len(before) == 3
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as stop:
+        run(data)
+    assert snapshot(data) == before  # also no .tmp files
+    assert stop.value.code == (f"error: the old result for 2019-11-20 was kept, because {why}. "
+                               "Solve this and scan again")
+    out = capsys.readouterr()
+    assert out.out == "" and "/home/" not in out.err
+
+
+@pytest.mark.parametrize("part, answer, why", FAILED.values(), ids=FAILED)
+def test_a_failed_ai_never_replaces_a_score(tmp_path, scenes, ai, capsys, part, answer, why):
+    quiet_day(scenes)
+    ai.found = PLUME
+    run(tmp_path)
+    assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("unclear", 0.98)
+    scenes["2019-11-20"].rgb[:] = 90  # so a replaced picture shows
+    scenes["2019-11-20"].b12[:5] *= 0.9
+    setattr(ai, part, answer)
+    check_the_old_result_is_kept(tmp_path, capsys, f"the AI could not judge: {why}")
+
+
+@pytest.mark.parametrize("part, answer, why", [CANNOT_JUDGE[name] for name in FACTS], ids=FACTS)
+def test_a_fact_about_the_day_still_replaces_a_score(tmp_path, scenes, ai, part, answer, why):
+    quiet_day(scenes)
+    ai.found = PLUME
+    run(tmp_path)
+    before = snapshot(tmp_path)
+    scenes["2019-11-20"].rgb[:] = 90
+    setattr(ai, part, answer)
+    run(tmp_path)
+    assert (stored(tmp_path)["status"], stored(tmp_path)["confidence"]) == ("no_leak_seen", None)
+    photo = "images/test-site/2019-11-20-photo.png"
+    assert snapshot(tmp_path)[photo] != before[photo]
+
+
+def test_a_score_of_0_is_kept_too(tmp_path, scenes, ai, capsys):
+    quiet_day(scenes)
+    ai.found = SimpleNamespace(score=0.0, alarm=False)
+    run(tmp_path)
+    ai.network = NO_PACKAGES
+    check_the_old_result_is_kept(tmp_path, capsys, f"the AI could not judge: {PACKAGES}")
+
+
+def test_a_failed_ai_replaces_a_check_without_a_score(tmp_path, sizes, ai):
+    ai.network = NO_PACKAGES
+    run(tmp_path)
+    sizes.day.rgb[:] = 90
+    run(tmp_path)  # the stored size does not matter, as there is a new one
+    assert stored(tmp_path)["confidence"] is None and stored_size(tmp_path)[0] == 8.4
+    assert saved_picture(tmp_path, "photo").max() == 90
+
+
+@pytest.mark.parametrize("late, kept", [(0.5, True), (None, False)])
+def test_the_score_that_counts_is_the_one_stored_last(
+        tmp_path, scenes, ai, monkeypatch, late, kept):
+    quiet_day(scenes)
+    run(tmp_path)
+    mark_checked(tmp_path, confidence=None if kept else 0.5)
+    ai.network = NO_PACKAGES
+    during_encoding(monkeypatch, lambda: mark_checked(tmp_path, confidence=late))
+    if kept:
+        with pytest.raises(SystemExit, match="was kept"):
+            run(tmp_path)
+    else:
+        run(tmp_path)
+    assert stored(tmp_path)["confidence"] == late
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_without_marss2l_an_old_size_is_kept(tmp_path, sizes, capsys):
+    run(tmp_path)
+    assert stored_size(tmp_path) == (8.4, 3.1, 13.7, CAUTION)
+    sizes.day.rgb[:] = 90
+    sizes.size = ImportError(LOCAL)
+    check_the_old_result_is_kept(
+        tmp_path, capsys, "the packages in requirements-size.txt could not be loaded")
+
+
+def test_a_refused_size_still_replaces_an_old_one(tmp_path, sizes):
+    run(tmp_path)
+    sizes.size = Size(None, None, None, "the plume mask is empty")
+    run(tmp_path)
+    assert stored_size(tmp_path) == (None, None, None, "the plume mask is empty")
+
+
+def test_without_marss2l_a_check_without_a_size_is_replaced(tmp_path, sizes):
+    sizes.size = ImportError(LOCAL)
+    run(tmp_path)
+    sizes.day.rgb[:] = 90
+    run(tmp_path)
+    assert stored(tmp_path)["status"] == "leaking" and stored_size(tmp_path)[:3] == (None,) * 3
+    assert saved_picture(tmp_path, "photo").max() == 90
+
+
 def test_a_leak_keeps_its_size_when_the_ai_cannot_judge(tmp_path, sizes, ai):
     ai.network = NO_PACKAGES
     run(tmp_path)

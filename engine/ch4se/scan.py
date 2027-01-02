@@ -114,16 +114,20 @@ def look_up_wind(place, scene):
         return e
 
 
-def ask_ai(place, scenes, wind):
+def ask_ai(place, scenes, wind, failures):
     """(confidence, alarm, text for the summary). Confidence is None if the AI could not judge."""
     def cannot_judge(why, hint=""):
         print(f"warning: the AI could not judge: {why}{hint}", file=sys.stderr)
         return None, False, f"the AI could not judge: {why}"
 
+    def failed(why, hint=""):
+        failures["confidence"] = f"the AI could not judge: {why}"
+        return cannot_judge(why, hint)
+
     if isinstance(wind, NoWindError):
         return cannot_judge(str(wind))
     if isinstance(wind, RuntimeError):
-        return cannot_judge("the wind could not be looked up")
+        return failed("the wind could not be looked up")
     try:
         load_network()  # first, so nothing is downloaded when the packages are missing
         try:
@@ -131,27 +135,27 @@ def ask_ai(place, scenes, wind):
             images = [load_bands(place["lat"], place["lon"], s.day, tile=s.tile,
                                  item_ids=[s.item_id]) for s in scenes]
         except (NoImageError, RuntimeError, OSError):  # the text can hold long addresses
-            return cannot_judge("its images could not be read")
+            return failed("its images could not be read")
         found = detect(*images, wind.u, wind.v)
     except WeightsError as e:
-        return cannot_judge(str(e))
+        return failed(str(e))
     except UnusableImageError as e:
         return cannot_judge(str(e))
     except BaseException as e:  # damaged packages can raise anything, also while the network runs
         if not getattr(e, "from_network", False):  # Ctrl-C, or a mistake in our own code
             raise
         if isinstance(e, ImportError):  # its text can hold local paths, so it is not shown
-            return cannot_judge("the packages in requirements-ai.txt could not be loaded",
-                                ". To install them (Python 3.12 or newer): "
-                                "pip install -r requirements-ai.txt")
-        return cannot_judge(f"the network or its packages failed ({type(e).__name__})")
+            return failed("the packages in requirements-ai.txt could not be loaded",
+                          ". To install them (Python 3.12 or newer): "
+                          "pip install -r requirements-ai.txt")
+        return failed(f"the network or its packages failed ({type(e).__name__})")
     if not 0 <= found.score <= 1:  # also true for NaN, which JSON does not have
-        return cannot_judge("its score is not a number from 0 to 1")
+        return failed("its score is not a number from 0 to 1")
     score = round(float(found.score), 4)
     return score, found.alarm, f"AI score {score} of 1, {'alarm' if found.alarm else 'no alarm'}"
 
 
-def size_fields(scene, signal, plume, wind):
+def size_fields(scene, signal, plume, wind, failures):
     """The size of the leak as stored in a check: a range with its caution, or why there is none.
 
     Size.errors is left out on purpose: it gives a refused size back.
@@ -176,6 +180,7 @@ def size_fields(scene, signal, plume, wind):
         why = "the packages in requirements-size.txt could not be loaded"
         print(f"warning: {why}. To install them (Python 3.12 or newer): "
               "pip install -r requirements-size.txt", file=sys.stderr)
+        failures["tonnes_per_hour"] = why
         return fields(why)
     return fields(size.caution or size.why,
                   size.tonnes_per_hour, size.tonnes_low, size.tonnes_high)
@@ -203,10 +208,11 @@ def scan(place, date, clean, data=DATA, tile=None):
     except ValueError:  # no usable signal, for example all cloud
         plume, status = None, "unclear"
     wind = look_up_wind(place, day_scene)
+    failures = {}  # {key in the check: why it is null}, only for what another try can solve
     size = dict.fromkeys(("tonnes_per_hour", "tonnes_low", "tonnes_high", "size_note"))
     if status == "leaking":
-        size = size_fields(day_scene, signal, plume, wind)
-    confidence, alarm, ai = ask_ai(place, (day_scene, clean_scene), wind)
+        size = size_fields(day_scene, signal, plume, wind, failures)
+    confidence, alarm, ai = ask_ai(place, (day_scene, clean_scene), wind, failures)
     if alarm and status == "no_leak_seen":
         status = "unclear"
 
@@ -225,6 +231,10 @@ def scan(place, date, clean, data=DATA, tile=None):
             leak = {**place, "checks": [], "report": None}
             leaks.append(leak)
         old = next((c for c in leak["checks"] if c["date"] == date), {})
+        for key, why in failures.items():
+            if old.get(key) is not None:
+                raise RuntimeError(f"the old result for {date} was kept, because {why}. "
+                                   "Solve this and scan again")
         check = {
             "date": date,
             "status": status,
