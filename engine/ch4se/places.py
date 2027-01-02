@@ -145,6 +145,10 @@ def read_plumes(texts):
                 if not re.fullmatch(r"\d{8}", row["date"], re.ASCII):
                     raise ValueError
                 day = dt.datetime.strptime(row["date"], "%Y%m%d").date().isoformat()
+                time = (row["time_UTC"] or "").strip()
+                # The real files always have it, and a wrong one would count as another plume.
+                if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d:[0-5]\d", time, re.ASCII):
+                    raise ValueError
                 lat, lon = _position(row["lat"], row["lon"])
                 rate = float(row["source_rate_t/h"])
                 if not 0 < rate < math.inf:
@@ -152,7 +156,7 @@ def read_plumes(texts):
             except (TypeError, ValueError):
                 damaged += 1
                 continue
-            key = day, (row["time_UTC"] or "").strip(), lat, lon
+            key = day, time, lat, lon
             # If two files disagree on the rate, the lower one wins, whatever the order.
             found[key] = min(rate, found.get(key, rate))
     return sorted(Plume(*key, rate) for key, rate in found.items()), damaged

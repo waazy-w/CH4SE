@@ -151,7 +151,12 @@ def main(argv=None):
     parser.add_argument("--before", help="last day to consider, YYYY-MM-DD (default: today)")
     # argparse takes -1e-05 for an option. With a space in front it is a value, and float agrees.
     argv = [re.sub(r"^(?=-\.?\d)", " ", a) for a in (sys.argv[1:] if argv is None else argv)]
-    args = parser.parse_args(argv)
+    args, extra = parser.parse_known_args(argv)
+    # Take that space off again, so that no message shows it.
+    plain = lambda a: a and re.sub(r"^ (?=-\.?\d)", "", a)
+    if extra:
+        parser.error("unrecognized arguments: " + " ".join(map(plain, extra)))
+    args.lat, args.lon, args.before = map(plain, (args.lat, args.lon, args.before))
     try:
         try:
             lat, lon = float(args.lat), float(args.lon)
