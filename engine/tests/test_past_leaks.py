@@ -692,13 +692,15 @@ def test_a_stopped_run_goes_on_where_it_was(ready, monkeypatch):
 
 def test_saved_cant_tell_answers_are_kept_when_a_run_goes_on(ready):
     world, path, sha256, out = ready
-    kept = {"000": {"maths": pl.CANT_TELL, "network": pl.LEAK},
-            "001": {"maths": pl.NO_LEAK, "network": pl.CANT_TELL},
-            "002": {"maths": pl.CANT_TELL, "network": pl.CANT_TELL}}
+    ids = {"day_image": "a", "reference_image": "b"}
+    kept = {"000": {"maths": pl.CANT_TELL, "network": pl.LEAK, **ids},
+            "001": {"maths": pl.NO_LEAK, "network": pl.CANT_TELL, **ids},
+            "002": {"maths": pl.CANT_TELL, "network": pl.CANT_TELL, **ids}}
     out.write_text(json.dumps({"pick": sha256, "engine": pl.engine_version(), "results": kept}))
     assert pl.run(path, sha256, out) == 0
     assert searched(world) == DAYS[3:]
     assert results(out).items() >= kept.items() and len(results(out)) == 4
+    assert pl.score(path, out)["finished"] and pl.run(path, sha256, out) == 0
 
 
 def test_a_stop_starts_no_new_downloads(ready, monkeypatch):
@@ -746,6 +748,7 @@ def test_answers_are_never_saved_in_a_git_folder(ready, git_folder):
     assert not world.calls and len(list(git_folder.rglob("*.json*"))) == 0
 
 
+BAD_IDS = ("null", "5", "true", '["a"]', '{"id": "a"}', '""', '" "')
 DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
            *(f'{{"pick": P, "engine": E, "results": {r}}}' for r in (
                "null", "[]", '{"000": null}', '{"000": []}', '{"000": {"maths": "leak"}}',
@@ -761,6 +764,21 @@ DAMAGED = ["", "{", "[]", "null", '{"results": {}}', '{"pick": P, "engine": E}',
                '{"000": {"maths": "no picture", "network": "leak"}}',
                '{"000": {"maths": "can\'t tell", "network": "no picture"}}',
                '{"000": {"maths": "error", "network": "error"}}'))]
+# Image IDs of a wrong type, half a pair, and IDs that do not fit the answer.
+DAMAGED += [f'{{"pick": P, "engine": E, "results": {{"000": {{{r}}}}}}}' for r in (
+    *(f'"maths": "leak", "network": "leak", {ids}' for ids in (
+        *(f'"day_image": {bad}, "reference_image": "b"' for bad in BAD_IDS),
+        *(f'"day_image": "a", "reference_image": {bad}' for bad in BAD_IDS),
+        '"day_image": null, "reference_image": null',
+        '"day_image": "a"', '"reference_image": "b"')),
+    *(f'"maths": "no picture", "network": "no picture", {ids}' for ids in (
+        '"day_image": 5, "reference_image": null', '"day_image": "a", "reference_image": "b"',
+        '"day_image": null')),
+    '"error": "down", "day_image": "a", "reference_image": "b"')]
+# One answer names its images and another does not.
+DAMAGED += ['{"pick": P, "engine": E, "results": {"000": {"maths": "leak", "network": "leak"}, '
+            '"001": {"maths": "leak", "network": "leak", "day_image": "a", '
+            '"reference_image": "b"}}}']
 
 
 @pytest.mark.parametrize("text", DAMAGED)
@@ -903,6 +921,92 @@ def test_a_missing_picture_is_not_an_error(ready):
     assert pl.run(path, sha256, out) == 0  # a saved "no picture" is an answer too
 
 
+def saved_images(path):
+    return {case: (r["day_image"], r["reference_image"]) for case, r in results(path).items()}
+
+
+def test_every_answer_names_the_images_that_were_loaded(world, archive, tmp_path):
+    for day in ("2024-06-20", "2024-06-30"):  # the newest version lacks the place itself
+        archive(day, f"{day}-old", "05.09")
+        archive(day, f"{day}-used", "05.10")
+        archive(day, f"{day}-cut", "05.11", patches=[(250, 250, 0)])
+    path, sha256 = make_pick(tmp_path, ["2024-06-30"])
+    assert pl.run(path, sha256, tmp_path / "results.json") == 0
+    assert saved_images(tmp_path / "results.json") == {"000": ("2024-06-30-used",
+                                                               "2024-06-20-used")}
+
+
+def test_an_image_that_was_not_loaded_is_saved_as_null(ready, monkeypatch):
+    world, path, sha256, out = ready
+    world.items = [item(day) for day in DAYS[:3]]  # nothing before the first, and no last day
+    load = pl.load_pair
+
+    def load_all_but_one(target, day, item_ids):
+        if (target.day, day) == (DAYS[2], DAYS[1]):
+            raise NoImageError("gone")
+        return load(target, day, item_ids)
+    monkeypatch.setattr(pl, "load_pair", load_all_but_one)
+    assert pl.run(path, sha256, out) == 0
+    first, second, third = (item(day)["id"] for day in DAYS[:3])
+    assert saved_images(out) == {"000": (first, None), "001": (second, first),
+                                 "002": (third, None), "003": (None, None)}
+    world.calls.clear()
+    assert pl.run(path, sha256, out) == 0 and world.calls == []
+
+
+def test_answers_without_image_ids_are_scored_but_not_continued(ready):
+    world, path, sha256, out = ready
+    world.items = world.items[:-1]
+    pl.run(path, sha256, out)
+    total, saved = pl.score(path, out), json.loads(out.read_text())
+    for answer in saved["results"].values():
+        del answer["day_image"], answer["reference_image"]
+    old = json.dumps({**saved, "engine": "older"})
+    out.write_text(old)
+    assert pl.score(path, out) == {**total, "engine_sha256": "older"}
+    with pytest.raises(ValueError, match="another version of the engine"):
+        pl.run(path, sha256, out)
+    assert out.read_text() == old
+
+
+@pytest.mark.parametrize("limit, others", [
+    (1, {}), (1, {"001": {"error": "down"}}), (None, {})])  # the last one has every answer
+def test_answers_of_this_version_without_image_ids_are_not_continued(ready, limit, others):
+    """Going on would add answers with IDs, and no step reads a file that has both kinds."""
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit)
+    saved = json.loads(out.read_text())
+    for answer in saved["results"].values():
+        del answer["day_image"], answer["reference_image"]
+    saved["results"] |= others
+    out.write_text(json.dumps(saved))
+    old = out.read_bytes()
+    world.calls.clear()
+    with pytest.raises(ValueError, match="results.json has answers without image IDs"):
+        pl.run(path, sha256, out)
+    assert out.read_bytes() == old and not world.calls
+
+
+@pytest.mark.parametrize("row", [
+    {"error": "down"},
+    {"maths": "leak", "network": "leak", "day_image": "a", "reference_image": "b"}])
+def test_answers_to_a_case_that_is_not_in_the_pick_are_not_continued(ready, row):
+    """The score refuses them too. Cases of the pick beyond this run's limit are fine."""
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out, limit=2)
+    good = out.read_bytes()
+    saved = json.loads(good)
+    saved["results"]["999"] = row
+    out.write_text(json.dumps(saved))
+    old = out.read_bytes()
+    world.calls.clear()
+    with pytest.raises(ValueError, match="results.json has cases that are not in the pick"):
+        pl.run(path, sha256, out, limit=1)
+    assert out.read_bytes() == old and not world.calls
+    out.write_bytes(good)
+    assert pl.run(path, sha256, out, limit=1) == 1 and pl.score(path, out)["to_run_again"] == 1
+
+
 # --- score --------------------------------------------------------------------------------
 
 Y, N, C, P = pl.LEAK, pl.NO_LEAK, pl.CANT_TELL, pl.NO_PICTURE
@@ -998,6 +1102,17 @@ def test_the_table_and_the_json_show_every_day_but_no_place(scored, tmp_path, ca
     assert json.loads(saved) == pl.score(path, out)
     for secret in ("secret", "12.34", "2024", "Nowhere"):
         assert secret not in saved and secret not in text
+
+
+def test_the_score_never_shows_an_image_id(ready, tmp_path, capsys):
+    world, path, sha256, out = ready
+    pl.run(path, sha256, out)
+    capsys.readouterr()
+    pl.main(["score", "--pick", str(path), "--results", str(out),
+             "--json", str(tmp_path / "total.json")])
+    text = capsys.readouterr().out + (tmp_path / "total.json").read_text()
+    ids = {i for pair in saved_images(out).values() for i in pair}
+    assert len(ids) == 5 and not any(i in text for i in ids) and "_image" not in text
 
 
 def test_the_score_never_replaces_the_answers_or_the_pick(scored, tmp_path, capsys):

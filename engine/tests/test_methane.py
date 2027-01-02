@@ -201,6 +201,143 @@ def test_median_skips_gaps():
         assert filtered[r, c] == pytest.approx(np.nanmedian(a[r - 1:r + 2, c - 1:c + 2]))
 
 
+def patch(rows, cols):
+    """A box without its corners, which the 3x3 median leaves exactly as it is."""
+    m = box(rows, cols)
+    m[np.ix_([rows.start, rows.stop - 1], [cols.start, cols.stop - 1])] = False
+    return m
+
+
+def map_with(*patches, depth=0.1):
+    signal = noise_map()
+    signal[60:140, 60:180] = 0  # no noise that would bridge or touch the patches
+    for p in patches:
+        signal[p] = -depth
+    return signal
+
+
+AT_SOURCE = patch(slice(95, 105), slice(96, 110))  # 136 pixels, the last in column 109
+
+
+@pytest.mark.parametrize("metres, joined", [(60, True), (80, False)])
+def test_patch_up_to_60_m_from_the_one_at_the_source_is_joined(metres, joined):
+    start = 109 + metres // 20
+    beside = patch(slice(85, 115), slice(start, start + 20))
+    p = find_plume(map_with(AT_SOURCE, beside), source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | beside if joined else AT_SOURCE)
+    assert judge(p) == ("leaking" if joined else "unclear")
+
+
+def test_gap_is_measured_in_a_straight_line():
+    diagonal = patch(slice(106, 126), slice(111, 131))  # 3 rows and 3 columns away: 85 m
+    p = find_plume(map_with(AT_SOURCE, diagonal), source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE)
+
+
+def gap_m(signal, a, b, pixel_m):
+    """Straight line between the nearest pixel centres of two patches the filter left alone."""
+    np.testing.assert_array_equal(_median3(signal) < -0.05, a | b)
+    apart = np.argwhere(a)[:, None] - np.argwhere(b)[None]
+    return np.hypot(*apart.T).min() * pixel_m
+
+
+def test_diagonal_patch_within_60_m_in_a_straight_line_is_joined():
+    diagonal = patch(slice(105, 125), slice(110, 130))  # 2 rows and 2 columns: 80 m that way
+    signal = map_with(AT_SOURCE, diagonal)
+    assert gap_m(signal, AT_SOURCE, diagonal, 20) == pytest.approx(20 * np.hypot(2, 2))  # 57 m
+    p = find_plume(signal, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | diagonal)
+
+
+def test_patch_61_m_away_is_not_joined():
+    beside = patch(slice(95, 105), slice(113, 133))
+    signal = map_with(AT_SOURCE, beside)
+    pixel_m = 15.25  # no gap between 60 and 62 m exists at 20 m, 4 of these pixels are 61 m
+    assert gap_m(signal, AT_SOURCE, beside, pixel_m) == 61
+    p = find_plume(signal, pixel_m=pixel_m, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE)
+
+
+def test_every_patch_close_to_the_one_at_the_source_is_joined():
+    east = patch(slice(95, 105), slice(112, 130))
+    west = patch(slice(95, 105), slice(70, 94))
+    p = find_plume(map_with(AT_SOURCE, east, west), source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | east | west)
+
+
+@pytest.mark.parametrize("pixels, joined", [(19, False), (20, True)])
+def test_patch_at_the_source_needs_20_pixels_to_join_others(pixels, joined):
+    small = patch(slice(98, 102), slice(98, 104))
+    beside = patch(slice(85, 115), slice(106, 126))  # too far to reach the source itself
+    signal = map_with(small, beside)
+    if pixels == 19:
+        signal[99, 100] = np.nan
+        small[99, 100] = False
+    assert small.sum() == pixels
+    p = find_plume(signal, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, small | beside if joined else small)
+
+
+@pytest.mark.parametrize("pixels, joined", [(19, False), (20, True)])
+def test_patch_needs_20_pixels_to_be_joined(pixels, joined):
+    speck = patch(slice(98, 102), slice(112, 118))
+    signal = map_with(AT_SOURCE, speck)
+    if pixels == 19:
+        signal[99, 114] = np.nan
+        speck[99, 114] = False
+    assert speck.sum() == pixels
+    p = find_plume(signal, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | speck if joined else AT_SOURCE)
+
+
+def test_patch_close_only_to_a_joined_one_is_not_joined():
+    second = patch(slice(95, 105), slice(112, 122))
+    third = patch(slice(95, 105), slice(124, 134))  # 60 m from the second
+    p = find_plume(map_with(AT_SOURCE, second, third), source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | second)
+
+
+def test_nothing_is_joined_when_nothing_reaches_the_source():
+    far = patch(slice(95, 105), slice(106, 120))  # starts 120 m away
+    beside = patch(slice(95, 105), slice(122, 140))
+    p = find_plume(map_with(far, beside), source=SOURCE)
+    assert (p.pixels, p.length_m, p.strength, p.bearing) == (0, 0, 0, None)
+    assert not p.mask.any()
+
+
+@pytest.mark.parametrize("pixel_m, pixels_away, joined", [
+    (10, 6, True), (10, 7, False), (15, 4, True), (15, 5, False), (30, 3, False),
+])
+def test_gap_uses_the_pixel_size(pixel_m, pixels_away, joined):
+    start = 109 + pixels_away
+    beside = patch(slice(95, 105), slice(start, start + 20))
+    p = find_plume(map_with(AT_SOURCE, beside), pixel_m=pixel_m, source=SOURCE)
+    np.testing.assert_array_equal(p.mask, AT_SOURCE | beside if joined else AT_SOURCE)
+
+
+def test_all_numbers_cover_the_joined_patches():
+    beside = patch(slice(90, 100), slice(112, 152))  # north-east of the source
+    signal = map_with(AT_SOURCE, beside)
+    signal[beside] = -0.2
+    p = find_plume(signal, source=SOURCE)
+    both = AT_SOURCE | beside
+    rows, cols = np.nonzero(both)
+    np.testing.assert_array_equal(p.mask, both)
+    assert p.pixels == AT_SOURCE.sum() + beside.sum()
+    assert p.length_m == pytest.approx(20 * np.hypot(rows - 100, cols - 100).max())
+    assert p.bearing == pytest.approx(
+        np.degrees(np.arctan2(cols.mean() - 100, 100 - rows.mean())))
+    filtered = _median3(signal)
+    assert p.strength == pytest.approx((signal[both].mean() - np.median(filtered)) / p.noise)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_noise_alone_stays_no_leak_seen(seed):
+    p = find_plume(noise_map(seed), source=SOURCE)
+    assert p.pixels < 20
+    assert judge(p) == "no_leak_seen"
+
+
 def test_infinite_values_count_as_missing():
     signal = noise_map()
     signal[95:106, 100:130] -= 0.1
@@ -468,6 +605,7 @@ def test_judge_limits(pixels, strength, near, at, whole, hidden, verdict):
 @pytest.mark.parametrize("day, clean, verdict", [
     ("2019-11-20", "2019-10-06", "leaking"), ("2019-10-31", "2019-10-06", "leaking"),
     ("2019-11-20", "2019-10-04", "leaking"), ("2019-10-31", "2019-10-04", "leaking"),
+    ("2019-12-05", "2019-10-06", "leaking"), ("2019-12-05", "2019-10-04", "leaking"),
     ("2019-09-01", "2019-10-06", "no_leak_seen"), ("2020-10-20", "2019-10-06", "no_leak_seen"),
 ])
 def test_real_days_at_a_known_leak(day, clean, verdict):

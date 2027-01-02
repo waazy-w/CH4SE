@@ -1,7 +1,13 @@
 import csv
+import gzip
+import http.server
 import random
+import re
+import subprocess
 import sys
+import threading
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -72,7 +78,6 @@ def test_a_plume_in_two_files_counts_once():
     "0,20241227,12:45:54,31.58,6.05,inf,11",
     "0,20241227,12:45:54,31.58,6.05,0,11",
     "0,20241227,12:45:54,31.58",
-    "0,20241227,12:45:54,31.58,6.05,21,111,20241229,12:45:54,31.58,6.05,21,11",  # two in one line
 ])
 def test_damaged_rows_are_skipped_and_counted(row):
     good = "1,20241228,12:45:54,31.58,6.05,21,11\n"
@@ -116,6 +121,11 @@ def test_a_file_that_is_not_a_plume_list_is_an_error(text):
     (HEAD + ROW + "0,20241228,12:45:54,31.58,6.05,2", "cut off"),  # 2 was 21
     (HEAD + ROW + "0,20241228,12:4", "cut off"),
     (HEAD + ROW + "x" * 131_073 + "\n", "field larger than field limit"),
+    (HEAD + ROW[:-1] + ROW * 2, "more values than columns"),  # two rows in one line
+    (HEAD + ROW[:-1] + ",\n" + ROW, "more values than columns"),  # one comma too many
+    (HEAD + ROW[:-1] + "\0" + ROW * 2, "NUL"),
+    (HEAD + ROW[:20] + "\0" * 30 + ROW[-10:] + ROW, "NUL"),  # the end of one, the start of the next
+    (HEAD[:-1] + ROW * 2, "two rows in one line"),  # the first row is in the header
 ])
 def test_damage_that_can_hide_rows_is_an_error(text, error):
     with pytest.raises(ValueError, match=error):
@@ -138,7 +148,7 @@ def test_spot_size(km, groups):
 
 
 def test_rules_of_the_list():
-    """The numbers of these rules, written out, so that a changed rule fails here."""
+    """The numbers in the README, written out, so that a changed rule fails here."""
     assert len(find_spots(plumes(30, 50, 3) + plumes(30 + 11.9 * KM, 50, 6)[3:])) == 1
     assert find_spots(plumes(30, 50, 3) + plumes(30 + 12.1 * KM, 50, 6)[3:]) == []
     assert find_spots(plumes(30, 50, 5)) == []
@@ -300,7 +310,7 @@ def test_make_site_skips(status, lat):
     assert make_site(7, FLARE, "A", "B", status, lat, 2) is None
 
 
-@pytest.mark.parametrize("ogim_id", [float("nan"), None])
+@pytest.mark.parametrize("ogim_id", [float("nan"), float("inf"), None])
 def test_make_site_skips_a_site_without_id(ogim_id):
     assert make_site(ogim_id, FLARE, "A", "B", "", 1, 2) is None
 
@@ -317,6 +327,235 @@ def test_places_csv():
     assert places_csv([place]) == (
         "id,name,lat,lon,kind,distance_km,plume_days,last_plume,median_rate_t_h,ogim_id\n"
         'cote-d-ivoire-7,"A, ""B"", Cote D\'Ivoire",1.50000,-2.00000,gas flare,3.1,10,2026-12-01,9.2,7\n')
+
+
+# The command
+
+def weeks(folder, *rows):
+    folder.mkdir(exist_ok=True)
+    lines = [f"0,202611{d:02},10:00:00,{lat},{lon},10,5" for lat, lon, n in rows
+             for d in range(1, n + 1)]
+    (folder / "week.csv").write_text(HEAD + "\n".join(lines) + "\n0,bad,,,,,\n", encoding="utf-8")
+    return folder
+
+
+def test_command(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1, 2), Site(2, FLARE, "x", 40, 40)])
+    monkeypatch.setattr(places, "OTHER_SOURCES", ((40, 40, "coal mines"),))
+    folder = weeks(tmp_path / "weeks", (0, 0, 8), (40, 40, 7), (20, 20, 6))
+    out = tmp_path / "places.csv"
+    places.main(["--plumes", str(folder), "--out", str(out)])
+    said = capsys.readouterr().out
+    assert "21 plumes up to 2026-11-08, 1 damaged rows" in said
+    assert "1 spots skipped, known to be something else:\n  40.000, 40.000: 7 days, coal mines" in said
+    assert "1 spots skipped, no oil or gas site within 12 km:\n  20.000, 20.000: 6 days" in said
+    assert "0 spots skipped, places of other spots cover all their sites\n" in said
+    assert "0 spots skipped, their places did not fit the limit of 60\n" in said
+    assert "1 places at 1 spots saved, 0 more" in said
+    assert out.read_bytes().count(b"\n") == 2 and b"\r" not in out.read_bytes()
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_command_names_a_spot_whose_sites_are_all_listed_for_another(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1, 6.5)])
+    folder = weeks(tmp_path / "weeks", (0, 0, 8), (round(13 * KM, 4), 0, 7))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    said = capsys.readouterr().out
+    assert "0 spots skipped, no oil or gas site within 12 km\n" in said
+    assert "1 spots skipped, places of other spots cover all their sites:\n  0.117, 0.000: 7 days" in said
+    assert "0 spots skipped, their places did not fit the limit of 60\n" in said
+    assert "1 places at 1 spots saved, 0 more" in said
+
+
+def test_command_names_the_spots_that_did_not_fit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "MAX_PLACES", 1)
+    sites = [site(1), site(2, 3), Site(3, FLARE, "x", 40, 40)]
+    monkeypatch.setattr(places, "read_sites", lambda source: sites)
+    folder = weeks(tmp_path / "weeks", (0, 0, 8), (40, 40, 7))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    said = capsys.readouterr().out
+    assert "0 spots skipped, places of other spots cover all their sites\n" in said
+    assert "1 spots skipped, their places did not fit the limit of 1:\n  40.000, 40.000: 7 days" in said
+    assert "1 places at 1 spots saved, 2 more" in said
+
+
+def test_command_counts_a_spot_with_two_places_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1), site(2, 3)])
+    folder = weeks(tmp_path / "weeks", (0, 0, 8))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    assert "2 places at 1 spots saved, 0 more" in capsys.readouterr().out
+
+
+def test_command_without_plumes_keeps_the_old_list(tmp_path):
+    out = tmp_path / "places.csv"
+    out.write_text("old")
+    with pytest.raises(SystemExit, match="error: no plumes"):
+        places.main(["--plumes", str(tmp_path / "none"), "--out", str(out)])
+    assert out.read_text() == "old"
+
+
+OLD_WEEK = HEAD + "".join(f"0,202601{d:02},10:00:00,0,0,10,5\n" for d in range(1, 9))
+
+
+def test_command_leaves_out_spots_that_stopped(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1), Site(2, FLARE, "x", 40, 40)])
+    folder, out = weeks(tmp_path / "weeks", (40, 40, 7)), tmp_path / "places.csv"
+    (folder / "old.csv").write_text(OLD_WEEK)
+    places.main(["--plumes", str(folder), "--out", str(out)])
+    assert "2 spots with plumes on 6 or more days, 1 still active" in capsys.readouterr().out
+    assert [r["ogim_id"] for r in csv.DictReader(out.read_text().splitlines())] == ["2"]
+
+
+@pytest.mark.parametrize("content, error", [
+    (b"", "not a weekly plume file"),
+    (b"<html>down for repairs</html>\n", "not a weekly plume file"),
+    (HEAD.encode(), "no plumes in this file"),
+    ((HEAD + ROW).encode()[:-4], "cut off"),
+    ((HEAD + '0,"' + ROW[2:] + ROW).encode(), "quote mark"),
+    (HEAD.encode() + b"x" * 131_073 + b"\n", "field limit"),
+    (HEAD.encode() + b"\xff\n", "decode"),
+])
+def test_command_with_a_bad_file_names_it_and_keeps_the_old_list(tmp_path, monkeypatch, content, error):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1)])
+    folder, out = weeks(tmp_path / "weeks", (0, 0, 8)), tmp_path / "places.csv"
+    (folder / "bad.csv").write_bytes(content)
+    out.write_bytes(b"old")
+    with pytest.raises(SystemExit, match=f"error: bad.csv: .*{error}"):
+        places.main(["--plumes", str(folder), "--out", str(out)])
+    assert out.read_bytes() == b"old"
+
+
+def test_command_says_what_to_do_with_a_bad_file(tmp_path):
+    folder = weeks(tmp_path / "weeks", (0, 0, 8))
+    (folder / "bad.csv").write_text(HEAD + ROW[:-4])
+    with pytest.raises(SystemExit, match="bad.csv: .*Delete this file and run again with --download"):
+        places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+
+
+def test_an_interrupted_write_keeps_the_old_list(tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1)])
+    folder, out = weeks(tmp_path / "weeks", (0, 0, 8)), tmp_path / "places.csv"
+    out.write_bytes(b"old")
+    write = Path.write_bytes
+
+    def stop_halfway(path, content):
+        write(path, content[:len(content) // 2])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", stop_halfway)
+    with pytest.raises((SystemExit, OSError), match="disk full"):
+        places.main(["--plumes", str(folder), "--out", str(out)])
+    assert out.read_bytes() == b"old"
+
+
+def test_command_that_cannot_save_ends_with_a_short_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1)])
+    folder = weeks(tmp_path / "weeks", (0, 0, 8))
+    with pytest.raises(SystemExit, match="error: .*No such file"):
+        places.main(["--plumes", str(folder), "--out", str(tmp_path / "none" / "places.csv")])
+
+
+@pytest.mark.parametrize("days, km", [(5, 0), (8, 50)])  # no spots, and no site near the spot
+def test_command_without_places_keeps_the_old_list(tmp_path, monkeypatch, days, km):
+    monkeypatch.setattr(places, "read_sites", lambda source: [site(1, km)])
+    folder, out = weeks(tmp_path / "weeks", (0, 0, days)), tmp_path / "places.csv"
+    out.write_bytes(b"old")
+    with pytest.raises(SystemExit, match="error: no places found"):
+        places.main(["--plumes", str(folder), "--out", str(out)])
+    assert out.read_bytes() == b"old"
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """Starts a small web server on this computer. server(...) sets the answer, returns the URL."""
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setattr(places.clock, "sleep", lambda seconds: None)
+    answer = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            answer["asked"] += 1
+            self.send_response(answer["status"])
+            for header in answer["headers"].items():
+                self.send_header(*header)
+            self.end_headers()
+            self.wfile.write(answer["body"])
+
+        def log_message(self, *args):
+            pass
+
+    def start(body, status=200, **headers):
+        answer.update(body=body, status=status, asked=0,
+                      headers={k.replace("_", "-"): v for k, v in headers.items()})
+        return f"http://127.0.0.1:{web.server_port}/week.csv"
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as web:
+        start.answer = answer
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        yield start
+        web.shutdown()
+
+
+def test_get(server):
+    packed = gzip.compress(b"week" * 100)
+    assert places._get(server(b"week", Content_Length="4")) == b"week"
+    assert places._get(server(b"week")) == b"week"
+    assert places._get(server(packed, Content_Length=str(len(packed)),
+                              Content_Encoding="gzip")) == b"week" * 100
+    assert server.answer["asked"] == 1
+
+
+def test_get_refuses_a_short_answer(server):
+    with pytest.raises(RuntimeError, match="download failed"):
+        places._get(server(b"week", Content_Length="10"))
+    assert server.answer["asked"] == places.TRIES
+
+
+def test_get_counts_the_bytes_itself(monkeypatch):
+    """Newer versions of requests refuse a short answer. This one accepts it, like older ones."""
+    short = types.SimpleNamespace(content=b"week", headers={"Content-Length": "10"},
+                                  raw=types.SimpleNamespace(tell=lambda: 4),
+                                  raise_for_status=lambda: None)
+    monkeypatch.setattr(places.requests, "get", lambda url, **options: short)
+    monkeypatch.setattr(places.clock, "sleep", lambda seconds: None)
+    with pytest.raises(RuntimeError, match="got 4 of 10 bytes"):
+        places._get("https://example.com/week.csv")
+
+
+@pytest.mark.parametrize("status", [403, 404, 500])
+def test_get_refuses_an_error_page(server, status):
+    with pytest.raises(RuntimeError, match=f"download failed: {status}"):
+        places._get(server(b"sorry", status=status))
+    assert server.answer["asked"] == places.TRIES
+
+
+def test_download_does_not_keep_a_page_that_is_not_a_week(tmp_path, monkeypatch):
+    name = "sron_weekly_methane_plumes_2026_wk2.csv"
+    page = f'<a href="https://www.sron.nl/uploads/{name}">'.encode()
+    monkeypatch.setattr(places, "_get", lambda url: page)  # the same page for the file
+    with pytest.raises(ValueError, match=f"{name}: not a weekly plume file"):
+        places.download_plumes(tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_skips_files_it_has(tmp_path, monkeypatch):
+    base = "https://www.sron.nl/wp-content/uploads/"
+    page = "".join(f'<a href="{base}{n}">' for n in (
+        "2025/SRON_Weekly_Methane_Plumes_2025_wk1_v1.csv", "sron_weekly_methane_plumes_2026_wk2.csv",
+        "other.csv")) + '<a href="https://example.com/sron_weekly_methane_plumes_x.csv">'
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        return page.encode() if url == places.PLUMES_PAGE else (HEAD + ROW).encode()
+
+    monkeypatch.setattr(places, "_get", get)
+    (tmp_path / "sron_weekly_methane_plumes_2026_wk2.csv").write_text("old")
+    places.download_plumes(tmp_path)
+    assert asked[1:] == [base + "2025/SRON_Weekly_Methane_Plumes_2025_wk1_v1.csv"]
+    assert {f.name: f.read_text() for f in tmp_path.iterdir()} == {
+        "SRON_Weekly_Methane_Plumes_2025_wk1_v1.csv": HEAD + ROW,
+        "sron_weekly_methane_plumes_2026_wk2.csv": "old"}
 
 
 def fake_pyogrio(monkeypatch, broken=None, empty=None, without=None):
@@ -364,7 +603,48 @@ def test_read_sites_that_stops_halfway_is_an_error(monkeypatch):
         places.read_sites("sites.gpkg")
 
 
+@pytest.mark.parametrize("fault, error", [
+    *(({"empty": layer}, f"{layer} .*no usable sites") for layer in KINDS),
+    ({"without": "COUNTRY"}, "no column COUNTRY"),
+])
+def test_command_with_a_bad_site_map_keeps_the_old_list(tmp_path, monkeypatch, fault, error):
+    fake_pyogrio(monkeypatch, **fault)
+    folder, out = weeks(tmp_path / "weeks", (1, 1, 8)), tmp_path / "places.csv"
+    out.write_bytes(b"old")
+    with pytest.raises(SystemExit, match=f"error: .*{error}"):
+        places.main(["--plumes", str(folder), "--out", str(out)])
+    assert out.read_bytes() == b"old"
+
+
 def test_read_sites_without_pyogrio(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyogrio", None)
     with pytest.raises(RuntimeError, match="requirements-places.txt"):
         places.read_sites()
+
+
+def test_the_engine_does_not_need_pyogrio():
+    code = ("import sys; sys.modules['pyogrio'] = None\n"
+            "import ch4se.places, ch4se.scan")
+    subprocess.run([sys.executable, "-B", "-c", code], check=True, cwd=places.OUT.parent)
+
+
+# The list in the repo
+
+def test_committed_list_follows_the_rules():
+    lines = places.OUT.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == ",".join(places.COLUMNS)
+    rows = list(csv.DictReader(lines))
+    assert 0 < len(rows) <= places.MAX_PLACES
+    assert len({r["id"] for r in rows}) == len(rows)
+    listed = [Site(int(r["ogim_id"]), r["kind"], r["name"], float(r["lat"]), float(r["lon"]))
+              for r in rows]
+    for s in listed:
+        at = places._vectors([o.lat for o in listed], [o.lon for o in listed])
+        assert places._same_square(s.lat, s.lon, at).sum() == 1
+        assert places.other_source(s) is None
+    for r in rows:
+        assert re.fullmatch(r"[a-z0-9-]+", r["id"])
+        assert r["kind"] in KINDS.values()
+        assert float(r["distance_km"]) <= places.SEARCH_KM
+        assert int(r["plume_days"]) >= places.MIN_DAYS
+        assert -90 <= float(r["lat"]) <= 90 and -180 <= float(r["lon"]) <= 180
