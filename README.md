@@ -25,7 +25,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 ## How it works
 
 1. **Get the images.** Our code downloads free Sentinel-2 satellite images of a place. No account is needed.
-2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
+2. **Compare two days.** Methane absorbs some infrared light that our eyes can't see. The code compares the day with a clean day at the same place. For the leak above, we picked that day by hand. For the two newer places, a program picked a day when the UN's list shows no leak. Extra methane makes the ground look darker in that light. Our methane picture draws those spots bright. A [day picker](engine/README.md#pick-the-days) can now suggest both days, but it does not check the earlier day for leaks.
 3. **Check the shape.** Does a large patch reach the source? The answer is "leaking", "no leak seen" or "unclear".
 4. **Estimate the size.** With the wind speed, the code works out a low and a high number of tonnes per hour. If the wind or the image is not good enough, it gives no size and says why.
 5. **Ask a neural network.** If its extra packages are installed, a network trained by the UN looks at the same two days and, when it can, raises an alarm or not. An alarm never makes a result "leaking", but it turns "no leak seen" into "unclear".
@@ -34,7 +34,13 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 **Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools, we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
-**Where it stands.** The website has one place so far, the one above. Our code says `leaking` on 4 of its 18 days. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
+**Where it stands.** The website has three places. At the one above, our code says `leaking` on 4 of 18 days. The two newer places are near Zallaq in Bahrain and south of Midkiff in Texas, with one day each in 2024. Our code says `leaking` on one and `unclear` on the other. Checks don't start by themselves. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
+
+**Where the newer places come from.** We did not discover them. The UN observatory's [published list](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) shows a leak at each of them on that day. Our tool scanned 20 places from that list. We kept the two where the streak in the methane picture is easiest to see. AI agents looked at the pictures. No person has confirmed them yet. Because we picked these places, they say nothing about how often our tool is right. The [test results](#how-well-it-works) do. They are not fully separate from these places: Midkiff is also one of the 33 places in the test below, on two other days. Zallaq is in our [second test](engine/TEST-RESULTS.md), on one other day, a leak day.
+
+Not everything bright in these two methane pictures is methane: in Bahrain the bright dots are probably something else, and in Texas the straight line beside the streak is a road and the half circles are farmland. Part of the Texas streak itself, 189 of its 685 pixels, runs along a dirt track. The pictures do not settle whether that part is methane.
+
+The `leaking` in Texas depends on the clean day. We tried four days in 2024 when the UN's list shows no leak. Two gave `leaking`: 9 August, the one we use, and 19 August. Two gave `no_leak_seen`: 30 June and 15 July. So this result is weaker than one that holds with every clean day.
 
 ## How well it works
 
@@ -63,7 +69,7 @@ We ran 65 checks at 33 places across 54 dates in 2024. A check is one place on o
 - **"No leak seen" does not mean there is no leak.**
 - **The size is always a range,** and the real number can still be outside it. The leak above has no size on 20 November: the wind was too light.
 - **Our own check is tuned on very little.** We set its limits by hand, mostly on the Algerian place above.
-- **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test and says nothing about accuracy.
+- **The network may do worse for us than for its makers.** It learned from images of a slightly different type (L1C, ours are L2A). The Algerian leak was in its training data, so a hit there is not a fair test and says nothing about accuracy. Its high score at Zallaq may be flattering too: three places it was trained on are within 5 km, the nearest about 3.3 km away.
 
 ## Run it
 
@@ -93,10 +99,11 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 
 ## Credits and licences
 
-- **Satellite images:** Contains modified Copernicus Sentinel data 2019 and 2020. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
+- **Satellite images:** Contains modified Copernicus Sentinel data 2019, 2020 and 2024. Found through [Earth Search](https://element84.com/earth-search/) by Element 84.
 - **Wind:** [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We change it: we estimate the wind between the hourly values. The free service is for non-commercial use.
 - **Map:** [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause), [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/), data from [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - **Map relief and place search:** Made with [Natural Earth](https://www.naturalearthdata.com/).
+- **Leak list:** The newer places and their days come from the [MARS-S2L dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) by UNEP's International Methane Emissions Observatory, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial.
 - **Neural network:** [MARS-S2L code](https://github.com/UNEP-IMEO-MARS/marss2l) (LGPL-3.0) and [weights](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial) by UNEP's International Methane Emissions Observatory. [Paper](https://arxiv.org/abs/2511.21777). The weights are not in this repository.
 - **Method:** Varon et al., [High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations](https://amt.copernicus.org/articles/14/2771/2021/), 2021. Wind errors: [Varon et al., 2018](https://amt.copernicus.org/articles/11/5673/2018/).
 
