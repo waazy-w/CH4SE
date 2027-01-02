@@ -1,8 +1,9 @@
 """Honest test of the engine on past days: how often it finds a leak, and how often it
 raises a false alarm.
 
-Two steps, each its own command. "pick" chooses the days and prints the file's SHA-256.
-"run" only accepts the pick with that SHA-256 and asks the engine about every day.
+Three steps, each its own command. "pick" chooses the days and prints the file's SHA-256.
+"run" only accepts the pick with that SHA-256 and asks the engine about every day. "score"
+compares the answers with the UN's labels.
 
 How the days are picked: Sentinel-2 rows of test.csv, at places whose id is not in train.csv
 or val.csv and that are more than 5 km from every place in them. Of each place with a leak,
@@ -15,6 +16,11 @@ before, with the same tile and the same orbit, and whose picture reaches the pla
 with the fewest hidden pixels (images.BAD_SCL) in the 2 km square around the place. If days
 tie, the latest. If a day has more than one picture (two satellites, or two versions), the one
 that covers the most of that square counts, then the newest version. Both checks get that one.
+(The saved real run was made before the code did this. The README says why its results stand.)
+
+How the days are counted, fixed before the real test was run: the main figure is alarms out of
+all days with a picture, "can't tell" included. The share of only the days that a method
+judged is a second figure, because it flatters a method that often can't tell.
 """
 
 import argparse
@@ -52,10 +58,20 @@ DOWNLOADS = 3       # days at the same time
 PAUSES = (5, 15)    # seconds before the second and third try; the engine retries too
 
 LEAK, NO_LEAK, CANT_TELL, NO_PICTURE = "leak", "no leak", "can't tell", "no picture"
-ERROR = "error"  # this is never an answer
+ERROR, NOT_RUN = "error", "not run"  # these are never answers
+METHODS = {"maths": "our maths", "network": "UN network",
+           "both": "both say leak", "either": "either says leak"}
+WHY_JUDGED = ("It leaves out the \"can't tell\" days, which had no alarm. So leaks found look "
+              "better here, and false alarms look worse.")
+SIZES = (("under 2 t/h", 0, 2), ("2 to 5 t/h", 2, 5), ("5 t/h or more", 5, math.inf))
 
 
 # --- pick ---------------------------------------------------------------------------------
+
+def good_size(size):
+    """Whether this can be the size of a leak: a finite number above 0."""
+    return type(size) in (int, float) and 0 < size < math.inf
+
 
 def read_list(path):
     """(Sentinel-2 days, {id: (lat, lon)} of every place) in one of the UN's lists."""
@@ -71,10 +87,14 @@ def read_list(path):
             name = re.search(r"_R(\d{3})_T(\w{5})_", row["tile"])
             if not name or row["isplume"] not in ("True", "False"):
                 raise ValueError(f"{Path(path).name} has a row that cannot be read: {row['tile']}")
+            leak, tonnes = row["isplume"] == "True", float(row["ch4_fluxrate"] or 0) / 1000
+            if leak and not good_size(tonnes):
+                raise ValueError(f"{Path(path).name} has a leak without a usable size: "
+                                 f"{row['tile']}")
             days.append({
                 "place": place, "lat": spot[0], "lon": spot[1], "day": row["tile_date"][:10],
-                "tile": name[2], "orbit": int(name[1]), "leak": row["isplume"] == "True",
-                "country": row["country"], "tonnes_per_hour": float(row["ch4_fluxrate"] or 0) / 1000})
+                "tile": name[2], "orbit": int(name[1]), "leak": leak,
+                "country": row["country"], "tonnes_per_hour": tonnes})
     return days, places
 
 
@@ -165,9 +185,21 @@ def write(path, text):
 
 
 def read_pick(path):
-    """(the pick, its SHA-256)."""
-    data = Path(path).expanduser().read_bytes()
-    return json.loads(data), hashlib.sha256(data).hexdigest()
+    """(the pick, its SHA-256). ValueError if it is not what pick writes."""
+    path = Path(path).expanduser()
+    data = path.read_bytes()
+    try:
+        picked = json.loads(data, object_pairs_hook=no_twice)
+    except TwiceError as e:
+        raise ValueError(f'{path.name} has "{e}" twice') from None
+    cases = picked.get("cases") if isinstance(picked, dict) else None
+    if not isinstance(cases, list) or not all(isinstance(c, dict) for c in cases):
+        raise ValueError(f"{path.name} is not a pick: it has no list of cases")
+    if not all(isinstance(c.get("case"), str) and c["case"].strip() for c in cases):
+        raise ValueError(f"{path.name} has a case without a usable ID")
+    if not isinstance(picked.get("practice"), bool):
+        raise ValueError(f"practice in {path.name} is not true or false")
+    return picked, hashlib.sha256(data).hexdigest()
 
 
 # --- run ----------------------------------------------------------------------------------
@@ -321,8 +353,9 @@ def good_row(row):
     """Whether a saved row is an error to try again, or two answers. Never half of each."""
     if "error" in row:
         return isinstance(row["error"], str) and not {"maths", "network"} & row.keys()
-    return all(row[check] in (LEAK, NO_LEAK, CANT_TELL, NO_PICTURE)
-               for check in ("maths", "network"))
+    said = row["maths"], row["network"]
+    return (all(word in (LEAK, NO_LEAK, CANT_TELL, NO_PICTURE) for word in said)
+            and said.count(NO_PICTURE) != 1)  # without a picture, neither can answer
 
 
 def read_results(path):
@@ -396,6 +429,162 @@ def answer(job):
             "reference_day": pictures.reference.day}
 
 
+# --- score --------------------------------------------------------------------------------
+
+def outcome(result, method):
+    """What a method says about a case. "both" and "either" are worked out from the two answers.
+
+    "both" is no alarm as soon as one says "no leak", because the other cannot change that.
+    "either" is an alarm as soon as one says "leak". Anything still open is "can't tell".
+    """
+    if result is None:
+        return NOT_RUN
+    if "error" in result:
+        return ERROR
+    said = result["maths"], result["network"]
+    if method in ("maths", "network"):
+        return result[method]
+    if NO_PICTURE in said:
+        return NO_PICTURE
+    decides, other = (NO_LEAK, LEAK) if method == "both" else (LEAK, NO_LEAK)
+    if decides in said:
+        return decides
+    return other if said == (other, other) else CANT_TELL
+
+
+def wilson(hits, n, z=1.959964):
+    """The 95% Wilson interval of hits out of n, in percent."""
+    share, extra = hits / n, z * z / n
+    middle = (share + extra / 2) / (1 + extra)
+    half = z * math.sqrt(share * (1 - share) / n + extra / (4 * n)) / (1 + extra)
+    return 100 * max(0, middle - half), 100 * min(1, middle + half)
+
+
+def count(outcomes):
+    """Totals of one group of days. "alarms" are leaks found, or false alarms.
+
+    "percent" is out of all days with a picture, "percent_of_judged" only out of the days with
+    an alarm or "no leak".
+    """
+    totals = {"days": len(outcomes), "alarms": outcomes.count(LEAK)}
+    totals["judged"] = totals["alarms"] + outcomes.count(NO_LEAK)
+    totals["with_picture"] = totals["judged"] + outcomes.count(CANT_TELL)
+    for name, n in (("percent", totals["with_picture"]), ("percent_of_judged", totals["judged"])):
+        low, high = wilson(totals["alarms"], n) if n else (None, None)
+        totals |= {name: 100 * totals["alarms"] / n if n else None,
+                   f"{name}_low": low, f"{name}_high": high}
+    others = (("cant_tell", CANT_TELL), ("no_picture", NO_PICTURE), ("error", ERROR),
+              ("not_run", NOT_RUN))
+    return totals | {name: outcomes.count(word) for name, word in others}
+
+
+def score(pick_path, results_path):
+    """Totals only: nothing in here points to a place or a day."""
+    picked, sha256 = read_pick(pick_path)
+    saved = read_results(Path(results_path).expanduser())
+    if saved["pick"] != sha256:
+        raise ValueError("the results belong to another pick")
+    cases, results = picked["cases"], saved["results"]
+    if not cases:  # not in read_pick: pick writes this if no place is far enough away
+        raise ValueError("the pick has no cases")
+    if not set(results) <= {c["case"] for c in cases}:
+        raise ValueError("the results have cases that are not in the pick")
+    if len({c["case"] for c in cases}) < len(cases):
+        raise ValueError("the pick has a case twice")
+    for c in cases:
+        if not isinstance(c["leak"], bool):
+            raise ValueError(f"the leak label of case {c['case']} in the pick is not true or false")
+        if c["leak"] and not good_size(c.get("tonnes_per_hour")):
+            raise ValueError(f"case {c['case']} of the pick is a leak without a usable size")
+
+    def group(method, fits):
+        return count([outcome(results.get(c["case"]), method) for c in cases if fits(c)])
+
+    methods = {m: {
+        "leak_days": group(m, lambda c: c["leak"]),
+        "no_leak_days": group(m, lambda c: not c["leak"]),
+        "leak_days_by_size": {
+            name: group(m, lambda c: c["leak"] and low <= c["tonnes_per_hour"] < high)
+            for name, low, high in SIZES},
+    } for m in METHODS}
+    waiting = sum("maths" not in results.get(c["case"], {}) for c in cases)
+    return {"practice": picked["practice"], "finished": waiting == 0, "to_run_again": waiting,
+            "pick_sha256": sha256, "engine_sha256": saved["engine"],
+            "main_figure": "percent: alarms out of all days with a picture",
+            "second_figure": "percent_of_judged: alarms out of judged days only. " + WHY_JUDGED,
+            "methods": methods}
+
+
+def same_shape(old, new):
+    """Whether old has the names and kinds of values of new. A share is a number or None."""
+    if isinstance(new, dict):
+        return (isinstance(old, dict) and old.keys() == new.keys()
+                and all(same_shape(old[name], new[name]) for name in new))
+    numbers = int, float, type(None)
+    return type(old) in (numbers if type(new) in numbers else (type(new),))
+
+
+def score_file(path, total, *inputs):
+    """The full path for the totals: a new file, or one that holds an earlier score."""
+    path = private(path)
+    for used in inputs:
+        if path.exists() and path.samefile(Path(used).expanduser()):
+            raise ValueError(f"{path.name} is the pick or the answers: choose a new file")
+    if os.path.lexists(path):
+        try:
+            old = path.is_file() and json.loads(path.read_text(encoding="utf-8"),
+                                                object_pairs_hook=no_twice)
+        except (OSError, ValueError, RecursionError):
+            old = None
+        if not same_shape(old, total):
+            raise ValueError(f"{path.name} exists and is not an earlier score: choose a new name")
+    return path
+
+
+def table(total):
+    """The totals as plain text."""
+    lines = []
+    if total["practice"]:
+        lines += ["DRY RUN on training places, which the network learned from. Not a score.", ""]
+    if not total["finished"]:
+        lines += [f"NOT FINISHED: {total['to_run_again']} days have no answer yet. "
+                  "Use run again.", ""]
+    if total["engine_sha256"] != engine_version():
+        lines += ["NOTE: another version of the engine gave these answers. The table says how "
+                  "that version did, not the code here now.", ""]
+
+    def share(c, name, n):
+        """Two columns, such as "6/33 = 18%" and "9% to 34%"."""
+        text, interval = "no days", "-"
+        if n:
+            text = f"{c['alarms']}/{n} = {c[name]:.0f}%"
+            interval = f"{c[name + '_low']:.0f}% to {c[name + '_high']:.0f}%"
+        return f"{text:<24}{interval:<15}"
+
+    def block(title, rows):
+        lines.append(f"{title:<32}{'of days with a picture':<24}{'95% interval':<15}"
+                     f"{'cannot tell':<13}{'no picture':<12}{'error':<7}{'not run':<9}all days")
+        for name, c in rows:
+            lines.append(f"  {name:<30}{share(c, 'percent', c['with_picture'])}"
+                         f"{c['cant_tell']:<13}{c['no_picture']:<12}{c['error']:<7}"
+                         f"{c['not_run']:<9}{c['days']}")
+        lines.append("")
+
+    methods = total["methods"]
+    block("LEAKS FOUND", [(METHODS[m], c["leak_days"]) for m, c in methods.items()])
+    block("FALSE ALARMS", [(METHODS[m], c["no_leak_days"]) for m, c in methods.items()])
+    for m, c in methods.items():
+        block(f"LEAKS FOUND, {METHODS[m]}", c["leak_days_by_size"].items())
+
+    lines += ["SECOND FIGURE: out of the judged days only", WHY_JUDGED,
+              f"{'':<32}{'leaks found':<24}{'95% interval':<15}{'false alarms':<24}95% interval"]
+    for m, c in methods.items():
+        both = "".join(share(c[g], "percent_of_judged", c[g]["judged"])
+                       for g in ("leak_days", "no_leak_days"))
+        lines.append(f"  {METHODS[m]:<30}{both}".rstrip())
+    return "\n".join(lines) + "\n"
+
+
 # --- commands -----------------------------------------------------------------------------
 
 def main(argv=None):
@@ -413,6 +602,10 @@ def main(argv=None):
     p.add_argument("--sha256", required=True, help="what pick printed")
     p.add_argument("--out", required=True, help="file for the answers, outside the repository")
     p.add_argument("--limit", type=int, help="stop after this many days; run again to go on")
+    p = steps.add_parser("score", help="compare the answers with the labels")
+    p.add_argument("--pick", required=True)
+    p.add_argument("--results", required=True)
+    p.add_argument("--json", help="also save the totals in this file, outside the repository")
     args = parser.parse_args(argv)
     for name in ("practice", "limit"):
         if getattr(args, name, None) is not None and getattr(args, name) < 1:
@@ -425,10 +618,17 @@ def main(argv=None):
                   f"{len({c['place'] for c in cases})} places in "
                   f"{len({c['country'] for c in cases})} countries")
             print("SHA-256", sha256)
-        else:
+        elif args.step == "run":
             left = run(args.pick, args.sha256, args.out, args.limit)
             print("every day has an answer" if not left
                   else f"{left} days have no answer yet: run this again")
+        else:
+            total = score(args.pick, args.results)
+            out = None if args.json is None else score_file(args.json, total, args.pick,
+                                                            args.results)
+            print(table(total))
+            if out:
+                write(out, json.dumps(total, indent=2) + "\n")
     except (RuntimeError, ValueError, KeyError, OSError, ImportError) as e:
         sys.exit("error: " + " ".join(f"{type(e).__name__}: {e}".split()))
 

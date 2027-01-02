@@ -32,7 +32,7 @@ Made by two students for the 12 Days of AI hackathon. Track: AI for Planet.
 
 The website then shows the photo, the methane picture and the result. Days we have not checked show only a photo.
 
-**Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools ([see below](#how-we-used-ai)), we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
+**Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools, we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
 **Where it stands.** The website has one leak so far, the one above. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
@@ -97,7 +97,3 @@ The leak size and the neural network need about 2 GB of extra packages and Pytho
 - **Method:** Varon et al., [High-frequency monitoring of anomalous methane point sources with multispectral Sentinel-2 satellite observations](https://amt.copernicus.org/articles/14/2771/2021/), 2021. Wind errors: [Varon et al., 2018](https://amt.copernicus.org/articles/11/5673/2018/).
 
 Our own code is under the [MIT licence](LICENSE). That does not cover the images, data, map or network above.
-
-## How we used AI
-
-AI tools did much of the work. Claude (Claude Code) wrote most of the engine code and its tests, helped plan, checked the work and helped write this page. Codex wrote most of the website code, and [this list](web/AI-use.md) says which parts. The team made the decisions.

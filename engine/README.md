@@ -160,10 +160,11 @@ Compare a day with a day that had no leak. Inside this folder:
 
 It saves a photo and a methane picture in `data/images/` and adds the result to
 `data/leaks.json`. A day with no usable signal is saved as `unclear`. Checking a
-day again replaces it, and `checked_by_person` stays true only if the pictures
-and every stored value are the same. Use `--data` for another folder and
-`--tile` to pick a satellite tile. If `leaks.json` has two checks for that
-place and day, nothing changes until you keep only one.
+day again replaces it, unless a score or size would be lost because something
+failed (see below). `checked_by_person` stays true only if the pictures and every
+stored value are the same. Use `--data` for another folder and `--tile` to pick a
+satellite tile. If `leaks.json` has two checks for that place and day, nothing
+changes until you keep only one.
 
 When the result is `leaking`, it also looks up the wind and saves the leak size:
 
@@ -173,7 +174,29 @@ When the result is `leaking`, it also looks up the wind and saves the leak size:
 
 For any other result all four are `null`. The size needs the packages in
 `requirements-size.txt` (see "Leak size"). Without them the scan still works, but
-saves no size.
+saves no size. If a size is missing only because of that, a stored check that has
+one is kept (see below).
+
+Every scan also asks the AI detector, which needs its own packages:
+
+    pip install -r requirements-ai.txt
+
+- `confidence` is the detector's score from 0 to 1: how strongly it thinks the
+  image contains a methane plume. It is not the chance that there is a leak.
+- The detector looks at the same two images as our own methane signal.
+- The status comes from our own methane signal, with one exception: if that says
+  `no_leak_seen` but the detector gives an alarm, the scan saves `unclear`. An
+  alarm never makes a result `leaking`, and no alarm never lowers `leaking`.
+- `confidence` is `null` when the detector could not judge, for example without
+  its packages, without wind data or with cloud in the way. The scan still
+  finishes and prints a warning that says why. There are two exceptions. If the
+  wind lookup itself fails and the result is `leaking`, the scan stops with an
+  error and saves nothing, because the leak size needs the wind too. And if the
+  day already has a score or a size, and the new one is missing only because
+  something failed (packages, weights, a download), the scan stops with an error
+  and keeps the old result.
+
+A person must check every alarm (see "AI detector").
 
 Run one scan at a time; scans that finish at the same moment can damage
 `leaks.json`. If a scan stops with an error while saving, run it again, because
@@ -186,8 +209,9 @@ the pictures and `leaks.json` may not match until you do.
 
 ## AI detector
 
-`ch4se/detector.py` looks for a plume with a neural network that the UN trained.
-It needs Python 3.12 or newer and about 2 GB of extra packages:
+`ch4se/detector.py` looks for a plume with a neural network. The UN made and
+trained it, not us. `python -m ch4se.scan` runs it on every check. It needs
+Python 3.12 or newer and about 2 GB of extra packages:
 
     pip install -r requirements-ai.txt
 
@@ -216,18 +240,21 @@ The network can be wrong. A person must check every alarm.
 
 ## Test on past leaks
 
+[The results of our two tests](TEST-RESULTS.md) are on one page.
+
 `ch4se/past_leaks.py` tests the engine on past days: how often does it find a
 leak that was there, and how often does it raise a false alarm?
 
 The days come from the UN's MARS-S2L lists, `train.csv`, `val.csv` and
 `test.csv` in the same
 [dataset](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L) as the weights.
-Their licence does not allow them in this repository, so keep the lists and
-everything made from them in a folder outside it. The tool refuses to save
-inside any git folder. Inside this folder, with the AI packages installed:
+Their licence does not allow them in this repository, so keep the lists, and the
+pick and answer files made from them, in a folder outside it. The tool refuses to
+save inside any git folder. Inside this folder, with the AI packages installed:
 
     python -m ch4se.past_leaks pick --lists LISTS --out FOLDER/pick.json
     python -m ch4se.past_leaks run --pick FOLDER/pick.json --sha256 HASH --out FOLDER/answers.json
+    python -m ch4se.past_leaks score --pick FOLDER/pick.json --results FOLDER/answers.json --json FOLDER/score.json
 
 1. `pick` takes the places in `test.csv` that are not in the two lists the
    network was made with, and not within 5 km of a place in them. Of each place
@@ -242,6 +269,19 @@ inside any git folder. Inside this folder, with the AI packages installed:
    after the days that were never asked. `--limit 10` stops after ten days. Only
    one run at a time can use a file of answers; the empty `.lock` file beside it
    is for that. This step needs a Mac or Linux.
+3. `score` compares the answers with the UN's labels. "Both" is an alarm if both
+   say leak, "either" if at least one does. Every percentage has its 95% Wilson
+   interval. `--json` makes a new file or replaces an earlier score, and nothing
+   else. If any file in `ch4se/` has changed since `run`, it prints a note: the
+   table then says how the older version did, not the code you have now.
+
+The main figure is the alarms out of all days with a picture. "Can't tell" counts
+as a day without an alarm. Errors, days not run and days without a picture stand
+beside it. The second figure is the alarms out of the judged days only, those
+with an alarm or a "no leak". It leaves out the "can't tell" days, so the leaks
+found look better and the false alarms look worse. For example, 6 leaks found, 1
+missed and 26 "can't tell" is 18% in the main figure and 86% in the second. We
+chose the main figure before we ran the real test. The `--json` file has both.
 
 Both answers need an earlier day to compare with. The tool chooses it from the
 pictures alone: 1 to 90 days earlier, same satellite tile and orbit, and the
@@ -249,13 +289,34 @@ fewest hidden pixels in the 2 km square around the place. If days tie, it takes
 the latest. If a day has more than one picture, both checks get the same one.
 Without a usable earlier picture, the day counts as "no picture".
 
+Our saved real run was made with an older version of the engine, before commit
+`19c46b4`. In that version each check looked up its own picture of a day. We
+later compared the two lookups for all 65 days, and they chose the same picture
+every time, so the results stand.
+
 To try the tool without touching the real test, add `--practice 6` to `pick`. It
 then takes 6 places from `train.csv`, more than 20 km from every place of the
-real test. The network learned from those places, so the result says nothing
-about how good it is.
+real test. The network learned from those places, so the result is not a score.
 
 Limits:
 
+- A leak counts as found (a "hit") if there is any alarm in the area. We do not
+  compare the alarm with the outline that the UN drew.
+- `ch4se.scan` today uses only our own maths, and a person chooses the clean day.
+  So "UN network", "both" and "either" show what the network could add, not what
+  a scan gives now.
+- Three pairs of places are only 1.6 to 2 km apart, so the places are not fully
+  independent.
+- The UN marked 64 of the 65 picked days as clear, so the test says little about
+  cloudy days.
 - The day to compare with may have a leak too. That can hide a leak.
+- For 17 of the 33 leak days and 24 of the 32 no-leak days, the UN had seen a
+  plume at the same place in the 90 days before. So on those days, the day we
+  compare with is more likely to have a leak too.
+- "No leak" means that the UN saw none. Small leaks may be missed there, so some
+  "false alarms" may be real.
 - The network learned from L1C images and we give it L2A images.
 - Our free picture catalogue lacks some days. They count as "no picture".
+- The places are ones where the UN found a leak at least once. The result says
+  little about other kinds of places.
+- The test is small, so look at the interval and not only at the percentage.
