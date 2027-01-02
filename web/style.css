@@ -27,7 +27,7 @@ p { color: #555; margin: 12px 0 24px }
   body:has(article[hidden]) header { border-color: #ffffff29; padding: clamp(14px, 2.3vh, 27px) 0 }
   body:has(article[hidden]) .logo { color: white; font-size: clamp(26px, 2.45vw, 40px) }
   body:has(article[hidden]) main { display: flex; flex: 1; padding: 0 }
-  body:has(article[hidden]) .imagery-credit { display: none }
+  body:has(article[hidden]) .imagery-credit { color: #c1c6d1; text-align: right }
 }
 #message { color: inherit; margin-block: 36px }
 #home {
@@ -274,7 +274,7 @@ html:has(#directory[open]) { overflow: hidden }
 .pin small, #sightings small { display: block; color: #555; font-size: 14px; font-weight: 400; margin-top: 3px }
 .pin span small { color: #d3dae5 }
 .legend {
-  grid-column: 1 / -1; padding: 12px 0 clamp(20px, 3vh, 32px); font-size: clamp(16px, 1.25vw, 21px);
+  grid-column: 1 / -1; padding: 12px 0 4px; font-size: clamp(16px, 1.25vw, 21px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
 }
 .night-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
@@ -309,7 +309,8 @@ html:has(#directory[open]) { overflow: hidden }
   .heading h1 { font-size: clamp(36px, 11.4vw, 68px) }
   .heading p { font-size: 17px }
   #browse { height: 44px; font-size: 17px; padding: 0 17px }
-  .legend { font-size: 15px; gap: 10px 14px; padding-block: 12px 20px }
+  .legend { font-size: 15px; gap: 10px 14px }
+  body:has(article[hidden]) .imagery-credit { text-align: left }
   #last { margin: 0 }
   #print { float: none; margin-bottom: 14px }
   .night-credit { margin: 0; width: 100%; font-size: 14px }
