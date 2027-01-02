@@ -21,6 +21,7 @@ from ch4se.wind import NoWindError, wind_at
 DATA = Path(__file__).resolve().parents[2] / "data"
 PIXEL_M = 20
 SATELLITES = "S2A", "S2B", "S2C"  # the ones leak_size knows
+NO_ANGLES = "the image catalogue does not give the angles of the sun and the satellite"
 
 
 def check_arguments(leak_id, name, source_url, lat, lon, days):
@@ -180,7 +181,7 @@ def size_fields(scene, signal, plume, wind, failures):
     if satellite not in SATELLITES:
         return fields("the satellite is not Sentinel-2A, 2B or 2C")
     if scene.sun_zenith is None or scene.view_zenith is None:
-        return fields("the image catalogue does not give the angles of the sun and the satellite")
+        return fields(NO_ANGLES)
     if isinstance(wind, NoWindError):
         return fields(str(wind))
     if isinstance(wind, RuntimeError):

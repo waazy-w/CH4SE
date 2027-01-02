@@ -1,5 +1,6 @@
 """Offline tests of the watch command: fake days and scenes, the real scan."""
 
+import dataclasses
 import datetime as dt
 import fcntl
 import io
@@ -2256,3 +2257,136 @@ def test_a_first_check_that_was_killed_is_kept(world, monkeypatch, call):
     world.ai_finds = {1: PLUME}
     run(world)
     assert results(world) == whole and alarms(world) == text
+
+
+# ---- leaks.json with a value that scan never writes, or without a stored day ----
+
+SIZE = {"tonnes_per_hour": 0.9, "tonnes_low": 0.5, "tonnes_high": 1.5, "size_note": "a caution"}
+WRONG_CHECKS = {  # {name: (what the check holds instead, the name in the message)}
+    **{f"status {value!r}": ({"status": value}, "status") for value in ("banana", ["leaking"], None)},
+    **{f"confidence {value!r}": ({"confidence": value}, "confidence")
+       for value in (float("nan"), float("inf"), "0.98", -5, 1.1, True)},
+    **{f"size {value!r}": ({"status": "leaking", **SIZE, "tonnes_per_hour": value}, "size")
+       for value in (999, float("nan"), "0.9", None)},
+    "size of no leak": (SIZE, "size"),
+    "negative size": ({"status": "leaking", **SIZE, "tonnes_low": -1}, "size"),
+    "size_note": ({"size_note": 5}, "size_note"),
+    "photo": ({"photo": "images/b/2026-12-20-photo.png"}, "photo"),
+    "methane": ({"methane": None}, "methane"),
+    "checked_by_person": ({"checked_by_person": "yes"}, "checked_by_person"),
+    "no real day": ({"date": "2026-02-30"}, "day"),
+    "a day to come": ({"date": "2999-01-01"}, "day")}
+
+
+def is_refused(world, leaks, why):
+    """True if the command stops at once and leaves every file as it is."""
+    (world.data / "leaks.json").write_text(json.dumps(leaks))
+    before = files(world)
+    world.picked.clear()
+    run(world, code=f"leaks.json is broken, so it was left alone: {why}")
+    return files(world) == before and world.picked == []
+
+
+@pytest.fixture
+def leak(world):
+    """The entry of a place with an alarm."""
+    write_places(world, 1)
+    world.ai_finds = {1: PLUME}
+    run(world)
+    leak, = json.loads((world.data / "leaks.json").read_text())
+    return leak
+
+
+@pytest.mark.parametrize("name", WRONG_CHECKS)
+def test_a_wrong_value_in_leaks_json_is_a_broken_file(world, leak, name):
+    wrong, key = WRONG_CHECKS[name]
+    check, = leak["checks"]
+    check.update(wrong)
+    assert is_refused(world, [leak], f"a has a wrong {key} on {check['date']}")
+
+
+@pytest.mark.parametrize("key", ["status", "confidence", "tonnes_low", "photo", "methane",
+                                 "checked_by_person"])
+def test_a_value_missing_in_leaks_json_is_a_broken_file(world, leak, key):
+    del leak["checks"][0][key]
+    assert is_refused(world, [leak], f"a has a wrong {'size' if key == 'tonnes_low' else key} on")
+
+
+@pytest.mark.parametrize("key, value", [("lat", True), ("lon", 500), ("name", None), ("id", "A b")])
+def test_a_wrong_place_in_leaks_json_is_a_broken_file(world, leak, key, value):
+    """Also if this run does not check it (z)."""
+    other = {**leak, "id": "z", "checks": [dict(leak["checks"][0])]}
+    for kind in "photo", "methane":
+        other["checks"][0][kind] = f"images/z/{DAY}-{kind}.png"
+    other[key] = value
+    assert is_refused(world, [leak, other],
+                      f"{other['id']} has a wrong {'id' if key == 'name' else key} on {DAY}")
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_two_answers_for_one_day_in_leaks_json_are_a_broken_file(world, leak, turned):
+    check, = leak["checks"]
+    checks = [check, {**check, "status": "no_leak_seen", "confidence": 0.1}]
+    if turned:
+        checks.reverse()
+    assert is_refused(world, [{**leak, "checks": checks}], f"a has more than one check for {DAY}")
+    assert is_refused(world, [{**leak, "checks": [c]} for c in checks], "a has two entries")
+
+
+def test_the_leaks_json_of_the_website_follows_the_rules():
+    path = scan.DATA / "leaks.json"
+    watch.check_leaks(path, scan.read_leaks(path))
+
+
+@pytest.mark.parametrize("lost", ["day", "place", "file"])
+def test_a_stored_day_that_leaks_json_lacks_is_put_back(world, leak, lost):
+    whole, text, path = results(world), alarms(world), world.data / "leaks.json"
+    if lost == "file":
+        path.unlink()
+    else:
+        path.write_text(json.dumps([{**leak, "checks": []}] if lost == "day" else []))
+    damaged, world.ai_finds = results(world), {1: UnusableImageError("cloud")}
+    run(world, code="no place could be checked")
+    assert results(world) == damaged and order(world) == ["a"]
+    world.ai_finds = {1: PLUME}
+    run(world)
+    assert results(world) == whole and alarms(world) == text
+
+
+# ---- Smaller faults of a repair ----
+
+@pytest.mark.parametrize("kind", ["photo", "methane"])
+@pytest.mark.parametrize("damage", ["empty", "cut"])
+def test_a_damaged_picture_is_made_again(world, leak, kind, damage):
+    whole, path = results(world), world.data / leak["checks"][0][kind]
+    path.write_bytes(b"" if damage == "empty" else path.read_bytes()[:-20])
+    run(world)
+    assert results(world) == whole
+
+
+def test_a_source_from_a_scan_by_hand_is_kept(world):
+    write_places(world, 1)
+    place = {"id": "a", "name": "Place 1", "lat": 1.0, "lon": 5.0,
+             "source_url": "https://example.com/paper"}
+    world.ai_finds = {1: PLUME}
+    scan.scan(place, DAY, CLEAN, world.data)
+    run(world)
+    leak, = json.loads((world.data / "leaks.json").read_text())
+    assert leak["source_url"] == place["source_url"] and stored(world)["a"]["score"] == 0.98
+
+
+@pytest.mark.parametrize("angle", ["sun_zenith", "view_zenith"])
+def test_a_repair_without_the_angles_keeps_the_size(world, monkeypatch, angle):
+    write_places(world, 1)
+    world.plumes = {1}
+    with monkeypatch.context() as patch:
+        patch.setattr(scan, "size_fields", lambda *args: SIZE)
+        run(world)
+    lose(world, "photo")
+    before, real = results(world), scan.load_scene
+    monkeypatch.setattr(scan, "load_scene", lambda *args, **options: dataclasses.replace(
+        real(*args, **options), item_id="S2A_1", **{"sun_zenith": 30.0, "view_zenith": 5.0,
+                                                    angle: None}))
+    run(world, code="no place could be checked")
+    assert results(world) == before and order(world) == ["a"]
+    assert "no size: the image catalogue does not give the angles" in alarms(world)

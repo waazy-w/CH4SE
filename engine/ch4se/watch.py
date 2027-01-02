@@ -38,11 +38,13 @@ from ch4se.detector import MAX_HIDDEN_REFERENCE
 from ch4se.images import LAUNCH
 from ch4se.methane import NO_LEAK_SEEN_MIN_STRENGTH, judge
 from ch4se.past_leaks import TwiceError, no_twice
-from ch4se.scan import DATA, ai_text, check_arguments, find_leak, read_leaks, scan
+from ch4se.scan import (DATA, NO_ANGLES, ai_text, check_arguments, check_one_per_date, find_leak,
+                        read_leaks, scan)
 
 COLUMNS = "id", "name", "lat", "lon"
 RESULTS = "watch.json"  # every finished check, so a later run can go on from there
 ALARMS = "alarms.txt"   # the list that is printed at the end
+PNG_END = b"IEND\xaeB`\x82"  # the last bytes of every whole picture
 WARNING = ("An alarm is not a confirmed leak: changed ground, smoke or cloud can look the same.\n"
            "A person must look at the pictures first.")
 
@@ -178,6 +180,35 @@ RULES = {
 }
 
 
+def is_size(r):
+    size = [r[key] for key in ("tonnes_low", "tonnes_per_hour", "tonnes_high")]
+    return size == [None] * 3 or (r["status"] == "leaking" and size == sorted(size)
+                                  and all(is_number(tonnes, 0) for tonnes in size))
+
+
+# What scan writes about a day in leaks.json, together with the fields of its place.
+CHECK_RULES = {
+    **{key: RULES[key] for key in ("id", "lat", "lon", "day", "photo", "methane")},
+    "status": lambda r: r["status"] in STATUSES,
+    "confidence": lambda r: r["confidence"] is None or is_number(r["confidence"], 0, 1),
+    "size": is_size,
+    "size_note": lambda r: isinstance(r.get("size_note", ""), str | None),  # older checks lack it
+    "checked_by_person": lambda r: type(r["checked_by_person"]) is bool,
+}
+
+
+def broken_rule(rules, r):
+    """The name of the first rule that r breaks, None if it follows them all."""
+    for key, rule in rules.items():
+        try:
+            good = rule(r)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            good = False
+        if not good:
+            return key
+    return None
+
+
 def check_same_places(places, known):
     """Raise ValueError if one of places has another name or position than in known."""
     first = {}
@@ -189,7 +220,7 @@ def check_same_places(places, known):
 
 
 def check_leaks(path, leaks):
-    """Raise ValueError if leaks.json contradicts itself. scan only looks at the first entry."""
+    """Raise ValueError if leaks.json contradicts itself or holds what scan never writes."""
     first = {}
     try:
         if path.exists():
@@ -197,7 +228,14 @@ def check_leaks(path, leaks):
         for leak in leaks:
             if leak["id"] in first:
                 find_leak([first[leak["id"]]], {c: leak.get(c) for c in COLUMNS})
+                if leak["checks"]:  # scan only looks at the first entry
+                    raise ValueError(f"{leak['id']} has two entries")
             first.setdefault(leak["id"], leak)
+            for check in leak["checks"]:
+                check_one_per_date(leak, check["date"])
+                wrong = broken_rule(CHECK_RULES, {**check, **leak, "day": check["date"]})
+                if wrong:
+                    raise ValueError(f"{leak['id']} has a wrong {wrong} on {check['date']}")
     except TwiceError as e:
         raise ValueError(f'{path} is broken, so it was left alone: it has "{e}" twice in one '
                          "entry") from None
@@ -274,7 +312,8 @@ def check_place(place, days, data, row, old_check, hold):
         why = (row or old_check) and lost_answer(
             row, old_check, result(check, plume, ai, ai_alarm))
         if (not why and row and old_check.get("tonnes_per_hour") is not None
-                and check["status"] == "leaking" and isinstance(wind, Exception)):
+                and check["status"] == "leaking"
+                and (isinstance(wind, Exception) or check["size_note"] == NO_ANGLES)):
             why = f"no size: {check['size_note']}"
         if why:
             raise RuntimeError(why)
@@ -327,9 +366,9 @@ def is_stored(result, check, data):
 
     If not, a crash came between the files, and the pictures belong to other numbers.
     """
-    return (bool(result)
-            and all((data / result[p]).is_file() for p in ("photo", "methane"))
-            and agree(result, check))
+    return (bool(result and check) and agree(result, check)
+            and all((content(data / result[p]) or b"").endswith(PNG_END)
+                    for p in ("photo", "methane")))
 
 
 def reason(result):
@@ -550,6 +589,8 @@ def watch(places, failures, data, before=None):
                 check_same_places([place], results.values())  # or the next run refuses the file
                 days = pick_days(place["lat"], place["lon"], before)
                 key = place["id"], days.day
+                known = next((leak for leak in leaks if leak["id"] == place["id"]), {})
+                place["source_url"] = known.get("source_url", "")  # a scan by hand may have one
                 row, check = results.get(key, {}), find_check(leaks, *key)
                 stored = is_stored(row, check, data)
                 if not stored:
