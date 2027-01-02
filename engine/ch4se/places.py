@@ -413,9 +413,14 @@ def download_plumes(folder):
 
 
 def _write(path, content):
+    """Replace a file in one step. If that fails, the old one is still there and nothing new."""
     part = path.with_name(path.name + ".tmp")
-    part.write_bytes(content)
-    part.replace(path)
+    try:
+        part.write_bytes(content)
+        part.replace(path)
+    except BaseException:  # Ctrl-C too
+        part.unlink(missing_ok=True)
+        raise
 
 
 def _read_week(path):

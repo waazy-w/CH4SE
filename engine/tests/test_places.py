@@ -499,6 +499,7 @@ def test_an_interrupted_write_keeps_the_old_list(tmp_path, monkeypatch):
     with pytest.raises((SystemExit, OSError), match="disk full"):
         places.main(["--plumes", str(folder), "--out", str(out)])
     assert out.read_bytes() == b"old"
+    assert not list(tmp_path.glob("*.tmp"))  # the half one is gone
 
 
 def test_command_that_cannot_save_ends_with_a_short_error(tmp_path, monkeypatch):

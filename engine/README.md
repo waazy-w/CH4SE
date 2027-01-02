@@ -366,6 +366,143 @@ Sources. We grouped, filtered and joined their data, so the list is not theirs:
   Neither the European Commission nor ECMWF is responsible for any use that may
   be made of the Copernicus information or data it contains.
 
+## Known coal mines and landfills
+
+`sources.csv` lists 4,799 coal mines in 68 countries and 13,656 landfills in 157
+countries. Open dumps count as landfills. Both kinds of place make a lot of
+methane, so the list helps to say what stands near a methane spot. **A site on
+this list is not a found leak.**
+
+To make the list again (one or two minutes; it needs the internet):
+
+    python -m ch4se.sources
+
+This reads only the parts it needs of the data of Climate TRACE (about 67 of 310 MB)
+and three files to check the coal mines with (61 MB). It saves only the list.
+
+Columns: `id` is the number of the site at Climate TRACE. `country` is the
+three-letter ISO code (and `XKX` for Kosovo). `lat` and `lon` have 4 digits, which
+is about 11 m. `position` says what the point is:
+
+- `site`: a point for the site itself, and we found no sign that it is wrong. It can
+  still be wrong, see below.
+- `approximate`: a coal mine with a sign that its point is wrong. The real mine can be
+  hundreds of km away.
+- `town`: only the centre of the town. The real site can be many km away.
+
+Only for a `site` does it make sense to say how far away it is, or that it is the
+nearest one.
+
+**Which points are towns.** Climate TRACE names the lists that each landfill comes
+from. We measured how far the points of each list are from the nearest town centre
+in [GeoNames](https://www.geonames.org) (towns with over 500 people). One list stands
+out: SINIR, the national list of Brazil. Half of its points are less than 0.3 km
+from a town centre, and 88% are less than 1 km. For points from OpenStreetMap half
+are more than 4.9 km away, and 2% are less than 1 km. So every site that SINIR is a
+source of is a `town`: 3,886 of the 4,128 landfills in Brazil. A few of them may be
+real positions, because we can not tell them apart. All other landfills are `site`.
+Coal mines are not at town centres: half are more than 10 km from one.
+
+**Which coal mines are approximate.** Climate TRACE takes its coal mines from
+[Global Energy Monitor](https://globalenergymonitor.org/projects/global-coal-mine-tracker)
+(GEM). GEM knows some places only roughly: by
+[its own count](https://github.com/GlobalEnergyMonitor/gem-tracker-metadata-audit)
+1,048 of 5,382 mines (19%, May 2026). But its map file does not say which ones, and
+neither does Climate TRACE. So `ch4se/rough.py` looks for signs that a point is wrong.
+449 of the 4,799 coal mines are `approximate`, and 193 of them are in the USA. Some
+have more than one sign:
+
+| Sign | Mines |
+| --- | --- |
+| Another mine has exactly the same point | 239 |
+| USA only: over 10 km from the mine of that name in the same state in the mine register (MSHA) | 139 |
+| Over 5 km outside the state or province that GEM gives. If our map does not have it: outside the country | 102 |
+| GEM does not have this point any more | 13 |
+
+Some of these points are right. Two mines can stand side by side, a big mine is many
+km wide, and the register has mistakes too. We do not move any point, we only say that
+we doubt it.
+
+**How many wrong points are left.** Some `site` points of coal mines are wrong, and we
+can not say which. We could only measure it in the USA, for 428 mines with the same
+name, state and operator in the register:
+
+| | Mines | Over 10 km off | Over 25 km off |
+| --- | --- | --- | --- |
+| Before, when all were `site` | 428 | 100 (23%) | 55 (13%) |
+| With the three signs that work everywhere | 385 | 77 (20%) | 37 (10%) |
+| With all four signs | 308 | 0 | 0 |
+
+The last line looks better than it is, because the fourth sign uses the same register.
+79 more mines in the USA are a `site`, but the register does not have their name, so
+nobody checked them. For the rest of the world nobody has measured it. The middle line
+is the only hint: there, one in ten could be over 25 km off.
+
+**One exact list.** The version of the data is fixed in `ch4se/sources.py`, and so
+is the SHA-256 of the list. If one letter in `sources.csv` is changed or a row is
+lost, the engine refuses to read it. If a download is damaged, the command says so
+and keeps the old list. For a new version of the data: change `PACKAGES` and run the
+command. It saves nothing, but prints the new SHA-256. Put that in `SHA256`, run
+it again and look at what changed in the list before you commit it.
+
+The three files for the checks are fixed by their SHA-256 in the same way. Two of them
+are at addresses that do not change. GEM can replace its file or take it away. Then the
+command stops, and `sources.csv` stays as it is and stays good. To make it again, put old
+copies of the three files in a folder and add `--checks FOLDER`. Or put the address and
+the SHA-256 of the new file in `CHECKS`. Then other mines can become `approximate`.
+
+What to keep in mind:
+
+- The list is not complete. Small, new and illegal sites can be missing.
+- Climate TRACE says if a landfill is active or not. We leave that out. 1,529 of the
+  landfills are not active, but they can leak for many years.
+- Not every site is confirmed. Climate TRACE says so about the landfills from
+  OpenStreetMap: "not every location in this dataset was confirmed".
+- A position is one point, but a big mine is many km wide. We compared points with
+  Wikidata, for sites with the same name. 20 of 22 landfills were less than 1.5 km
+  apart. Of 185 coal mines that are a `site`, 168 were less than 10 km apart and 12 more
+  than 25 km. (This is without China, where Wikidata often copies GEM.) Of those 12, 7
+  look like another mine with the same name. The other 5 are Savage, Dry Fork and
+  Rawhide (USA, 54, 37 and 31 km), Kalinin (Ukraine, 41 km) and La Francia (Colombia,
+  26 km). We do not know which point is right.
+- We left out 4 coal mines with a wrong point. Jellinbah (Australia), Santa Maria and
+  Sierra de Arcos (both Spain) have a point in the sea, over 3,000 km from their country.
+  Weller (USA) has only whole degrees, and OpenStreetMap shows it 40 km from there.
+- Some sites are on the list twice under two names. 507 sites share their exact
+  point with another one. Most of them are a `town` or `approximate`.
+- Many names say little, such as "Dump" or "Openstreetmap Landfill".
+
+Sources. We kept one row per site and six columns, added `position`, cleaned the
+names and rounded the positions:
+
+- [Climate TRACE](https://climatetrace.org) emissions data, v5.10.0 (August 2026),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Coal mines: Piscopo,
+  Tate, Mei and Lewis (2026), WattTime and Global Energy Monitor. Landfills:
+  Runyan, Wu, Scheinwald et al. (2026), RMI and WattTime.
+- Climate TRACE took every landfill from other lists: SINIR (Brazil, 3,886
+  landfills), OpenStreetMap (3,373), INEGI (Mexico, 2,137), LMOP and GHGRP of the US
+  EPA (1,831 and 1,229), GPW, which is Global Plastic Watch (1,642), E-PRTR (Europe,
+  1,027), Waste Atlas (272), GHGRP of Canada (117) and CATF (2). Some are on two or three
+  of them. One more landfill has only its outline from OpenStreetMap.
+- Mexico: Fuente: INEGI, Censo Nacional de Gobiernos Municipales y Delegacionales 2017
+  ([terms](https://www.inegi.org.mx/inegi/terminos.html)). Climate TRACE and we changed
+  the data, and INEGI has not approved this list.
+- Canada: Contains information licensed under the Open Government Licence – Canada
+  ([licence](https://open.canada.ca/en/open-government-licence-canada)).
+- [Global Plastic Watch](https://www.globalplasticwatch.org/) (2021) found 1,642 of the
+  landfills in satellite images.
+- `sources.csv` contains information from
+  [OpenStreetMap](https://www.openstreetmap.org/copyright)
+  (© OpenStreetMap contributors, 3,374 landfills), which is made available here under
+  the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).
+- We found the `approximate` coal mines with three more files. Global Energy Monitor,
+  [Global Coal Mine Tracker](https://globalenergymonitor.org/projects/global-coal-mine-tracker),
+  August 2026 release, [CC BY 4.0](https://globalenergymonitor.org/creative-commons-license).
+  Borders of states and provinces: made with
+  [Natural Earth](https://www.naturalearthdata.com/) 5.1.2, public domain.
+  [Mine register of the USA](https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp):
+  Mine Safety and Health Administration (MSHA), 18 December 2026.
+
 ## Run the tests
 
     pytest              # quick tests, no internet

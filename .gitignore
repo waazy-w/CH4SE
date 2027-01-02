@@ -13,3 +13,4 @@ venv/
 *.safetensors
 *.tif
 *.jp2
+*.tmp
