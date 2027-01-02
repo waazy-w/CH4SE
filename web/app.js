@@ -6,6 +6,7 @@ const dateLabel = date => new Date(date).toLocaleDateString('en-GB', {
 });
 let map;
 let frame = 0;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function latestCheck(site) {
   return site.checks.reduce((last, check) => {
@@ -86,7 +87,7 @@ function setupHistory(sites, today) {
     if (worldFocus !== focus) {
       worldFocus = focus;
       if (map && $('#reset').hidden) {
-        map.easeTo({ ...worldView(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 });
+        map.easeTo({ ...worldView(), duration: reducedMotion.matches ? 0 : 240 });
       }
     }
     picker.value = end;
@@ -156,7 +157,7 @@ function zoomTo(name, bounds) {
     return;
   }
   if (!$('#offline').hidden) return;
-  const options = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 950 };
+  const options = { duration: reducedMotion.matches ? 0 : 460 };
   if (bounds.length === 2) {
     map.easeTo({ ...options, center: bounds, zoom: 10 });
   } else {
@@ -167,7 +168,7 @@ function zoomTo(name, bounds) {
 }
 
 $('#reset').onclick = () => {
-  map.easeTo({ ...worldView(), bearing: 0, pitch: 0, duration: 550 });
+  map.easeTo({ ...worldView(), bearing: 0, pitch: 0, duration: reducedMotion.matches ? 0 : 320 });
   $('#query').value = '';
   $('#area').textContent = '';
   $('#reset').hidden = true;
@@ -371,7 +372,20 @@ function selectView(view) {
 for (const view of ['normal', 'infrared']) {
   $('#' + view).onclick = () => {
     preferredView = view;
+    const active = $('#layers').lastElementChild;
+    const previous = active?.querySelector('img:not([hidden])');
+    if (!previous || previous.dataset.view === view) return;
     selectView(view);
+    if (!reducedMotion.matches) {
+      // Fade the outgoing image over the new one without moving the zoomed scene.
+      const overlay = previous.cloneNode();
+      overlay.hidden = false;
+      overlay.alt = '';
+      overlay.className = 'outgoing';
+      active.querySelector('.outgoing')?.remove();
+      active.append(overlay);
+      overlay.animate([{ opacity: 1 }, { opacity: 0 }], 160).onfinish = () => overlay.remove();
+    }
   };
 }
 
@@ -479,13 +493,13 @@ async function showImages(check) {
   selectView(!photo ? 'infrared' : !methane ? 'normal' : preferredView);
 
   if (!old) return;
-  if (old.dataset.date === check.date || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (old.dataset.date === check.date || reducedMotion.matches) {
     old.remove();
     return;
   }
   old.setAttribute('aria-hidden', 'true');
   const direction = check.date > old.dataset.date ? 1 : -1;
-  const timing = { duration: 370, easing: 'cubic-bezier(.25,.7,.25,1)' };
+  const timing = { duration: 210, easing: 'cubic-bezier(.25,.7,.25,1)' };
   old.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(' + (-100 * direction) + '%)' }], timing)
     .onfinish = () => old.remove();
   incoming.animate([{ transform: 'translateX(' + (100 * direction) + '%)' }, { transform: 'translateX(0)' }], timing);
@@ -909,7 +923,7 @@ async function load() {
   window.onhashchange = async () => {
     const token = ++navigation;
     const site = currentSite();
-    const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motion = !reducedMotion.matches;
     $('#results').hidden = true;
     $('#query').value = '';
     map?.stop();
@@ -926,7 +940,7 @@ async function load() {
         map.flyTo({
           center: [site.lon, site.lat],
           zoom: Math.min(map.getMaxZoom(), Math.max(6, map.getZoom() + 2)),
-          duration: 720, curve: 1.2, easing: t => t * t * (3 - 2 * t)
+          duration: 500, curve: 1.2, easing: t => t * t * (3 - 2 * t)
         });
       });
       if (token !== navigation) return;
