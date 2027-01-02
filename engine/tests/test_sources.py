@@ -534,11 +534,17 @@ def test_a_damaged_or_newer_check_file_is_an_error(tmp_path, change):
         sources.read_check(bad, checksum, read)
 
 
-def test_a_check_file_that_is_not_there_any_more_is_an_error(tmp_path, server):
-    with pytest.raises(ValueError, match="a.zip.*owner replaced or moved it.*--checks"):
-        sources.read_check(server(b"x", "refused", at=range(99)), "0", len)
-    with pytest.raises(ValueError, match="No such file.*gem.geojson.*owner replaced or moved it"):
-        sources.read_check(tmp_path / "gem.geojson", "0", len)
+@pytest.mark.parametrize("fault", ["refused", "no internet", "no file"])
+def test_a_check_file_that_we_do_not_get_is_not_called_damaged(tmp_path, server, fault):
+    """Nobody has seen the file, so nobody knows if it is damaged or if its owner replaced it."""
+    path, said = {
+        "refused": (server(b"x", "refused", at=range(99)), "download failed: 503.*a.zip"),
+        "no internet": ("https://not-there.invalid/a.zip", "download failed: .*not-there.invalid"),
+        "no file": (tmp_path / "gem.geojson", "No such file.*gem.geojson"),
+    }[fault]
+    with pytest.raises(ValueError, match=f"{said}.*saved list stays good.*--checks") as e:
+        sources.read_check(path, "0", len)
+    assert not re.search("damaged|replaced|moved", str(e.value))
 
 
 def test_the_check_files_are_fixed(monkeypatch):

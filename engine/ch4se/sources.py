@@ -282,16 +282,17 @@ def read_package(package, kind):
 def read_check(path, checksum, read):
     """One of the CHECKS, a URL or a file. It has to be exactly the one we know."""
     print(f"reading {path}", file=sys.stderr)
+    advice = ("The saved list stays good. To make it again, give a folder with an old copy to --checks, "
+              "or put the new file in CHECKS in ch4se/sources.py")
     try:
         with _open(path) as file:
             content = b"".join(iter(lambda: file.read(PART), b""))
-        found = hashlib.sha256(content).hexdigest()
-        if found != checksum:
-            raise ValueError(f"{path} is not the file we know. Its SHA-256 is {found}")
-    except (RuntimeError, ValueError, OSError) as e:
-        raise ValueError(f"{e}. It is damaged, or its owner replaced or moved it. The saved list stays "
-                         "good. To make it again, give a folder with an old copy to --checks, or put "
-                         "the new file in CHECKS in ch4se/sources.py") from e
+    except (RuntimeError, OSError) as e:  # no internet, no such file: the error says what happened
+        raise ValueError(f"{e}. {advice}") from e
+    found = hashlib.sha256(content).hexdigest()
+    if found != checksum:
+        raise ValueError(f"{path} is not the file we know. Its SHA-256 is {found}. It is damaged, or its "
+                         f"owner replaced it. {advice}")
     return read(content)
 
 
