@@ -1,18 +1,22 @@
-"""Choose the places worth checking for new leaks.
+"""Make the list of places worth checking for new leaks (engine/places.csv).
 
 Another satellite, TROPOMI, sees big methane plumes but only knows to several km
 where they start. An open map of oil and gas sites says which exact spots are near.
 """
+import argparse
 import csv
 import datetime as dt
 import io
 import math
 import re
 import sys
+import time as clock
 import unicodedata
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
+import requests
 
 SPOT_KM = 12  # about two TROPOMI pixels (5.5 x 7 km), as positions are good to several km
 MIN_DAYS = 6  # fewer days can be chance: two years of plumes, seen on most clear days if constant
@@ -22,6 +26,7 @@ HALF_SIDE_KM = 1  # a check scans the 2 km square around a place
 PER_SPOT = 3  # so that one big field cannot fill the list
 MAX_PLACES = 60  # the longest the list can get
 
+PLUMES_PAGE = "https://www.sron.nl/en/pillars/science/earth/methane/methane-plume-maps/"
 SITES = "https://zenodo.org/records/24505991/files/OGIM_v3.1.gpkg"  # 3.8 GB, read in parts
 # Layer of the site map: what we call it, best first. Wells and well sites are left out:
 # millions of them, too slow to read from far away. Refineries and terminals are left out
@@ -51,9 +56,12 @@ OTHER_SOURCES = (
     (24.792, 67.008, "landfill, Karachi, Pakistan"),
     (24.987, 67.074, "landfill, Karachi, Pakistan"),
 )
+OUT = Path(__file__).resolve().parents[1] / "places.csv"
 COLUMNS = ("id", "name", "lat", "lon", "kind", "distance_km", "plume_days", "last_plume",
            "median_rate_t_h", "ogim_id")
 USER_AGENT = "ch4se"
+TIMEOUT = 30  # seconds per request
+TRIES = 3
 EARTH_KM = 6371.0
 
 
@@ -98,7 +106,8 @@ def _week_rows(text):
     """Rows of one weekly CSV file. A file with damage that can hide rows is an error."""
     rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     try:
-        missing = {"date", "time_UTC", "lat", "lon", "source_rate_t/h"} - set(rows.fieldnames or ())
+        header = rows.fieldnames or ()
+        missing = {"date", "time_UTC", "lat", "lon", "source_rate_t/h"} - set(header)
         if missing:
             raise ValueError(f"not a weekly plume file, no column {', '.join(sorted(missing))}")
         rows = list(rows)
@@ -106,8 +115,15 @@ def _week_rows(text):
         raise ValueError(f"damaged plume file, {e}") from e
     if '"' in text:  # the real files have none, and a stray one swallows the rows after it
         raise ValueError("damaged plume file, it has a quote mark")
+    if "\0" in text:
+        raise ValueError("damaged plume file, it has empty (NUL) bytes")
     if not text.endswith("\n"):
         raise ValueError("plume file is cut off, its last line has no end")
+    # A lost line break gives a row with too many values, or a header that goes on with a number.
+    if any(None in row for row in rows):  # one comma too many does this too
+        raise ValueError("damaged plume file, it has a row with more values than columns")
+    if any(name[:1].isdigit() for name in header):
+        raise ValueError("damaged plume file, it has two rows in one line")
     return rows
 
 
@@ -132,8 +148,6 @@ def read_plumes(texts):
     for text in texts:
         for row in _week_rows(text):
             try:
-                if None in row:  # more values than columns, like two rows in one line
-                    raise ValueError
                 if not re.fullmatch(r"\d{8}", row["date"], re.ASCII):
                     raise ValueError
                 day = dt.datetime.strptime(row["date"], "%Y%m%d").date().isoformat()
@@ -238,6 +252,12 @@ def sites_near(spot, sites):
     return [(site, distance) for _, _, distance, site in sorted(order)]
 
 
+def _covered(site, places):
+    """Whether a site is in the 2 km square of one of the places."""
+    at = _vectors(site.lat, site.lon)
+    return any(_same_square(p.site.lat, p.site.lon, at) for p in places)
+
+
 def choose_places(spots, sites_of, per_spot=PER_SPOT, limit=MAX_PLACES):
     """Places to check, best first. Returns (places, number that did not fit the limit).
 
@@ -252,8 +272,7 @@ def choose_places(spots, sites_of, per_spot=PER_SPOT, limit=MAX_PLACES):
         for spot in ranked:
             while waiting[spot]:
                 site, distance = waiting[spot].pop(0)
-                at = _vectors(site.lat, site.lon)
-                if not any(_same_square(p.site.lat, p.site.lon, at) for p in places):
+                if not _covered(site, places):
                     places.append(Place(site, spot, distance))
                     break
     return places[:limit], len(places[limit:])
@@ -276,7 +295,7 @@ def make_site(ogim_id, kind, name, country, status, lat, lon):
         return None
     try:
         ogim_id, (lat, lon) = int(ogim_id), _position(lat, lon)
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):  # an endless number is an OverflowError
         return None
     missing = (None, "", "N/A")
     # A spreadsheet would run a name that starts with one of these signs as a formula.
@@ -348,3 +367,105 @@ def other_source(spot):
         if _km(at, _vectors(lat, lon)) <= SPOT_KM:
             return what
     return None
+
+
+def _get(url):
+    for attempt in range(1, TRIES + 1):
+        try:
+            r = requests.get(url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
+            r.raise_for_status()
+            content, length = r.content, r.headers.get("Content-Length", "")
+            # Older versions of requests accept a short answer. tell() counts the bytes as sent,
+            # like Content-Length, so before unpacking. It does not count chunked answers.
+            if length.isdecimal() and "Transfer-Encoding" not in r.headers \
+                    and r.raw.tell() != int(length):
+                raise requests.ConnectionError(f"{url}: got {r.raw.tell()} of {length} bytes")
+            return content
+        except requests.RequestException as e:
+            if attempt == TRIES:
+                raise RuntimeError(f"download failed: {e}") from e
+            clock.sleep(attempt)
+
+
+def download_plumes(folder):
+    """Save the weekly plume files that are not in the folder yet."""
+    page = _get(PLUMES_PAGE).decode("utf-8", "replace")
+    links = sorted(set(re.findall(
+        r'href="(https://www\.sron\.nl/[\w./-]*/(?i:sron_weekly_methane_plumes)_[\w.-]+\.csv)"', page)))
+    if not links:
+        raise RuntimeError(f"no weekly plume files found on {PLUMES_PAGE}")
+    folder.mkdir(parents=True, exist_ok=True)
+    for link in links:
+        path = folder / link.rpartition("/")[2]
+        if not path.exists():
+            content = _get(link)
+            check_week(path.name, content)
+            _write(path, content)
+
+
+def _write(path, content):
+    part = path.with_name(path.name + ".tmp")
+    part.write_bytes(content)
+    part.replace(path)
+
+
+def _read_week(path):
+    try:
+        return check_week(path.name, path.read_bytes())
+    except ValueError as e:  # --download skips files that are there, so a bad one has to go first
+        raise ValueError(f"{e}. Delete this file and run again with --download") from e
+
+
+def _show(title, lines):
+    print(f"{len(lines)} {title}" + (":" if lines else ""))
+    for line in lines:
+        print("  " + line)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m ch4se.places", description=__doc__)
+    parser.add_argument("--plumes", required=True, type=Path, help="folder with weekly plume files")
+    parser.add_argument("--download", action="store_true", help="first add the missing weekly files")
+    parser.add_argument("--sites", default=SITES, help="site map, a file or URL (default: Zenodo)")
+    parser.add_argument("--out", default=OUT, type=Path, help="default: engine/places.csv")
+    args = parser.parse_args(argv)
+    try:
+        if args.download:
+            download_plumes(args.plumes)
+        files = sorted(args.plumes.glob("*.csv"))
+        plumes, damaged = read_plumes(_read_week(f) for f in files)
+        if not plumes:
+            raise ValueError(f"no plumes in {args.plumes}, try --download")
+        newest = max(p.day for p in plumes)
+        print(f"{len(files)} files, {len(plumes)} plumes up to {newest}, {damaged} damaged rows")
+        every = find_spots(plumes)
+        spots = recent(every, newest)
+        print(f"{len(every)} spots with plumes on {MIN_DAYS} or more days, {len(spots)} still active")
+        others = {s: other_source(s) for s in spots}
+        sites = read_sites(args.sites)
+        sites_of = {s: sites for s in spots if not others[s]}
+        places, cut = choose_places(sites_of, sites_of, limit=MAX_PLACES)
+        _show("spots skipped, known to be something else",
+              [f"{s.lat:.3f}, {s.lon:.3f}: {s.days} days, {what}" for s, what in others.items() if what])
+        listed = {p.spot for p in places}
+        near = {s: sites_near(s, sites) for s in sites_of if s not in listed}
+        no_room = [s for s in near if not all(_covered(site, places) for site, _ in near[s])]
+        for why, skipped in (
+            (f"no oil or gas site within {SEARCH_KM} km", [s for s in near if not near[s]]),
+            ("places of other spots cover all their sites",
+             [s for s in near if near[s] and s not in no_room]),
+            (f"their places did not fit the limit of {MAX_PLACES}", no_room),
+        ):
+            _show(f"spots skipped, {why}",
+                  [f"{s.lat:.3f}, {s.lon:.3f}: {s.days} days" for s in skipped])
+        if not places:
+            raise ValueError("no places found, nothing saved")
+        _write(args.out, places_csv(places).encode("utf-8"))
+    except (RuntimeError, ValueError, OSError) as e:
+        sys.exit("error: " + " ".join(str(e).split()))
+    print(f"{len(places)} places at {len(listed)} spots saved, "
+          f"{cut} more did not fit the limit of {MAX_PLACES}")
+
+
+if __name__ == "__main__":
+    main()

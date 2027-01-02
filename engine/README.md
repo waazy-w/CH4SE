@@ -108,10 +108,16 @@ Empty pixels are black. Each pixel is drawn 2x2, to match the 10 m photo.
 ## Plume and verdict
 
 `find_plume(signal)` finds the largest patch of low signal that reaches the
-source. `judge(plume)` turns it into one of three words:
+source. If that patch has at least 20 pixels, it also counts every other patch of
+at least 20 pixels within 60 m of it, so a small gap does not cut off a plume.
+Smaller specks are not added, and neither are patches that are only close to an
+added patch. The 20 pixels and the 60 m were chosen on one site, Hassi Messaoud
+in Algeria. `judge(plume)` turns the result into one of three words:
 
-- `leaking`: a large patch of low signal reaches the source. It may be a plume,
-  or only ground that changed between the two days.
+- `leaking`: a large area of low signal reaches the source, in one patch or with
+  the patches close to it. It may be a plume, or only ground that changed between
+  the two days. Changed ground beside a small patch at the source can be counted
+  too.
 - `no_leak_seen`: we looked and saw no leak. This does not prove there is none.
 - `unclear`: too much is hidden, or the picture is too noisy or odd to tell.
 
@@ -127,8 +133,8 @@ These can be missed:
   engine only makes 20 m images.
 
 So a person must look at the pictures before anyone says there is a leak or that
-one is fixed. The limits were set by hand, mostly on one site. They are not an
-accuracy claim.
+one is fixed. The limits were set by hand, mostly on one site, and the 60 m on a
+single day there. They are not an accuracy claim.
 
 ## Pick the days
 
@@ -203,6 +209,75 @@ A person must check every alarm (see "AI detector").
 Run one scan at a time; scans that finish at the same moment can damage
 `leaks.json`. If a scan stops with an error while saving, run it again, because
 the pictures and `leaks.json` may not match until you do.
+
+## Places to check
+
+`places.csv` lists 60 oil and gas sites that are worth a look. **A place on this
+list is not a found leak.** It is a site near a spot where another satellite saw
+methane again and again.
+
+`ch4se/places.py` makes the list:
+
+1. It groups two years of methane plumes, seen by the TROPOMI instrument, into
+   spots 12 km around. A spot counts if it had plumes on 6 or more different
+   days, and one in the last half year.
+2. It looks for compressor stations, processing plants and gas flares within
+   12 km of each spot. It lists up to 3 per spot. It leaves out a site inside the
+   2 km square around a listed place (up to 1 km north, south, east or west),
+   because checking that place looks at it too.
+   Within a spot, compressor stations come first, then processing plants, then
+   flares; for the same kind, the site with the most sites of any kind in the
+   2 km square around it, then the nearest.
+3. Spots with plumes on the most days come first. Every spot gets one place
+   before any spot gets a second.
+
+To make the list again (a few minutes; it needs the internet):
+
+    pip install -r requirements-places.txt
+    python -m ch4se.places --plumes plumes --download
+
+This saves the weekly plume files in the folder `plumes`. The same files always
+give the same list; new weeks can change it. The command also prints every spot
+it skipped and why. Damaged rows are left out and counted. If a file is empty, cut
+off in the middle of a line or damaged in another way that can hide rows, the
+command stops with an error and keeps the old list. A file cut exactly between
+two rows can't be noticed, but the command prints the number of files and plumes.
+
+Columns: `distance_km` is from the site to the middle of the spot. `plume_days`,
+`last_plume` and `median_rate_t_h` (tonnes per hour) **belong to the whole spot,
+not to the site**.
+
+What to keep in mind:
+
+- TROPOMI positions are only good to several km. The methane can come from
+  another site, or from something that is not on the map.
+- Oil and gas wells are left out, because there are millions of them. 71 of the
+  119 active spots have none of the three kinds of site near and are skipped.
+  Many are cities or coal mines, but some are in oil fields.
+- 14 spots are skipped because the CAMS Methane Hotspot Explorer puts at least
+  85% of its plumes within 12 km of them down to coal mines or landfills. We
+  looked that up by hand on January 1, 2027, so it can be wrong or get old.
+- A flare on the map may be a little off, or gone by now.
+
+Sources. We grouped, filtered and joined their data, so the list is not theirs:
+
+- Plumes: [SRON weekly methane plumes](https://www.sron.nl/en/pillars/science/earth/methane/methane-plume-maps/),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit for the data
+  goes to the SRON team (earth.sron.nl/methane-emissions/); see
+  [Schuit et al. (2023)](https://doi.org/10.5194/acp-23-9071-2023). Copernicus
+  (modified) Sentinel-5p data have been used. SRON checks the plumes only
+  roughly.
+- Sites: [Oil and Gas Infrastructure Mapping (OGIM) database v3.1](https://doi.org/10.5281/zenodo.24505991)
+  by O'Brien, Omara, Himmelberger, Weatherby and Gautam, Environmental Defense
+  Fund and MethaneSAT, LLC, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
+  see [Omara et al. (2023)](https://doi.org/10.5194/essd-15-3761-2023) and
+  O'Brien et al. (2026), "A global update to the oil and gas infrastructure
+  mapping database for methane emissions assessment - OGIM v3" (in review).
+- Coal and landfill spots: [CAMS Methane Hotspot Explorer](https://atmosphere.copernicus.eu/ghg-services/cams-methane-hotspot-explorer).
+  Contains modified Copernicus Atmosphere Monitoring Service information 2027
+  ([licence](https://ads.atmosphere.copernicus.eu/licences/licence-to-use-copernicus-products)).
+  Neither the European Commission nor ECMWF is responsible for any use that may
+  be made of the Copernicus information or data it contains.
 
 ## Look for new leaks
 
@@ -318,6 +393,8 @@ save inside any git folder. Inside this folder, with the AI packages installed:
    after the days that were never asked. `--limit 10` stops after ten days. Only
    one run at a time can use a file of answers; the empty `.lock` file beside it
    is for that. This step needs a Mac or Linux.
+   Each answer also saves the catalogue IDs of the two satellite images it used,
+   or `null` for an image that was not loaded.
 3. `score` compares the answers with the UN's labels. "Both" is an alarm if both
    say leak, "either" if at least one does. Every percentage has its 95% Wilson
    interval. `--json` makes a new file or replaces an earlier score, and nothing

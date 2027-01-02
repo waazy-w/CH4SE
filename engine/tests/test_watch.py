@@ -1,5 +1,6 @@
 """Offline tests of the watch command: fake days and scenes, the real scan."""
 
+import datetime as dt
 import io
 import json
 import os
@@ -16,7 +17,8 @@ from ch4se.detector import UnusableImageError
 DAY, CLEAN = "2026-12-20", "2026-12-10"
 RESULT = {"id": "a", "name": "Place 1", "lat": 1.0, "lon": 5.0, "day": DAY, "clean": CLEAN,
           "hidden": 0.0, "clean_hidden": 0.0, "status": "leaking", "own_status": "leaking",
-          "plume_strength": -5.0, "score": 0.98, "ai_alarm": True, "ai": "AI says",
+          "plume_strength": -5.0, "score": 0.98, "ai_alarm": True,
+          "ai": "AI score 0.98 of 1, alarm",
           "photo": f"images/a/{DAY}-photo.png", "methane": f"images/a/{DAY}-methane.png"}
 NEVER = [None, True, False, 10**400, -10**400, float("nan"), float("inf"), -float("inf"), "",
          "\ud800", [], {}]  # no field of an alarm the AI gave may hold one of these
@@ -170,7 +172,7 @@ def test_a_normal_or_missing_folder_is_fine(tmp_path):
 
 def test_good_results_are_read(tmp_path):
     other = {**RESULT, "day": "2026-12-25", "name": "N\u00e4me", "score": None, "ai_alarm": None,
-             "photo": "images/a/2026-12-25-photo.png",
+             "ai": "the AI could not judge: cloud", "photo": "images/a/2026-12-25-photo.png",
              "methane": "images/a/2026-12-25-methane.png"}
     (tmp_path / watch.RESULTS).write_text(json.dumps([RESULT, other]), encoding="utf-8")
     assert watch.read_results(tmp_path) == {("a", DAY): RESULT, ("a", "2026-12-25"): other}
@@ -245,24 +247,73 @@ def test_a_broken_results_file_is_refused(tmp_path, text):
     ("unclear", None, "unclear", True),
 ])
 def test_a_status_must_follow_from_both_checks(tmp_path, own_status, ai_alarm, status, good):
+    score = None if ai_alarm is None else 0.5
     check_reading(tmp_path, good, own_status=own_status, ai_alarm=ai_alarm, status=status,
-                  score=None if ai_alarm is None else 0.5, plume_strength=-2.0)
+                  score=score, ai=scan.ai_text(score, ai_alarm), plume_strength=-2.0)
 
 
 @pytest.mark.parametrize("plume_strength, good", [
     (0.0, True), (-2.99, True), (-3.0, False), (-5.0, False)])
 def test_no_leak_seen_with_a_strong_signal_is_refused(tmp_path, plume_strength, good):
     check_reading(tmp_path, good, own_status="no_leak_seen", ai_alarm=False,
-                  status="no_leak_seen", score=0.5, plume_strength=plume_strength)
+                  status="no_leak_seen", score=0.5, ai="AI score 0.5 of 1, no alarm",
+                  plume_strength=plume_strength)
+
+
+def test_an_unclear_result_can_have_a_strong_signal(tmp_path):
+    check_reading(tmp_path, True, own_status="unclear", status="unclear", plume_strength=-5.0)
+
+
+def test_the_same_unknown_word_in_both_statuses_is_refused(tmp_path):
+    check_reading(tmp_path, False, own_status="leeking", status="leeking")
+
+
+@pytest.mark.parametrize("score, ai_alarm, ai, good", [
+    (0.9, True, "AI score 0.9 of 1, alarm", True),
+    (0.9, False, "AI score 0.9 of 1, no alarm", True),
+    (1.0, True, "AI score 1.0 of 1, alarm", True),
+    (0, False, "AI score 0.0 of 1, no alarm", True),  # some programs save 0.0 as 0
+    (None, None, "the AI could not judge: no wind for 1.0, 5.0", True),
+    (0.9, False, "AI score 0.9 of 1, alarm", False),  # else this alarm would leave the list
+    (0.9, True, "AI score 0.9 of 1, no alarm", False),
+    (0.8, True, "AI score 0.9 of 1, alarm", False),
+    (None, None, "AI score 0.9 of 1, alarm", False),
+    (None, None, "AI score None of 1, no alarm", False),
+    (0.9, False, "the AI could not judge: no wind for 1.0, 5.0", False),
+    (None, None, "the AI could not judge: \ud800", False),
+])
+def test_the_ai_text_must_match_the_score_and_the_alarm(tmp_path, score, ai_alarm, ai, good):
+    check_reading(tmp_path, good, own_status="unclear", status="unclear",
+                  score=score, ai_alarm=ai_alarm, ai=ai)
+
+
+@pytest.mark.parametrize("changes, good", [
+    ({"hidden": 0.3}, True), ({"hidden": 0.3001}, False),
+    ({"clean_hidden": 0.9999}, True), ({"clean_hidden": 1.0}, False),
+    ({"clean": "2026-09-21"}, True), ({"clean": "2026-09-20"}, False),  # 90 and 91 days
+    ({"day": "2015-07-01", "clean": "2015-06-23"}, True),
+    ({"day": "2015-07-01", "clean": "2015-06-22"}, False),  # before the first satellite
+    ({"day": "0001-01-02", "clean": "0001-01-01"}, False),
+])
+def test_a_result_the_engine_cannot_give_is_refused(tmp_path, changes, good):
+    check_reading(tmp_path, good, **changes)
+
+
+@pytest.mark.parametrize("ahead, good", [(0, True), (1, False)])
+def test_a_day_in_the_future_is_refused(tmp_path, ahead, good):
+    date = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=ahead)
+    check_reading(tmp_path, good, day=str(date), clean=str(date - dt.timedelta(days=5)))
 
 
 def check_reading(folder, good, **changes):
     """RESULT with these changes is read, or refused and left as it was."""
     path, result = folder / watch.RESULTS, {**RESULT, **changes}
+    for picture in ("photo", "methane"):
+        result[picture] = f"images/a/{result['day']}-{picture}.png"
     path.write_text(json.dumps([result]))
     before = path.read_bytes()
     if good:
-        assert watch.read_results(folder) == {("a", DAY): result}
+        assert watch.read_results(folder) == {("a", result["day"]): result}
     else:
         with pytest.raises(ValueError, match="is broken, so it was left alone"):
             watch.read_results(folder)
@@ -288,6 +339,14 @@ def test_write_replaces_the_file_and_leaves_no_tmp(tmp_path):
     watch.write(path, "N\u00e4me\n")
     assert path.read_text(encoding="utf-8") == "N\u00e4me\n"
     assert [p.name for p in tmp_path.iterdir()] == [watch.RESULTS]
+
+
+def test_a_write_that_fails_keeps_the_old_file(tmp_path):
+    path = tmp_path / watch.RESULTS
+    path.write_text("old")
+    with pytest.raises(UnicodeEncodeError):
+        watch.write(path, "new \ud800")
+    assert path.read_text() == "old"
 
 
 @pytest.fixture

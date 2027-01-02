@@ -1,0 +1,61 @@
+id,name,lat,lon,kind,distance_km,plume_days,last_plume,median_rate_t_h,ogim_id
+turkmenistan-154323,"Barsa Gelmes, Turkmenistan",39.38396,53.76136,gas flare,8.0,97,2026-11-25,100.0,154323
+turkmenistan-154652,"Ekizak, Turkmenistan",38.64902,54.28054,gas flare,2.1,57,2026-10-09,61.0,154652
+india-145860,"Nahorkatiya, India",27.32566,95.27723,gas flare,5.8,49,2026-11-30,20.0,145860
+turkmenistan-154668,"Keimir, Turkmenistan",37.90746,53.89927,gas flare,3.9,39,2026-12-16,65.0,154668
+syria-154045,"Al Isba, Syria",35.35136,40.36668,gas flare,1.4,36,2026-06-22,27.0,154045
+turkmenistan-155095,"South Iolotan (Phase 1), Turkmenistan",37.52907,61.81378,gas flare,11.6,35,2026-12-16,69.0,155095
+iran-154430,"Ahvaz, Iran",31.30614,48.77103,gas flare,5.5,28,2026-11-28,38.0,154430
+pakistan-145702,"Mari, Pakistan",27.96910,69.80966,gas flare,1.1,27,2026-11-23,15.0,145702
+india-145932,"Kusijan, India",27.37125,95.57748,gas flare,9.4,26,2026-12-16,14.0,145932
+turkmenistan-154654,"Akpatlavukh, Turkmenistan",37.76789,53.91600,gas flare,3.8,19,2026-11-25,52.0,154654
+iran-154180,"Ahvaz, Iran",31.21690,48.95578,gas flare,8.3,19,2026-11-15,35.0,154180
+turkmenistan-154752,"Korpeje, Turkmenistan",38.49916,54.19958,gas flare,7.6,16,2026-10-21,90.5,154752
+algeria-153383,"Hassi Messaoud, Algeria",31.85230,6.04136,gas flare,7.0,15,2026-12-08,26.0,153383
+india-145895,"Hapjan, India",27.46138,95.47641,gas flare,1.0,15,2026-12-04,14.0,145895
+kazakhstan-108167,"Unnamed processing plant, Kazakhstan",43.36198,52.81143,processing plant,2.1,14,2026-10-20,21.5,108167
+algeria-170889,"Zarzaitine, Algeria",28.07883,9.78788,gas flare,4.4,12,2026-12-08,20.5,170889
+united-states-of-america-144477,"Waha Field Plant, United States of America",31.27786,-103.10461,compressor station,2.7,12,2026-11-30,13.5,144477
+united-states-of-america-109058,"Tarzan Gas Plant, United States of America",32.37703,-101.91115,processing plant,10.6,11,2026-10-19,30.0,109058
+iran-154171,"Marun, Iran",31.13093,49.32217,gas flare,6.5,10,2026-11-24,26.0,154171
+india-145883,"Shalmari, India",27.26132,95.15047,gas flare,8.3,10,2026-11-18,15.0,145883
+turkmenistan-154453,"Burun, Turkmenistan",39.33827,54.02517,gas flare,9.5,8,2026-08-13,174.5,154453
+uzbekistan-155037,"Gazli (UGS), Uzbekistan",40.24209,63.38411,gas flare,11.3,8,2026-09-29,22.0,155037
+syria-154128,"Tayyani East, Syria",35.03216,40.70270,gas flare,2.6,8,2026-11-12,20.5,154128
+united-states-of-america-142983,"Plantation West Gathering System Facility, United States of America",32.19514,-93.48594,compressor station,1.1,8,2026-12-18,20.0,142983
+turkmenistan-108632,"Unnamed processing plant, Turkmenistan",38.73516,64.61418,processing plant,9.2,8,2026-10-22,11.5,108632
+united-states-of-america-146887,"Phantom, United States of America",31.83933,-104.02225,gas flare,6.5,7,2026-12-17,43.0,146887
+pakistan-145779,"Qadirpur, Pakistan",28.03000,69.42462,gas flare,10.4,7,2026-11-07,31.0,145779
+mexico-170417,"Unnamed gas flare, Mexico",25.57104,-100.05014,gas flare,5.8,7,2026-12-16,24.0,170417
+niger-170904,"Goumeri, Niger",15.97218,12.55159,gas flare,10.7,6,2026-10-19,58.5,170904
+iran-154247,"Ahvaz, Iran",31.40768,48.64835,gas flare,8.9,6,2026-11-19,35.0,154247
+united-states-of-america-144380,"Bones Compressor Station, United States of America",31.52740,-103.33682,compressor station,10.7,6,2026-12-17,30.5,144380
+algeria-153226,"Hassi Messaoud, Algeria",31.69354,5.80844,gas flare,12.0,6,2026-12-13,29.0,153226
+algeria-153434,"Hassi Messaoud, Algeria",31.71499,5.92721,gas flare,5.2,6,2026-12-01,25.0,153434
+algeria-153270,"Hassi Messaoud, Algeria",31.75955,6.03229,gas flare,9.5,6,2026-11-29,24.5,153270
+turkmenistan-154481,"Kotur Tepe, Turkmenistan",39.51560,53.76607,gas flare,9.1,97,2026-11-25,100.0,154481
+turkmenistan-154595,"Ekizak, Turkmenistan",38.68075,54.31581,gas flare,6.8,57,2026-10-09,61.0,154595
+india-145831,"Nahorkatiya, India",27.33147,95.32579,gas flare,1.2,49,2026-11-30,20.0,145831
+turkmenistan-154659,"Keimir, Turkmenistan",37.92911,53.91577,gas flare,6.7,39,2026-12-16,65.0,154659
+syria-154069,"Jafra, Syria",35.31318,40.41985,gas flare,5.0,36,2026-06-22,27.0,154069
+iran-154599,"Ahvaz, Iran",31.26096,48.86951,gas flare,7.3,28,2026-11-28,38.0,154599
+turkmenistan-154370,"Akpatlavukh, Turkmenistan",37.71410,53.97438,gas flare,4.1,19,2026-11-25,52.0,154370
+iran-154293,"Ahvaz, Iran",31.23873,48.98975,gas flare,7.5,19,2026-11-15,35.0,154293
+turkmenistan-154374,"South Bugdaili, Turkmenistan",38.50976,54.21365,gas flare,9.3,16,2026-10-21,90.5,154374
+algeria-153242,"Hassi Messaoud, Algeria",31.90143,6.06550,gas flare,11.6,15,2026-12-08,26.0,153242
+india-145909,"Makum, India",27.46932,95.42298,gas flare,5.3,15,2026-12-04,14.0,145909
+algeria-170957,"Zarzaitine, Algeria",28.05801,9.81768,gas flare,6.8,12,2026-12-08,20.5,170957
+united-states-of-america-144492,"Waha Compressor Station, United States of America",31.27016,-103.08319,compressor station,4.7,12,2026-11-30,13.5,144492
+united-states-of-america-146780,"Spraberry, United States of America",32.34602,-101.75293,gas flare,5.1,11,2026-10-19,30.0,146780
+iran-154192,"Marun, Iran",31.20422,49.22559,gas flare,11.9,10,2026-11-24,26.0,154192
+india-145870,"Shalmari, India",27.26637,95.12459,gas flare,10.3,10,2026-11-18,15.0,145870
+syria-154157,"Omar, Syria",35.05595,40.63673,gas flare,8.3,8,2026-11-12,20.5,154157
+united-states-of-america-143015,"Baker Sales Point - Thorn Lake Field, United States of America",32.19531,-93.51281,compressor station,3.5,8,2026-12-18,20.0,143015
+uzbekistan-154871,"Kokdumalak, Uzbekistan",38.81128,64.62143,gas flare,2.1,8,2026-10-22,11.5,154871
+united-states-of-america-148622,"Ford, West, United States of America",31.95233,-104.10993,gas flare,9.0,7,2026-12-17,43.0,148622
+iran-154413,"Ahvaz, Iran",31.37679,48.71049,gas flare,11.7,6,2026-11-19,35.0,154413
+united-states-of-america-108678,"Bone Springs Gas Processing Plant, United States of America",31.45561,-103.39339,processing plant,5.7,6,2026-12-17,30.5,108678
+algeria-153509,"Garet Ben Chenntir, Algeria",31.83469,5.72394,gas flare,5.9,6,2026-12-13,29.0,153509
+algeria-153372,"Hassi Messaoud, Algeria",31.66702,5.96826,gas flare,7.5,6,2026-12-01,25.0,153372
+algeria-153376,"Hassi Messaoud, Algeria",31.75590,6.14221,gas flare,1.0,6,2026-11-29,24.5,153376
+turkmenistan-154544,"Ekizak, Turkmenistan",38.70670,54.36107,gas flare,11.6,57,2026-10-09,61.0,154544
