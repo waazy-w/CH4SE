@@ -322,7 +322,7 @@ def watch(places, failures, data, before=None):
             save()
     except KeyboardInterrupt:
         stopped = True
-        print("\nstopped; finished places are kept", flush=True)
+        print(flush=True)  # ends the line of this place
     return save(), len(run), stopped
 
 
@@ -343,6 +343,14 @@ def count(text):
 
 
 def main(argv=None):
+    try:
+        command(argv)
+    except KeyboardInterrupt:  # every file is whole: write() replaces it in one step
+        print("\nstopped; finished places are kept", flush=True)
+        sys.exit(130)
+
+
+def command(argv):
     parser = argparse.ArgumentParser(prog="python -m ch4se.watch", description=__doc__)
     parser.add_argument("places", help="CSV file with the columns id, name, lat and lon")
     parser.add_argument("--data", required=True, type=Path,
@@ -361,7 +369,7 @@ def main(argv=None):
         sys.exit("error: " + " ".join(str(e).split()))
     print("\n" + text + f"\nThis list is also in {args.data / ALARMS}")
     if stopped:
-        sys.exit(130)
+        raise KeyboardInterrupt  # main says so, below the list
     if not checked:
         sys.exit("error: no place could be checked")
 

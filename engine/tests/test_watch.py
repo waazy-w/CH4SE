@@ -393,7 +393,10 @@ def run(world, *options, code=None):
     if code is None:
         return watch.main(arguments)
     with pytest.raises(SystemExit) as stop:
-        watch.main(arguments)
+        try:
+            watch.main(arguments)
+        except KeyboardInterrupt:  # it would end all the tests
+            pytest.fail("Ctrl-C ends in a traceback")
     if isinstance(code, int):
         assert stop.value.code == code
     else:
@@ -445,9 +448,9 @@ def test_the_strongest_alarms_come_first(world):
 
 
 @pytest.mark.parametrize("wording", ["reworded", "reworded, alarm", "reworded, no alarm"])
-def test_the_wording_of_the_ai_text_decides_nothing(world, monkeypatch, wording):
-    real = scan.ask_ai
-    monkeypatch.setattr(scan, "ask_ai", lambda *args: (*real(*args)[:2], wording))
+def test_a_new_wording_of_the_ai_text_changes_nothing_else(world, monkeypatch, wording):
+    for module in (scan, watch):  # the same function writes the text and checks a stored one
+        monkeypatch.setattr(module, "ai_text", lambda score, alarm, why="": wording)
     write_places(world, 6)
     world.plumes = {1, 2, 3}
     cannot = UnusableImageError("cloud")
@@ -460,6 +463,9 @@ def test_the_wording_of_the_ai_text_decides_nothing(world, monkeypatch, wording)
     assert counts(world)["alarm"] == 4 and counts(world)["nothing seen"] == 2
     assert "(in 1 of them the AI could not judge)" in alarms(world)
     assert alarms(world).count(f"; {wording}\n") == 4
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [] and order(world) == ["c", "d", "b", "a"]
 
 
 def test_without_a_score_the_stronger_signal_comes_first():
@@ -593,6 +599,81 @@ def test_ctrl_c_keeps_what_is_finished(world, during):
     world.days.clear(), world.ai_finds.clear(), world.scanned.clear()
     run(world)
     assert world.scanned == [3, 4] and counts(world)["checked"] == 4
+
+
+def ctrl_c_at(monkeypatch, name, call, half=False):
+    """Ctrl-C at this call of watch.<name>. half leaves half of the file that it writes."""
+    real, calls = getattr(watch, name), []
+
+    def stop(*args):
+        calls.append(args)
+        if len(calls) != call:
+            return real(*args)
+        if half:
+            args[0].with_name(args[0].name + ".tmp").write_text(args[1][:40])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch, name, stop)
+
+
+@pytest.mark.parametrize("name", [
+    "check_data_folder", "read_places", "read_results", "read_leaks"])
+def test_ctrl_c_before_the_first_place_ends_the_same_way(world, monkeypatch, capsys, name):
+    write_places(world, 2)
+    ctrl_c_at(monkeypatch, name, 1)
+    run(world, code=130)
+    assert capsys.readouterr().out == "\nstopped; finished places are kept\n"
+    assert world.picked == [] and not world.data.exists()
+
+
+@pytest.mark.parametrize("stopped_before", [False, True])
+@pytest.mark.parametrize("name, call", [("write", 5), ("write", 6), ("report", 3), ("print", 1)])
+def test_ctrl_c_at_the_end_ends_the_same_way(world, monkeypatch, capsys,
+                                             name, call, stopped_before):
+    """a and b take 4 writes and 2 reports. stopped_before: the second Ctrl-C of this run."""
+    write_places(world, 3)
+    world.plumes = {1}
+    world.days[3] = KeyboardInterrupt() if stopped_before else NoDayError("cloud")
+    if name == "print":
+        def stop(*args, **kwargs):
+            if "ALARMS TO LOOK AT" in str(args):
+                raise KeyboardInterrupt
+            print(*args, **kwargs)
+
+        monkeypatch.setattr(watch, "print", stop, raising=False)
+    else:
+        more = 0 if stopped_before else 2 if name == "write" else 1  # the failed place saves too
+        ctrl_c_at(monkeypatch, name, call + more, half=name == "write")
+    run(world, code=130)
+    assert capsys.readouterr().out.count("\nstopped; finished places are kept\n") == 1
+    assert set(stored(world)) == {"a", "b"} and order(world) == ["a"]
+
+    monkeypatch.setattr(watch, "print", print, raising=False)
+    world.days.clear(), world.scanned.clear()
+    run(world)
+    assert world.scanned == [3] and set(stored(world)) == {"a", "b", "c"}
+    assert not list(world.data.rglob("*.tmp"))
+
+
+def test_the_signal_is_stored_as_measured(world, monkeypatch):
+    real, seen = watch.judge, []
+    monkeypatch.setattr(watch, "judge", lambda plume: seen.append(plume.strength) or real(plume))
+    write_places(world, 2)
+    world.plumes = {1}
+    run(world)
+    assert [r["plume_strength"] for r in stored(world).values()] == seen
+    assert seen[0] != round(seen[0], 6)  # so a rounded one would differ
+
+
+def test_results_of_places_on_another_list_are_kept(world):
+    write_places(world, 2)
+    world.plumes = {1}
+    run(world)
+    first = stored(world)
+    world.csv.write_text("id,name,lat,lon\nc,Place 3,3,5\n")
+    run(world)
+    assert set(stored(world)) == {"a", "b", "c"}
+    assert {k: r for k, r in stored(world).items() if k != "c"} == first
 
 
 @pytest.fixture
