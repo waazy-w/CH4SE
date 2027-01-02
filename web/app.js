@@ -144,7 +144,7 @@ function worldView() {
 }
 
 function defaultWorldView() {
-  const { clientWidth: width, clientHeight: height } = $('#map');
+  const { clientWidth: width, clientHeight: height } = $('.map-frame');
   // Keep the whole globe in view as the two columns stack on smaller screens.
   const diameter = Math.max(1, Math.min(width, height));
   return { center: [16, 32], zoom: Math.log2(diameter / 184) };
@@ -277,11 +277,61 @@ async function loadRegionalMap() {
   }
 }
 
+// Draw over the page. Keep the camera and controls centered in the space beside the timeline.
+function mapInsets() {
+  const frame = $('.map-frame').getBoundingClientRect();
+  const page = document.body.getBoundingClientRect();
+  const insets = {
+    left: frame.left, right: document.documentElement.clientWidth - frame.right,
+    top: frame.top - page.top, bottom: page.bottom - frame.bottom
+  };
+  for (const [edge, value] of Object.entries(insets)) {
+    $('#map').style.setProperty('--' + edge, value + 'px');
+  }
+  return insets;
+}
+
+// A label can cross the old column boundary. Only the page edges constrain it.
+function positionPinLabel(pin) {
+  const page = $('#map').getBoundingClientRect();
+  const frame = $('.map-frame').getBoundingClientRect();
+  const marker = pin.getBoundingClientRect();
+  const label = pin.querySelector('span');
+  const { width, height } = label.getBoundingClientRect();
+  if (!width) return;
+  const x = marker.left + marker.width / 2;
+  const y = marker.top + marker.height / 2;
+  let left = Math.max(page.left + 8, Math.min(x - width / 2, page.right - width - 8));
+  // Leave room for the zoom buttons, credits and World view control.
+  let top = frame.top, bottom = frame.bottom;
+  for (const control of document.querySelectorAll('#map .maplibregl-ctrl, #reset, #area')) {
+    const rect = control.getBoundingClientRect();
+    if (!rect.width || rect.right <= left || rect.left >= left + width) continue;
+    if (rect.top < frame.top + frame.height / 2) top = Math.max(top, rect.bottom);
+    else bottom = Math.min(bottom, rect.top);
+  }
+  let above = y - top > bottom - y;
+  // On short screens the zoom buttons and World view can leave too little
+  // vertical space on both sides. Use the space left of the zoom buttons.
+  const zoom = $('#map .maplibregl-ctrl-group')?.getBoundingClientRect();
+  if (zoom && Math.max(y - top, bottom - y) < height + 28 && y - frame.top >= height + 36) {
+    above = true;
+    left = Math.max(page.left + 8, Math.min(left, zoom.left - width - 8));
+  }
+  const gap = Math.max(28, (above ? y - bottom : top - y) + 8);
+  const stem = x - Math.max(left + 4, Math.min(x, left + width - 4));
+  label.toggleAttribute('data-above', above);
+  label.style.setProperty('--gap', gap + 'px');
+  label.style.setProperty('--shift', left + width / 2 - x + 'px');
+  label.style.setProperty('--angle', Math.atan2(above ? stem : -stem, gap) + 'rad');
+}
+
 function buildMap(sites, historyView) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
   try {
     if (typeof installDaylight === 'function') installDaylight();
+    const padding = mapInsets();
     map = new maplibregl.Map({
       container: 'map',
       ...worldView(),
@@ -291,6 +341,16 @@ function buildMap(sites, historyView) {
       }),
       minZoom: -1, renderWorldCopies: false, attributionControl: false
     });
+    map.setPadding(padding);
+    const layout = new ResizeObserver(() => {
+      if ($('#home').hidden || matchMedia('print').matches) return;
+      const insets = mapInsets();
+      map.resize();
+      map.setPadding(insets);
+      if ($('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
+    });
+    layout.observe($('.map-frame'));
+    layout.observe(document.body);
     // The load event waits for every visible tile. The first frame does not.
     map.once('render', () => {
       $('#map').classList.add('ready');
@@ -311,12 +371,23 @@ function buildMap(sites, historyView) {
       tag.append(document.createElement('small'));
       tag.hidden = true;
       pin.append(tag);
+      pin.onmouseenter = pin.onfocus = () => positionPinLabel(pin);
       historyView.attach(site, pin);
       new maplibregl.Marker({ element: pin, opacityWhenCovered: '0' })
         .setLngLat([site.lon, site.lat]).addTo(map);
     }
-    map.on('resize', () => {
-      if (!$('#home').hidden && $('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
+    map.on('render', () => {
+      // Don't draw markers on top of the text when the globe pans underneath it.
+      const heading = $('.heading').getBoundingClientRect();
+      const header = $('header').getBoundingClientRect();
+      const legend = $('.legend').getBoundingClientRect();
+      for (const pin of document.querySelectorAll('.pin:not([hidden])')) {
+        const rect = pin.getBoundingClientRect();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        const obscured = y < header.bottom || y > legend.top || (x < heading.right && y < heading.bottom);
+        pin.toggleAttribute('data-obscured', obscured);
+        if (!obscured && pin.matches(':hover, :focus')) positionPinLabel(pin);
+      }
     });
     // Scale the existing frame and its pins together. A canvas resize can
     // otherwise leave the printout one frame behind the marker positions.
@@ -326,9 +397,8 @@ function buildMap(sites, historyView) {
       const { clientWidth, clientHeight } = globe;
       globe.style.width = clientWidth + 'px';
       globe.style.height = clientHeight + 'px';
-      // The globe only fills the shorter side. Keep the full frame for a zoomed map.
-      const scale = $('#reset').hidden ? 380 / Math.min(clientWidth, clientHeight)
-        : Math.min(600 / clientWidth, 380 / clientHeight);
+      const { left, right, top, bottom } = map.getPadding();
+      const scale = Math.min(600 / (clientWidth - left - right), 380 / (clientHeight - top - bottom));
       globe.style.setProperty('--print-scale', scale);
     });
     window.addEventListener('afterprint', () => {

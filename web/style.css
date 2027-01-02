@@ -70,7 +70,8 @@ p { color: var(--muted); margin: 12px 0 24px }
 .heading p { margin: 0; color: #f1f0ec; font-size: clamp(18px, 1.58vw, 28px) }
 #map { position: absolute; inset: 0; background: var(--space); font-family: inherit }
 /* A pin-free view of the same NASA globe covers startup and WebGL failures. */
-#map:not(.ready) { background: var(--space) url("night/globe.jpg") center / contain no-repeat }
+.map-frame:has(#map:not(.ready)) { background: url("night/globe.jpg") center / contain no-repeat }
+#map:not(.ready) { background: transparent }
 #map:not(.ready) .maplibregl-canvas { opacity: 0 }
 #map-tools { width: clamp(230px, 21vw, 385px) }
 #search { position: relative }
@@ -98,7 +99,7 @@ p { color: var(--muted); margin: 12px 0 24px }
   content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--marker);
   border: 2px solid white; box-shadow: 0 0 0 6px #ef352e44, 0 1px 8px #000a;
 }
-.pin span { position: absolute; top: calc(100% + 6px); white-space: nowrap; border-radius: 3px; font: bold 17px/1.25 "Times New Roman", Times, serif }
+.pin span { position: absolute; top: calc(100% + 6px); width: max-content; max-width: min(280px, 85vw); white-space: normal; border-radius: 3px; font: bold 17px/1.25 "Times New Roman", Times, serif }
 .pin:hover span, .pin:focus span { display: block !important }
 article { max-width: 1400px; margin: auto; display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 5% }
 .info { min-width: 0 }
@@ -224,7 +225,31 @@ dd { margin: 0; font-weight: 600 }
   #paper figure { break-inside: avoid }
 }
 
-.map-frame { position: relative; isolation: isolate }
+.map-frame { position: relative }
+@media screen {
+  #map.maplibregl-map {
+    inset: calc(-1 * var(--top)) calc(-1 * var(--right)) calc(-1 * var(--bottom)) calc(-1 * var(--left));
+    overflow: clip;
+  }
+  #map .maplibregl-control-container {
+    position: absolute; inset: var(--top) var(--right) var(--bottom) var(--left);
+    pointer-events: none;
+  }
+  #map canvas {
+    mask-image: linear-gradient(to right, transparent, #0002 calc(var(--left) * .8), black calc(var(--left) + 42px)),
+      linear-gradient(#0001, #0005 calc(var(--top) * .7), black calc(var(--top) + 38px),
+        black calc(100% - var(--bottom) - 30px), #0004 calc(100% - var(--bottom) * .7), transparent);
+    mask-composite: intersect;
+  }
+  .heading, .legend, .imagery-credit { position: relative; z-index: 1 }
+  @media (max-width: 800px) {
+    #map canvas {
+      mask-image: linear-gradient(transparent calc(var(--top) - 86px), #0004 calc(var(--top) - 14px),
+        black calc(var(--top) + 36px), black calc(100% - var(--bottom) - 16px),
+        #0004 calc(100% - var(--bottom) + 18px), transparent);
+    }
+  }
+}
 .print-map-credit { display: none }
 #reset, #area:not(:empty), #offline {
   position: absolute; background: #080f1ee8; color: white; border: 1px solid #ffffff4d;
@@ -330,20 +355,23 @@ html:has(#directory[open]) { overflow: hidden }
   border-radius: 2px;
   transform: rotate(45deg);
 }
+.pin:is(:hover, :focus) { z-index: 2 }
+.pin[data-obscured] { visibility: hidden }
 .pin span {
+  left: 50%; top: calc(50% + var(--gap, 28px)); transform: translateX(calc(-50% + var(--shift, 0px)));
+  overflow-wrap: anywhere; pointer-events: none;
   padding: 10px 14px; background: rgb(9 15 28 / 86%); color: #fff;
   border: 1px solid #ffffff4a; box-shadow: 0 3px 12px #0002; backdrop-filter: blur(10px);
 }
 .pin span::before {
-  content: ""; position: absolute; width: 1px; height: 17px;
-  bottom: 100%; background: #fffc; left: 50%;
+  content: ""; position: absolute; width: 1px; height: calc(var(--gap, 28px) - 11px);
+  bottom: 100%; background: #fffc; left: clamp(3px, 50% - var(--shift, 0px), 100% - 3px);
+  transform-origin: bottom; transform: skewX(var(--angle, 0rad));
 }
-@media (min-width: 801px) {
-  .pin span { top: 65%; right: calc(100% + 22px) }
-  .pin span::before {
-    bottom: auto; left: 100%; top: 16px; height: 1px; width: 40px;
-    transform-origin: left; transform: rotate(-30deg);
-  }
+.pin span[data-above] { top: auto; bottom: calc(50% + var(--gap, 28px)) }
+.pin span[data-above]::before { bottom: auto; top: 100%; transform-origin: top }
+@media (max-width: 660px) {
+  .pin span { max-width: min(280px, 92vw - 68px) }
 }
 .pin small, #sightings small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; margin-top: 3px }
 .pin span small { color: #d3dae5 }
@@ -410,9 +438,11 @@ html:has(#directory[open]) { overflow: hidden }
   .map-frame:has(#map.ready) { padding-top: 380px }
   #map:not(.ready) { display: none }
   #map.ready {
-    inset: 190px auto auto 50%; transform: translate(-50%, -50%) scale(var(--print-scale, 1));
+    inset: 190px auto auto 50%;
+    transform: translate(-50%, -50%) scale(var(--print-scale, 1))
+      translate(calc((var(--right) - var(--left)) / 2), calc((var(--bottom) - var(--top)) / 2));
+    clip-path: inset(var(--top) var(--right) var(--bottom) var(--left));
   }
-  #map.ready:has(+ #reset[hidden]) { clip-path: circle(closest-side) }
   /* Keep the credit in page flow, outside the scaled screen-sized map. */
   #map .maplibregl-control-container { display: none }
   .print-map-credit { display: block; font-size: 9pt; margin-top: 4pt }
