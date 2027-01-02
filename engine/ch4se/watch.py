@@ -251,10 +251,10 @@ def strength(result):
     return tier, -(score or 0), result["plume_strength"], result["id"], result["day"]
 
 
-def check_place(place, days, data, old, old_check, hold):
+def check_place(place, days, data, row, old_check, hold):
     """Scan one place and return the result to store. Ctrl-C is on hold once files change.
 
-    old is the stored result of this day if only its pictures have to be made again, else None.
+    row and old_check are what watch.json and leaks.json hold for this day, {} if nothing.
     """
     def result(check, plume, ai, ai_alarm):
         return {
@@ -271,21 +271,23 @@ def check_place(place, days, data, old, old_check, hold):
         }
 
     def accept(check, plume, ai, ai_alarm, wind):
-        if old:
-            why = lost_answer(old, result(check, plume, ai, ai_alarm))
-            if (not why and old_check.get("tonnes_per_hour") is not None
-                    and check["status"] == "leaking" and isinstance(wind, Exception)):
-                why = f"no size: {check['size_note']}"
-            if why:
-                raise RuntimeError(why)
+        why = (row or old_check) and lost_answer(
+            row, old_check, result(check, plume, ai, ai_alarm))
+        if (not why and row and old_check.get("tonnes_per_hour") is not None
+                and check["status"] == "leaking" and isinstance(wind, Exception)):
+            why = f"no size: {check['size_note']}"
+        if why:
+            raise RuntimeError(why)
         hold.on()
 
     return result(*scan(place, days.day, days.clean, data, days.tile, accept))
 
 
-def lost_answer(old, new):
-    """Why the new result of a day lacks an answer that the old one has, None if it lacks none.
+def lost_answer(row, check, new):
+    """Why the new result of a day lacks an answer that it already has, None if it lacks none.
 
+    row and check are what watch.json and leaks.json hold for the day, {} if nothing. They differ
+    after a scan by hand or a run that was killed between the files, and then both count.
     Another answer is fine: then the day was judged again, and it may differ.
     """
     def own_check_judged(result):  # as in outcome
@@ -293,12 +295,25 @@ def lost_answer(old, new):
             result["own_status"] == "no_leak_seen"
             and result["clean_hidden"] <= MAX_HIDDEN_REFERENCE)
 
-    if old["ai_alarm"] is not None and new["ai_alarm"] is None:
+    ai_judged, own_judged = new["ai_alarm"] is not None, own_check_judged(new)
+    if not ai_judged and (row.get("ai_alarm") is not None or check.get("confidence") is not None):
         return new["ai"]
-    if own_check_judged(old) and not own_check_judged(new):
+    status = None if agree(row, check) else check["status"]
+    if not own_judged and (row and own_check_judged(row) or status == "leaking"):
         return "our own check could not tell" + (
             "" if new["own_status"] == "unclear" else ", as much of the earlier day is hidden")
+    # leaks.json doesn't say how much of the earlier day was hidden, so the same answer is enough.
+    if not ai_judged and not own_judged and (
+            check.get("checked_by_person")
+            or status == "no_leak_seen" and new["own_status"] == "unclear"):
+        return f"our own check could not tell, and {new['ai']}"
     return None
+
+
+def agree(row, check):
+    """True if leaks.json has no other answer for a day than watch.json."""
+    return not check or bool(row) and (
+        (check["status"], check["confidence"]) == (row["status"], row["score"]))
 
 
 def find_check(leaks, leak_id, day):
@@ -312,10 +327,9 @@ def is_stored(result, check, data):
 
     If not, a crash came between the files, and the pictures belong to other numbers.
     """
-    return (result is not None
+    return (bool(result)
             and all((data / result[p]).is_file() for p in ("photo", "methane"))
-            and (not check or (check.get("status"), check.get("confidence"))
-                 == (result["status"], result["score"])))
+            and agree(result, check))
 
 
 def reason(result):
@@ -341,20 +355,53 @@ def describe(data, result):
             f"   methane: {data.resolve() / result['methane']}")
 
 
-def report(data, results, run, failures, total):
-    """The text of the list. run holds the keys of the results that belong to this run."""
+def only_in_leaks(results, leaks, run):
+    """The alarms that leaks.json has and watch.json does not, as (place, check).
+
+    An unclear day with an AI score counts too, as leaks.json doesn't say if that was an alarm.
+    """
+    def is_missed(key, check):
+        row = results.get(key)
+        return (key not in run and not agree(row, check) and not (row and outcome(row) == "alarm")
+                and (check["status"] == "leaking"
+                     or check["status"] == "unclear" and check["confidence"] is not None))
+
+    return [(leak, check) for leak in leaks for check in leak["checks"]
+            if is_missed((leak["id"], check["date"]), check)]
+
+
+def describe_missed(data, leak, check):
+    """The lines of one alarm that only leaks.json has."""
+    score = "none" if check["confidence"] is None else check["confidence"]
+    return (f"[only in leaks.json] {leak['name']} ({leak['id']}), {leak['lat']}, {leak['lon']}\n"
+            f"   day {check['date']}{', checked by a person' * check['checked_by_person']}\n"
+            f"   status {check['status']}, AI score {score}\n"
+            "   why: from a scan by hand or a run that was cut off"
+            + ("" if check["status"] == "leaking" else "; the AI may have given an alarm") + "\n"
+            f"   photo:   {data.resolve() / check['photo']}\n"
+            f"   methane: {data.resolve() / check['methane']}")
+
+
+def report(data, results, leaks, run, failures, total):
+    """The text of the list. run holds the keys of the results that belong to this run.
+
+    leaks is leaks.json as it was before the run.
+    """
     found = {kind: [k for k in run if outcome(results[k]) == kind]
              for kind in ("alarm", "nothing", "unjudged")}
     alarms = sorted((r for r in results.values() if outcome(r) == "alarm"), key=strength)
-    older = len(alarms) - len(found["alarm"])
+    missed = only_in_leaks(results, leaks, run)
+    older = len(alarms) + len(missed) - len(found["alarm"])
     no_ai = sum(results[k]["ai_alarm"] is None for k in found["nothing"])
     left = total - len(run) - len(failures)
 
-    title = f"ALARMS TO LOOK AT: {len(alarms)}"
+    title = f"ALARMS TO LOOK AT: {len(alarms) + len(missed)}"
     lines = [title + (f" ({older} from earlier runs)" if older else ""), WARNING, ""]
     for number, r in enumerate(alarms, 1):
         old = "" if (r["id"], r["day"]) in run else "[earlier run] "
         lines += [f"{number}. {old}{describe(data, r)}", ""]
+    for number, alarm in enumerate(missed, len(alarms) + 1):
+        lines += [f"{number}. {describe_missed(data, *alarm)}", ""]
     lines += [f"Places in this run: {total}",
               f"  checked:             {len(run)}",
               f"    alarm:             {len(found['alarm'])}",
@@ -486,7 +533,7 @@ def watch(places, failures, data, before=None):
         try:
             stored = json.dumps(list(results.values()), indent=2, ensure_ascii=False)
             write(data / RESULTS, stored + "\n")
-            text = report(data, results, run, failures, total)
+            text = report(data, results, leaks, run, failures, total)
             write(data / ALARMS, text)
             return text
         finally:
@@ -498,26 +545,29 @@ def watch(places, failures, data, before=None):
             print(f"[{number}/{len(places)}] {place['id']}: ", end="", flush=True)
             if getattr(sys.stdout, "lost", None):  # this line or the one of the last place
                 break
-            old, files = None, {}  # both only for a stored day whose pictures must be made again
+            row, check, files = {}, {}, {}  # files: only for a day that has an earlier result
             try:
                 check_same_places([place], results.values())  # or the next run refuses the file
                 days = pick_days(place["lat"], place["lon"], before)
                 key = place["id"], days.day
-                check = find_check(leaks, *key)
-                stored = is_stored(results.get(key), check, data)
+                row, check = results.get(key, {}), find_check(leaks, *key)
+                stored = is_stored(row, check, data)
                 if not stored:
-                    old = results.get(key)
-                    if old:
+                    if row or check:
+                        picture = f"images/{place['id']}/{days.day}"
                         files = {path: content(path) for path in (
-                            data / "leaks.json", data / old["photo"], data / old["methane"],
-                            data / RESULTS, data / ALARMS)}
+                            data / "leaks.json", data / f"{picture}-photo.png",
+                            data / f"{picture}-methane.png", data / RESULTS, data / ALARMS)}
                     with undone_on_error(files):
-                        results[key] = check_place(place, days, data, old, check, hold)
+                        results[key] = check_place(place, days, data, row, check, hold)
             except Exception as e:  # whatever it is, the other places still get their turn
                 why = f"{type(e).__name__}: {' '.join(str(e).split()) or 'no reason given'}"
-                if old:
+                if row:
                     why = (f"the pictures of {days.day} could not be made again, so its old "
                            f"result was kept: {why}")
+                elif check:
+                    why = (f"{days.day} could not be checked again, so its old result in "
+                           f"leaks.json was kept: {why}")
                 failures.append((place["id"], why))
                 line = f"failed, {failures[-1][1]}"
             else:

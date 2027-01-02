@@ -2129,3 +2129,130 @@ def test_a_leaks_json_without_a_contradiction_is_still_used(world):
         [*({**LEAK, "name": name} for name in names), {"id": "y", "checks": []}]))
     run(world)
     assert set(stored(world)) == {"a"} and counts(world)["checked"] == 1
+
+
+# ---- An answer that only leaks.json has: a scan by hand, or a run that was killed ----
+
+def by_hand(world, plumes, finds, checked=False):
+    """Scan the day by hand. checked: then a person marks it as checked."""
+    world.plumes, world.ai_finds = plumes, {1: finds}
+    place = {"id": "a", "name": "Place 1", "lat": 1.0, "lon": 5.0, "source_url": ""}
+    scan.scan(place, DAY, CLEAN, world.data)
+    if checked:
+        path = world.data / "leaks.json"
+        path.write_text(path.read_text().replace('_person": false', '_person": true'))
+
+
+FIRST = {  # what watch.json holds: (places with a plume, cloudy places, what the AI finds)
+    "no result": None, "nothing seen": (set(), set(), found(0.2, False)),
+    "nothing seen, no AI": (set(), set(), UnusableImageError("cloud")),
+    "could not judge": (set(), {1}, UnusableImageError("cloud"))}
+
+
+def first_run(world, first):
+    write_places(world, 1)
+    if FIRST[first]:
+        world.plumes, world.cloudy, world.ai_finds[1] = FIRST[first]
+        run(world)
+        world.cloudy = set()
+
+
+def unchanged(world):
+    """What results(world) is after a run that stores nothing. It makes an empty watch.json."""
+    return {watch.RESULTS: b"[]\n", **results(world)}
+
+
+@pytest.mark.parametrize("first", FIRST)
+@pytest.mark.parametrize("way, earlier, checked", [
+    *((way, "both", False) for way in CANNOT_JUDGE),
+    *(("cloud", earlier, checked) for earlier in EARLIER for checked in (False, True))])
+def test_an_answer_that_only_leaks_json_has_is_kept(world, monkeypatch, first, way, earlier,
+                                                    checked):
+    first_run(world, first)
+    by_hand(world, *EARLIER[earlier], checked)
+    before, check = unchanged(world), leak_check(world)
+    what, value, why = CANNOT_JUDGE[way]
+    for _ in range(2):  # it is tried again each time
+        with monkeypatch.context() as patch:
+            change(world, patch, what, value)
+            world.picked.clear()
+            run(world, code="no place could be checked")
+        assert world.picked and results(world) == before
+        assert order(world) == ["a"] and why in alarms(world)
+        assert "ALARMS TO LOOK AT: 1 (1 from earlier runs)" in alarms(world)
+        assert "1. [only in leaks.json] Place 1 (a), 1.0, 5.0\n" in alarms(world)
+        assert (f"   day {DAY}{', checked by a person' * checked}\n"
+                f"   status {check['status']}, AI score {check['confidence']}\n") in alarms(world)
+        assert counts(world)["checked"] == 0 and counts(world)["failed, not checked"] == 1
+
+    run(world)  # now it can judge, and finds the same
+    assert leak_check(world) == check
+    row = stored(world)["a"]
+    assert (row["status"], row["score"]) == (check["status"], check["confidence"])
+    assert order(world) == ["a"] and "only in leaks.json" not in alarms(world)
+    world.scanned.clear()
+    run(world)
+    assert world.scanned == [] and order(world) == ["a"]
+
+
+@pytest.mark.parametrize("first", FIRST)
+@pytest.mark.parametrize("finds, checked", [(NOTHING[1], False), (NOTHING[1], True),
+                                            (NO_AI[1], True)])
+def test_nothing_seen_by_hand_is_kept_and_is_no_alarm(world, first, finds, checked):
+    first_run(world, first)
+    by_hand(world, set(), finds, checked)
+    agrees = is_same(world)
+    before, world.cloudy, world.ai_finds = unchanged(world), {1}, {1: UnusableImageError("cloud")}
+    run(world, code=None if agrees else "no place could be checked")
+    assert results(world) == before and order(world) == []
+
+
+def is_same(world):
+    """True if watch.json holds the same answer as leaks.json, so the day is not tried again."""
+    row = stored(world).get("a") if (world.data / watch.RESULTS).exists() else None
+    check = leak_check(world)
+    return bool(row) and (row["status"], row["score"]) == (check["status"], check["confidence"])
+
+
+@pytest.mark.parametrize("first", FIRST)
+def test_a_new_answer_replaces_the_one_that_only_leaks_json_has(world, first):
+    first_run(world, first)
+    by_hand(world, *EARLIER["both"], checked=True)
+    world.plumes, world.ai_finds = NOTHING[0], {1: NOTHING[1]}
+    run(world)
+    assert order(world) == [] and counts(world)["checked"] == 1
+    check = leak_check(world)
+    assert (check["status"], check["confidence"]) == ("no_leak_seen", 0.2)
+    assert is_same(world) and check["checked_by_person"] is False
+
+
+def test_an_earlier_check_without_an_answer_is_replaced(world):
+    """Nothing is lost then, so the day gets its honest "could not judge"."""
+    write_places(world, 1)
+    world.cloudy = {1}
+    by_hand(world, *NO_AI)
+    run(world)
+    assert is_same(world) and counts(world)["could not judge"] == 1
+
+
+@pytest.mark.parametrize("call", [2, 3, 4])
+def test_a_first_check_that_was_killed_is_kept(world, monkeypatch, call):
+    """As by kill -9 after leaks.json is in place and before watch.json is."""
+    write_places(world, 1)
+    world.ai_finds, left = {1: PLUME}, []
+    with monkeypatch.context() as patch:
+        at_calls(patch, Path, "replace", [call], lambda: left.append(files(world)))
+        run(world)
+    whole, text = results(world), alarms(world)
+    for path in files(world):
+        path.unlink()
+    for path, old in left[0].items():
+        path.write_bytes(old)
+    assert leak_check(world)["confidence"] == 0.98 and not (world.data / watch.RESULTS).exists()
+
+    world.ai_finds = {1: UnusableImageError("cloud on the earlier day")}
+    run(world, code="no place could be checked")
+    assert leak_check(world)["confidence"] == 0.98 and order(world) == ["a"]
+    world.ai_finds = {1: PLUME}
+    run(world)
+    assert results(world) == whole and alarms(world) == text
