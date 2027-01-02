@@ -34,7 +34,7 @@ The website then shows the photo, the methane picture and the result. Days we ha
 
 **Who made what.** The neural network is [MARS-S2L](https://huggingface.co/datasets/UNEP-IMEO/MARS-S2L), made by the UN Environment Programme's International Methane Emissions Observatory and its partners. We did not make or train it. The comparison and size methods come from [published research](https://amt.copernicus.org/articles/14/2771/2021/). With a lot of help from AI tools, we built the code that reads the images, compares the days, checks the plume's shape, gives the size range and saves the evidence, and we built the website.
 
-**Where it stands.** The website has one place so far, the one above. Our code says `leaking` on 3 of its 18 days. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
+**Where it stands.** The website has one place so far, the one above. Our code says `leaking` on 4 of its 18 days. A person starts every check. The goal is to keep checking each leak until it stops, but that is not built yet. The [plan](PLAN.md) shows what comes next.
 
 ## How well it works
 

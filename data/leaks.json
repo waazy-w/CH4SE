@@ -92,12 +92,12 @@
       },
       {
         "date": "2019-12-05",
-        "status": "unclear",
+        "status": "leaking",
         "confidence": 0.9975,
         "tonnes_per_hour": null,
         "tonnes_low": null,
         "tonnes_high": null,
-        "size_note": null,
+        "size_note": "the wind is too light: below 2.0 m/s",
         "photo": "images/hassi-messaoud-2019/2019-12-05-photo.png",
         "methane": "images/hassi-messaoud-2019/2019-12-05-methane.png",
         "checked_by_person": false
