@@ -108,10 +108,16 @@ Empty pixels are black. Each pixel is drawn 2x2, to match the 10 m photo.
 ## Plume and verdict
 
 `find_plume(signal)` finds the largest patch of low signal that reaches the
-source. `judge(plume)` turns it into one of three words:
+source. If that patch has at least 20 pixels, it also counts every other patch of
+at least 20 pixels within 60 m of it, so a small gap does not cut off a plume.
+Smaller specks are not added, and neither are patches that are only close to an
+added patch. The 20 pixels and the 60 m were chosen on one site, Hassi Messaoud
+in Algeria. `judge(plume)` turns the result into one of three words:
 
-- `leaking`: a large patch of low signal reaches the source. It may be a plume,
-  or only ground that changed between the two days.
+- `leaking`: a large area of low signal reaches the source, in one patch or with
+  the patches close to it. It may be a plume, or only ground that changed between
+  the two days. Changed ground beside a small patch at the source can be counted
+  too.
 - `no_leak_seen`: we looked and saw no leak. This does not prove there is none.
 - `unclear`: too much is hidden, or the picture is too noisy or odd to tell.
 
@@ -127,8 +133,8 @@ These can be missed:
   engine only makes 20 m images.
 
 So a person must look at the pictures before anyone says there is a leak or that
-one is fixed. The limits were set by hand, mostly on one site. They are not an
-accuracy claim.
+one is fixed. The limits were set by hand, mostly on one site, and the 60 m on a
+single day there. They are not an accuracy claim.
 
 ## Pick the days
 
