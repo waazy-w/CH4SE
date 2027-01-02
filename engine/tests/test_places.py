@@ -70,6 +70,7 @@ def test_a_plume_in_two_files_counts_once():
     "0,20240230,12:45:54,31.58,6.05,21,11",
     "0,2024-12-7,12:45:54,31.58,6.05,21,11",
     "0,,12:45:54,31.58,6.05,21,11",
+    "0,٢٠٢٤1227,12:45:54,31.58,6.05,21,11",
     "0,20241227,12:45:54,91,6.05,21,11",
     "0,20241227,12:45:54,31.58,-180.1,21,11",
     "0,20241227,12:45:54,nan,6.05,21,11",
@@ -78,6 +79,12 @@ def test_a_plume_in_two_files_counts_once():
     "0,20241227,12:45:54,31.58,6.05,inf,11",
     "0,20241227,12:45:54,31.58,6.05,0,11",
     "0,20241227,12:45:54,31.58",
+    "0,20241227,12:45:54,31.58,6.05,2",  # cut off, 2 was 21,11
+    "0,20241227,12:45:54,31.58,6.05,21",
+    "0,20241227,12:45:54,31.58,6.05,2_1,11",  # Python reads it as 21
+    "0,20241227,12:45:54,3_1.58,6.05,21,11",
+    "0,20241227,12:45:54,31.58,6.0_5,21,11",
+    "0,20241227,12:45:54,31.58,6.05,٢١,11",
 ])
 def test_damaged_rows_are_skipped_and_counted(row):
     good = "1,20241228,12:45:54,31.58,6.05,21,11\n"
@@ -89,6 +96,7 @@ def test_damaged_rows_are_skipped_and_counted(row):
 @pytest.mark.parametrize("time", [
     "", ",", ", ", ",25:99:00", ",24:00:00", ",99:99:99", ",12:60:00", ",12:45:60", ",8:21:00",
     ",08:21", ",082100", ",08:21:00.5", ",08:21:00Z", ",noon", ",٠٨:٢١:٠٠",
+    ",0٨:2١:0٠",
 ])  # "" is a short row, without a value for the time
 def test_a_row_with_a_wrong_time_changes_nothing(time):
     head = "date,lat,lon,source_rate_t/h,time_UTC\n"
@@ -107,6 +115,11 @@ def test_a_row_with_a_wrong_time_changes_nothing(time):
 def test_a_real_time_is_kept(time):
     found, damaged = read_plumes([HEAD + ROW.replace("12:45:54", time)])
     assert ([p.time for p in found], damaged) == ([time.strip()], 0)
+
+
+@pytest.mark.parametrize("rate", ["21", "21.0", "21.", "+21", "2.1e1", "210E-1", " 21 "])
+def test_other_ways_to_write_a_number_are_kept(rate):
+    assert read_plumes([HEAD + ROW.replace("21,11", f"{rate},11")]) == read_plumes([HEAD + ROW])
 
 
 @pytest.mark.parametrize("text", ["", "<html>not found</html>", "date,lat,lon\n"])
@@ -130,6 +143,23 @@ def test_a_file_that_is_not_a_plume_list_is_an_error(text):
 def test_damage_that_can_hide_rows_is_an_error(text, error):
     with pytest.raises(ValueError, match=error):
         read_plumes([text])
+
+
+@pytest.mark.parametrize("name", ["ch4_x", "ch4"])
+def test_a_column_name_may_have_a_digit(name):
+    for head, row in ((f"{name},{HEAD[1:]}", ROW), (f"{HEAD[:-1]},{name}\n", ROW[:-1] + ",7\n")):
+        assert read_plumes([head + row]) == read_plumes([HEAD + ROW])
+
+
+@pytest.mark.parametrize("row", [
+    "20241227,12:45:54,31.58,6.05,21,cloudy\n",
+    "x,12:45:54,x,x\n", "x,x,12:45:54,x\n", "x,x,x,12:45:54\n",  # one number, at each place
+    "x,31.58N,x\n",
+])
+def test_a_row_in_the_header_is_an_error(row):
+    head = "date,time_UTC,lat,lon,source_rate_t/h,note"
+    with pytest.raises(ValueError, match="two rows in one line"):
+        read_plumes([head + row])
 
 
 # Grouping
@@ -377,6 +407,29 @@ def test_command_names_the_spots_that_did_not_fit(tmp_path, monkeypatch, capsys)
     assert "0 spots skipped, places of other spots cover all their sites\n" in said
     assert "1 spots skipped, their places did not fit the limit of 1:\n  40.000, 40.000: 7 days" in said
     assert "1 places at 1 spots saved, 2 more" in said
+
+
+def test_command_gives_each_spot_its_own_reason(tmp_path, monkeypatch, capsys):
+    """One place is listed. The other spots are around it, and differ in which sites it covers."""
+    monkeypatch.setattr(places, "MAX_PLACES", 1)
+    square = [site(1, kind=PLANT), site(2, 0, 0.9), site(3, 0, -0.5)]  # site 1 is the listed one
+    free = [site(4, 0, -15), site(5, 15, kind=COMPRESSOR)]
+    monkeypatch.setattr(places, "read_sites", lambda source: square + free)
+    south, west, north, east = (-9, 0), (0, -10.5), (11, 0), (0, 12.6)
+    for (up, right), best_first in ((south, [1, 3, 2]), (west, [1, 3, 2, 4]), (north, [5, 1, 3, 2]),
+                                    (east, [2])):
+        assert ids(sites_near(spot(up * KM, right * KM), square + free)) == best_first
+    folder = weeks(tmp_path / "weeks", *((up * KM, right * KM, days) for (up, right), days in (
+        (south, 9), (west, 8), (north, 7), (east, 6))))
+    places.main(["--plumes", str(folder), "--out", str(tmp_path / "places.csv")])
+    said = capsys.readouterr().out
+    assert "0 spots skipped, no oil or gas site within 12 km\n" in said
+    assert ("1 spots skipped, places of other spots cover all their sites:\n"
+            "  0.000, 0.113: 6 days\n"
+            "2 spots skipped, their places did not fit the limit of 1:\n"
+            "  0.000, -0.094: 8 days\n"
+            "  0.099, 0.000: 7 days\n"
+            "1 places at 1 spots saved, 2 more") in said
 
 
 def test_command_counts_a_spot_with_two_places_once(tmp_path, monkeypatch, capsys):
