@@ -363,6 +363,10 @@ html:has(#directory[open]) { overflow: hidden }
   grid-column: 1 / -1; padding: 12px 0 4px; font-size: clamp(16px, 1.25vw, 21px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
 }
+@media screen and (min-width: 801px) {
+  .heading h1, .history { margin-top: auto }
+  .legend { padding-left: 1.65vw }
+}
 .globe-credit { margin-left: auto; font-size: .9em; text-decoration: none; color: #e4e5ea }
 .globe-credit a { text-decoration: none }
 .globe-credit a:hover { text-decoration: underline }
