@@ -248,7 +248,7 @@ dd { margin: 0; font-weight: 600 }
 #date-slider::-moz-range-thumb {
   width: 18px; height: 18px; background: white; border: none; border-radius: 50%; box-shadow: 0 0 0 4px #ffffff26;
 }
-.date-actions { margin: -4px 0 4px; color: #c5ccda }
+.date-actions { margin: 0 0 4px; color: #c5ccda }
 #jump-leak button { width: 40px; font-size: 1.15em }
 #period-summary { color: #c5ccda; font-size: .95em; min-height: 1.45em; text-wrap: balance }
 html:has(#directory[open]) { overflow: hidden }

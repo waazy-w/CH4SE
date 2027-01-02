@@ -22,6 +22,12 @@ const dayNumber = date => Date.parse(date) / dayMs;
 const dayString = number => new Date(number * dayMs).toISOString().slice(0, 10);
 const shortDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
 
+// When a shortcut reaches its endpoint, keep the keyboard on the date control.
+function setDateDisabled(button, disabled, dateControl) {
+  if (disabled && document.activeElement === button) dateControl.focus();
+  button.disabled = disabled;
+}
+
 function setupHistory(sites, today) {
   const checks = sites.flatMap(site => site.checks).sort((a, b) => a.date.localeCompare(b.date));
   const first = checks[0].date;
@@ -96,13 +102,13 @@ function setupHistory(sites, today) {
     all.setAttribute('aria-pressed', String(!end));
     const before = end ? detections.findLast(date => date < end) : detections.at(-1);
     const after = end ? detections.find(date => date > end) : detections[0];
-    previous.disabled = !before;
-    next.disabled = !after;
     previous.onclick = () => select(before);
     next.onclick = () => select(after);
     const count = visible.size;
     const period = end ? shortDate.format(Date.parse(start)) + ' – ' + shortDate.format(Date.parse(end)) : 'All dates';
     slider.setAttribute('aria-valuetext', period);
+    setDateDisabled(previous, !before, slider);
+    setDateDisabled(next, !after, slider);
     let summary = 'No checks in this window';
     if (hits) summary = 'Leak detected at ' + hits + (hits === 1 ? ' site' : ' sites');
     else if (count) summary = conclusive ? 'No detections' : 'No conclusive checks';
@@ -646,9 +652,9 @@ function setupDates(site, selected, keepImage = false) {
   });
 
   function render(index, keepImage = false) {
-    previous.disabled = index === 0;
-    next.disabled = index === checks.length - 1;
     picker.selectedIndex = index;
+    setDateDisabled(previous, index === 0, picker);
+    setDateDisabled(next, index === checks.length - 1, picker);
     const check = checks[index];
     Array.from(timeline.children).forEach((button, i) =>
       button.setAttribute('aria-pressed', String(i === index)));
@@ -657,8 +663,8 @@ function setupDates(site, selected, keepImage = false) {
     const photoOnly = check.status === 'archive';
     $('#when').textContent = photoOnly ? 'Archive photo' :
       check.date === utcDay() ? 'Today (UTC)' : 'Past check';
-    lastSighting.disabled = check === detection;
-    lastCheck.disabled = check === latest;
+    setDateDisabled(lastSighting, check === detection, picker);
+    setDateDisabled(lastCheck, check === latest, picker);
     $('#estimates').hidden = $('#meaning').hidden = photoOnly;
     const review = check.checked_by_person ? 'Checked by a person' : 'Not checked yet';
     const cloudy = check.capture?.mostly_cloudy === true;
