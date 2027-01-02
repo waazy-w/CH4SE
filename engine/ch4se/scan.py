@@ -114,17 +114,25 @@ def look_up_wind(place, scene):
         return e
 
 
+def ai_text(score, alarm, why=""):
+    """What the AI said, for a person. watch also checks stored results with it."""
+    if alarm is None:
+        return f"the AI could not judge: {why}"
+    return f"AI score {score} of 1, {'alarm' if alarm else 'no alarm'}"
+
+
 def ask_ai(place, scenes, wind, failures):
     """(confidence, alarm, text for the summary).
 
     Alarm is True or False. It and the confidence are None if the AI could not judge.
     """
     def cannot_judge(why, hint=""):
-        print(f"warning: the AI could not judge: {why}{hint}", file=sys.stderr)
-        return None, None, f"the AI could not judge: {why}"
+        text = ai_text(None, None, why)
+        print(f"warning: {text}{hint}", file=sys.stderr)
+        return None, None, text
 
     def failed(why, hint=""):
-        failures["confidence"] = f"the AI could not judge: {why}"
+        failures["confidence"] = ai_text(None, None, why)
         return cannot_judge(why, hint)
 
     if isinstance(wind, NoWindError):
@@ -156,7 +164,7 @@ def ask_ai(place, scenes, wind, failures):
         return failed("its score is not a number from 0 to 1")
     score = round(float(found.score), 4)
     alarm = bool(found.alarm)
-    return score, alarm, f"AI score {score} of 1, {'alarm' if alarm else 'no alarm'}"
+    return score, alarm, ai_text(score, alarm)
 
 
 def size_fields(scene, signal, plume, wind, failures):

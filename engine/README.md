@@ -376,7 +376,7 @@ Without a usable earlier picture, the day counts as "no picture".
 Our saved real run was made with an older version of the engine, before commit
 `19c46b4`. In that version each check looked up its own picture of a day. We
 later compared the two lookups for all 65 days, and they chose the same picture
-every time, so the results stand.
+every time, so the two lookups did not change that run's results.
 
 To try the tool without touching the real test, add `--practice 6` to `pick`. It
 then takes 6 places from `train.csv`, more than 20 km from every place of the

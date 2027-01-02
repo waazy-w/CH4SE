@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Image credit regression checks</title>
+<pre id="result">Running…</pre>
+<iframe title="Site under test" width="100%" height="700"></iframe>
+<script>
+const frame = document.querySelector('iframe');
+const result = document.querySelector('#result');
+const base = 'Contains modified Copernicus Sentinel data';
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function test() {
+  const w = frame.contentWindow;
+  check(w.load, 'app.js did not load');
+  const footer = w.document.querySelector('.imagery-credit');
+  // The home page names the years before any place is opened.
+  const message = w.document.querySelector('#message');
+  const loading = 'Loading satellite checks…';
+  await new Promise(resolve => {
+    function finish() {
+      if (!message.hidden && message.textContent === loading) return;
+      observer.disconnect();
+      resolve();
+    }
+    const observer = new MutationObserver(finish);
+    observer.observe(message, {attributes: true, childList: true});
+    finish();
+  });
+  check(message.hidden, 'home page: ' + message.textContent);
+  const sites = await (await fetch('../../data/leaks.json')).json();
+  const years = sites.flatMap(site => site.checks.map(item => item.date.slice(0, 4)));
+  check(years.every(year => footer.textContent.includes(year)), 'years of the real data: ' + footer.textContent);
+
+  const day = date => ({date, status: 'unclear'});
+  const photo = date => ({date, photo: date + '.jpg'});
+  function credit(expected, ...sites) {
+    w.showCredit(sites);
+    check(footer.textContent === base + expected, JSON.stringify(sites) + ' gave: ' + footer.textContent);
+  }
+  credit(' 2019', {checks: [day('2019-11-20')]});
+  credit(' 2019 and 2020', {checks: [day('2020-01-04'), day('2019-11-20'), day('2020-03-12')]});
+  credit(' 2019, 2020 and 2024', {checks: [day('2024-05-01'), day('2019-11-20')]}, {checks: [day('2020-01-04')]});
+  credit(' 2018 and 2019', {checks: [day('2019-11-20')], archive: [photo('2018-12-31')]});
+  credit(' 2019', {checks: [day('2019-11-20')], archive: [null, {date: '2018-12-31'}, photo('2017-02-30')]});
+  const bad = [null, undefined, '', 'broken', 2018, [], {}, '2018', '2018-02-31', '2018-11-20T10:00:00Z',
+    '1970-01-01', '9999-01-01'];
+  for (const date of bad) {
+    credit(' 2019', {checks: [day(date), day('2019-11-20')]});
+    credit('', {checks: [day(date)]});
+  }
+  credit(' 2019', {checks: [null, day('2019-11-20')]});
+  credit('');
+
+  const notLists = [null, 5, 0, true, {}, {length: 1}, 'text', '2018-11-20'];
+  const good = {id: 'good', name: 'Good place', lat: 0, lon: 0, checks: [day('2019-11-20')]};
+  for (const place of [null, undefined, 5, 'text', {}, []]) credit(' 2019', place, good);
+  for (const value of notLists) {
+    credit(' 2019', {checks: value}, good);
+    credit(' 2019 and 2020', {checks: value, archive: [photo('2020-01-04')]}, good);
+    credit(' 2019', {...good, archive: value});
+    credit(' 2019', {checks: [value, day('2019-11-20')], archive: [value]});
+    credit('', {checks: value, archive: value});
+  }
+
+  // Load the site again with our own places and archive photos.
+  const fetchFile = w.fetch.bind(w);
+  async function load(hash, places, archive) {
+    w.fetch = (url, options) => {
+      if (url === '../data/leaks.json') return Promise.resolve({ok: true, json: async () => places});
+      if (url.startsWith('archive/')) return Promise.resolve({ok: true, json: async () => archive});
+      return fetchFile(url, options);
+    };
+    w.history.replaceState(null, '', hash || w.location.pathname);
+    footer.textContent = base;
+    await w.load();
+  }
+  const other = {...good, id: 'other', checks: [day('2020-01-04')]};
+  await load('', [good, other]);
+  check(footer.textContent === base + ' 2019 and 2020', 'home page gave: ' + footer.textContent);
+  for (const value of notLists) {
+    const damaged = [{...good, archive: value}];
+    if (value?.length) damaged.push({...good, id: 'damaged', checks: value});
+    await load('', [...damaged, other]).catch(error => {
+      throw new Error('home page with ' + JSON.stringify(damaged) + ': ' + error.message);
+    });
+    check(footer.textContent === base + ' 2019 and 2020', JSON.stringify(damaged) + ' gave: ' + footer.textContent);
+  }
+
+  const place = {...good};
+  await load('#good', [place], [photo('2018-11-20')]);
+  await place.archiveRequest;
+  check(footer.textContent === base + ' 2018 and 2019', 'archive photos gave: ' + footer.textContent);
+  result.textContent = 'PASS years of checks and archive photos, order, repeats, damaged dates and damaged places';
+}
+frame.onload = () => test().catch(error => { result.textContent = 'FAIL ' + error.message; });
+frame.src = '../';
+</script>
