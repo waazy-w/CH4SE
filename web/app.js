@@ -26,6 +26,7 @@ function zoomTo(name, bounds) {
     $('#area').textContent = 'Map unavailable. Try again when the map has loaded.';
     return;
   }
+  if (!$('#offline').hidden) return;
   const options = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 950 };
   if (bounds.length === 2) {
     map.easeTo({ ...options, center: bounds, zoom: 10 });
@@ -114,6 +115,27 @@ function hasLocation({ lat, lon }) {
     Number.isFinite(lon) && Math.abs(lon) <= 180;
 }
 
+async function loadRegionalMap() {
+  // The local globe has its own layers even when the regional style fails.
+  try {
+    const response = await fetch('https://tiles.openfreemap.org/styles/dark', {
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error(response.status);
+    const style = await response.json();
+    if (!style?.layers?.length || !style.sources) throw new Error('Missing map layers');
+    map.setStyle(style, { transformStyle: nightMap });
+  } catch {
+    $('#offline').hidden = false;
+    // A search may have zoomed past the night imagery during the download.
+    if (!$('#home').hidden && map.getZoom() >= regionalZoom) {
+      map.jumpTo(worldView());
+      $('#area').textContent = '';
+      $('#reset').hidden = true;
+    }
+  }
+}
+
 function buildMap(sites) {
   if (!window.maplibregl) return;
   $('#offline').hidden = true;
@@ -130,7 +152,7 @@ function buildMap(sites) {
     // The load event waits for every visible tile. The first frame does not.
     map.once('render', () => {
       $('#map').classList.add('ready');
-      map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: nightMap });
+      loadRegionalMap();
     });
     // Keep the map credit visible even when the vector source is out of view.
     map.addControl(new maplibregl.AttributionControl({
@@ -166,7 +188,10 @@ function buildMap(sites) {
       const { clientWidth, clientHeight } = globe;
       globe.style.width = clientWidth + 'px';
       globe.style.height = clientHeight + 'px';
-      globe.style.setProperty('--print-scale', Math.min(600 / clientWidth, 440 / clientHeight));
+      // The globe only fills the shorter side. Keep the full frame for a zoomed map.
+      const scale = $('#reset').hidden ? 380 / Math.min(clientWidth, clientHeight)
+        : Math.min(600 / clientWidth, 380 / clientHeight);
+      globe.style.setProperty('--print-scale', scale);
     });
     window.addEventListener('afterprint', () => {
       const globe = $('#map');
@@ -187,7 +212,6 @@ function buildMap(sites) {
     map.on('error', event => {
       if (!event.tile && !map.getStyle()?.layers?.length) $('#offline').hidden = false;
     });
-    map.on('load', () => { $('#offline').hidden = true; });
   } catch {
     $('#offline').hidden = false;
   }

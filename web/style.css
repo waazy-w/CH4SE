@@ -191,6 +191,7 @@ dd { margin: 0; font-weight: 600 }
 }
 
 .map-frame { position: relative; isolation: isolate }
+.print-map-credit { display: none }
 #reset, #area:not(:empty), #offline {
   position: absolute; background: #080f1ee8; color: white; border: 1px solid #ffffff4d;
   border-radius: 3px; padding: 9px 12px; font-size: 16px; margin: 0;
@@ -323,13 +324,27 @@ html:has(#directory[open]) { overflow: hidden }
   main { padding-block: 20px }
 }
 @media print {
-  #home { grid-template-columns: 1fr; grid-template-rows: auto 440px auto }
-  #map { inset: 50% auto auto 50%; transform: translate(-50%, -50%) scale(var(--print-scale, 1)) }
-  .heading { align-items: center; padding: 5mm 0; gap: 3mm }
-  .heading h1 { font-size: 30pt }
+  body:has(#home:not([hidden])) header { padding: 0 0 5pt }
+  #home { display: block }
+  .map-frame { overflow: hidden; text-align: center }
+  .map-frame:has(#map.ready) { padding-top: 380px }
+  #map:not(.ready) { display: none }
+  #map.ready {
+    inset: 190px auto auto 50%; transform: translate(-50%, -50%) scale(var(--print-scale, 1));
+  }
+  #map.ready:has(+ #reset[hidden]) { clip-path: circle(closest-side) }
+  /* Keep the credit in page flow, outside the scaled screen-sized map. */
+  #map .maplibregl-control-container { display: none }
+  .print-map-credit { display: block; font-size: 9pt; margin-top: 4pt }
+  #area:not(:empty), #offline {
+    position: static; transform: none; width: auto; max-width: none;
+    color: #171717; background: none; border: none; padding: 3pt 0 0; font-size: 11pt;
+  }
+  .heading { align-items: center; padding: 8pt 0; gap: 4pt }
+  .heading h1 { font-size: 26pt }
   .heading p, .night-credit { color: #171717 }
   .pin::before, .legend span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact }
-  #map-tools, #browse, #reset, #map .maplibregl-ctrl-top-right { display: none }
+  #map-tools, #browse, #reset { display: none }
   #paper h2, #paper h3 { break-after: avoid }
   #paper figure, #paper p { break-inside: avoid }
   #paper figcaption { font-size: 10pt }
