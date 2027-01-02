@@ -249,6 +249,7 @@ function globeMap(_, style) {
   });
   if (style.sources.daylight) style.layers.splice(position + 1, 0, {
     id: 'sunlight', type: 'raster', source: 'daylight', maxzoom: 6,
+    layout: { visibility: 'none' },
     paint: {
       'raster-opacity': fade,
       'raster-saturation': -0.1
