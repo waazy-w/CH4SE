@@ -138,10 +138,16 @@ function setupHistory(sites, today) {
 
 let worldFocus;
 function worldView() {
+  const view = defaultWorldView();
+  if (worldFocus) view.center = [worldFocus.lon, worldFocus.lat];
+  return view;
+}
+
+function defaultWorldView() {
   const { clientWidth: width, clientHeight: height } = $('#map');
   // Keep the whole globe in view as the two columns stack on smaller screens.
   const diameter = Math.max(1, Math.min(width, height));
-  return { center: worldFocus ? [worldFocus.lon, worldFocus.lat] : [16, 32], zoom: Math.log2(diameter / 215) };
+  return { center: [16, 32], zoom: Math.log2(diameter / 215) };
 }
 
 function zoomTo(name, bounds) {
