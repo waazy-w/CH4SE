@@ -14,3 +14,5 @@
 - Codex integrated the date catalog, satellite reader and wind lookup in a local archive exporter. It built and tested the web views for satellite photos without methane results.
 - Codex replaced autoplay with manual date navigation and verified the endpoints across 11 dates in WebKit.
 - Codex replaced the divider with Normal and Infrared controls and added directional slides between satellite dates.
+- Codex integrated NASA’s 2016 Black Marble night lights into the zoomable MapLibre globe and updated typography, controls and markers.
+- Codex adapted the Earth at night prototype for desktop and phone, including the globe layout and a static view made from the same night imagery while the map loads.

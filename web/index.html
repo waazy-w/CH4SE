@@ -12,18 +12,24 @@
   <script async src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.2/dist/maplibre-gl.js" id="library"></script>
 </head>
 <body>
-  <header><a class="logo" href="#">CH<sub>4</sub>SE</a><a href="#" id="back" hidden>← World map</a></header>
+  <header>
+    <a class="logo" href="#">CH<sub>4</sub>SE</a>
+    <div id="map-tools" hidden>
+      <form role="search" id="search">
+        <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places" autocomplete="off" aria-controls="results">
+        <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
+      </form>
+    </div>
+    <a href="#" id="back" hidden>← World map</a>
+  </header>
   <main>
     <p id="message" role="status">Loading satellite checks…</p>
     <section id="home" hidden>
       <div class="heading">
-        <div>
-          <h1>Methane monitoring</h1>
-          <p>Select a site to view its satellite checks.</p>
-        </div>
+        <h1>Methane monitoring</h1>
+        <p>Select a site to view its satellite checks.</p>
         <button id="browse" aria-haspopup="dialog" aria-controls="directory">
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M1 4h2m3 0h11M1 9h2m3 0h11M1 14h2m3 0h11" stroke="currentColor" stroke-width="1.7"/></svg>
-          Browse sites
+          Browse sites <span aria-hidden="true">↗</span>
         </button>
       </div>
       <dialog id="directory" aria-labelledby="directory-title">
@@ -36,21 +42,17 @@
         <nav id="sightings" aria-label="Sites by location"></nav>
       </dialog>
       <div class="map-frame">
-        <form role="search" id="search">
-          <input type="search" id="query" aria-label="Search sites, continents, countries, states and cities" placeholder="Search places or sites" autocomplete="off" aria-controls="results">
-          <nav id="results" aria-label="Matching locations" aria-live="polite" hidden></nav>
-        </form>
         <div id="map" aria-label="Map of monitored sites"></div>
         <button id="reset" hidden>↶ World view</button>
+        <div id="area" role="status"></div>
+        <p id="offline" hidden>Map unavailable. Use Browse sites to view the satellite checks.</p>
       </div>
       <div class="legend" aria-label="Latest observation">
-        Latest check
         <span data-state="leaking">Leaking</span>
         <span data-state="no_leak_seen">No leak seen</span>
         <span data-state="unclear">Inconclusive</span>
+        <a class="night-credit" href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" target="_blank" rel="noopener">Night lights · NASA Black Marble, 2016 ↗</a>
       </div>
-      <div id="area" role="status"></div>
-      <p id="offline" hidden>Map unavailable. Search for a site above.</p>
     </section>
     <article hidden>
       <div class="info">

@@ -15,7 +15,10 @@ function latestCheck(site) {
 }
 
 function worldView() {
-  return { center: [8, 22], zoom: Math.max(0, Math.log2($('#map').clientWidth / 512)) };
+  const { clientWidth: width, clientHeight: height } = $('#map');
+  // Keep the whole globe in view as the two columns stack on smaller screens.
+  const diameter = Math.max(1, Math.min(width, height));
+  return { center: [16, 32], zoom: Math.log2(diameter / 215) };
 }
 
 function zoomTo(name, bounds) {
@@ -34,28 +37,45 @@ function zoomTo(name, bounds) {
 }
 
 $('#reset').onclick = () => {
-  map.easeTo({ ...worldView(), duration: 550 });
+  map.easeTo({ ...worldView(), bearing: 0, pitch: 0, duration: 550 });
   $('#query').value = '';
   $('#area').textContent = '';
   $('#reset').hidden = true;
 };
 
-// Keep OpenFreeMap's vector features, fonts, sprites and attribution.
-// The style also provides Natural Earth shaded relief for regional views.
-function charcoalTerrain(_, style) {
+// Load the regional layers only as the night mosaic starts to fade.
+const regionalZoom = 3.6;
+const roadColors = {
+  highway_path: '#363f54', highway_minor: '#414c60',
+  highway_major_casing: '#182033', highway_major_inner: '#67738a', highway_major_subtle: '#4c566e',
+  highway_motorway_casing: '#1c2436', highway_motorway_inner: '#be9c71', highway_motorway_subtle: '#816d59'
+};
+
+function nightMap(_, style) {
+  style.projection = { type: 'globe' };
+  style.sky = {
+    'sky-color': '#04070f', 'horizon-color': '#193f6c', 'sky-horizon-blend': 0.12,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.72, 4, 0.46, 6, 0]
+  };
   for (const layer of style.layers) {
+    if (layer.type !== 'background') layer.minzoom = Math.max(layer.minzoom || 0, regionalZoom);
     const paint = layer.paint ||= {};
-    if (layer.type === 'background') paint['background-color'] = '#19191a';
-    if (layer.id === 'water') paint['fill-color'] = '#080809';
-    if (layer.id.startsWith('landcover_')) paint['fill-color'] = '#232325';
+    if (layer.type === 'background') paint['background-color'] = '#192335';
+    if (layer.id === 'water') paint['fill-color'] = '#080f1e';
+    if (layer.id === 'waterway') paint['line-color'] = '#080f1e';
+    if (layer.id === 'landuse_residential') paint['fill-color'] = '#20283c';
+    if (layer.id === 'building') paint['fill-color'] = '#2c374e';
+    if (layer.id === 'landcover_wood' || layer.id === 'landuse_park') paint['fill-color'] = '#163539';
+    if (layer.type === 'line' && roadColors[layer.id]) paint['line-color'] = roadColors[layer.id];
     if (layer.id.startsWith('boundary_')) {
-      paint['line-color'] = layer.id === 'boundary_state' ? '#58585c' : '#69696d';
+      paint['line-color'] = layer.id === 'boundary_state' ? '#687788' : '#9aabbb';
       paint['line-opacity'] = layer.id === 'boundary_state'
-        ? ['interpolate', ['linear'], ['zoom'], 2, 0, 6, 0.6] : 0.78;
+        ? ['interpolate', ['linear'], ['zoom'], 4, 0, 6, 0.5]
+        : ['interpolate', ['linear'], ['zoom'], 2, 0.07, 4, 0.4, 6, 0.7];
       paint['line-blur'] = 0.15;
     }
     if (layer.type === 'symbol' && layer.layout?.['text-field']) {
-      paint['text-color'] = layer.id.startsWith('place_country') ? '#cacacc' : '#a2a2a6';
+      paint['text-color'] = layer.id.startsWith('place_country') ? '#f2f4f8' : '#d6deeb';
       paint['text-halo-color'] = '#101010';
       paint['text-halo-width'] = 1.3;
     }
@@ -63,7 +83,7 @@ function charcoalTerrain(_, style) {
   const water = style.layers.findIndex(layer => layer.id === 'water');
   if (water > 0 && style.sources.ne2_shaded) {
     style.layers.splice(water, 0, {
-      id: 'terrain-relief', type: 'raster', source: 'ne2_shaded',
+      id: 'terrain-relief', type: 'raster', source: 'ne2_shaded', minzoom: regionalZoom, maxzoom: 9,
       paint: {
         'raster-saturation': -1,
         'raster-contrast': 0.6,
@@ -72,6 +92,20 @@ function charcoalTerrain(_, style) {
       }
     });
   }
+  // NASA Black Marble (2016), projected to XYZ tiles. The lights are
+  // historical context and fade away before the street-level map.
+  style.sources.night = {
+    type: 'raster', tileSize: 512, maxzoom: 2,
+    tiles: [new URL('night/', document.baseURI).href + '{z}-{x}-{y}.webp']
+  };
+  const boundaries = style.layers.findIndex(layer => layer.id.startsWith('boundary_'));
+  style.layers.splice(boundaries < 0 ? 1 : boundaries, 0, {
+    id: 'city-lights', type: 'raster', source: 'night', maxzoom: 6,
+    paint: {
+      'raster-opacity': ['interpolate', ['linear'], ['zoom'], regionalZoom, 1, 4, 0.86, 5, 0.25, 6, 0],
+      'raster-saturation': 0.13
+    }
+  });
   return style;
 }
 
@@ -82,10 +116,13 @@ function buildMap(sites) {
     map = new maplibregl.Map({
       container: 'map',
       ...worldView(),
-      renderWorldCopies: false, attributionControl: false
+      minZoom: -1, renderWorldCopies: false, attributionControl: false
     });
-    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: charcoalTerrain });
-    map.addControl(new maplibregl.AttributionControl({ compact: false }));
+    map.setStyle('https://tiles.openfreemap.org/styles/dark', { transformStyle: nightMap });
+    // Keep the map credit visible even when the vector source is out of view.
+    map.addControl(new maplibregl.AttributionControl({
+      compact: false, customAttribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a>'
+    }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     for (const site of sites) {
       const pin = document.createElement('a');
@@ -99,20 +136,33 @@ function buildMap(sites) {
       const stamp = document.createElement('small');
       stamp.textContent = statusLabel(latest.status) + ' · ' + dateLabel(latest.date);
       tag.append(stamp);
-      tag.hidden = sites.length > 1;
+      tag.hidden = true;
       pin.append(tag);
-      new maplibregl.Marker({ element: pin }).setLngLat([site.lon, site.lat]).addTo(map);
+      new maplibregl.Marker({ element: pin, opacityWhenCovered: '0' })
+        .setLngLat([site.lon, site.lat]).addTo(map);
     }
+    map.on('resize', () => {
+      if (!$('#home').hidden && $('#reset').hidden && !map.isMoving()) map.jumpTo(worldView());
+    });
     map.on('movestart', event => {
       if (event.originalEvent) {
         $('#reset').hidden = false;
         $('#area').textContent = '';
       }
     });
+    map.on('zoomend', () => {
+      // MapLibre's zoom buttons can move the camera without a pointer event.
+      if (Math.abs(map.getZoom() - worldView().zoom) > 0.02 && !$('#home').classList.contains('approaching')) {
+        $('#reset').hidden = false;
+      }
+    });
     map.on('error', event => {
       if (!event.tile && !map.getStyle()?.layers?.length) $('#offline').hidden = false;
     });
-    map.on('load', () => $('#offline').hidden = true);
+    map.on('load', () => {
+      $('#map').classList.add('ready');
+      $('#offline').hidden = true;
+    });
   } catch {
     $('#offline').hidden = false;
   }
@@ -638,7 +688,7 @@ async function load() {
     if ($('#directory').open) $('#directory').close();
     frame++;
     const site = currentSite();
-    $('#home').hidden = !!site;
+    $('#map-tools').hidden = $('#home').hidden = !!site;
     $('article').hidden = $('#back').hidden = !site;
     loadReport(site);
     document.title = 'CH₄SE · ' + (site?.name || 'Methane monitoring');
@@ -646,7 +696,7 @@ async function load() {
     if (site) return displaySite(site);
     if (map) {
       map.resize();
-      if (previousView) map.jumpTo(previousView);
+      if (previousView) map.jumpTo($('#reset').hidden ? worldView() : previousView);
       previousView = null;
     }
     else buildMap(sites);
